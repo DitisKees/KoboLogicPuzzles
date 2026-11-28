@@ -7,8 +7,14 @@ local logger = require("logger")
 
 local Store = {}
 Store.__index = Store
+Store.defaultAutosaveMinutes = 2
+Store.maxAutosaveMinutes = 60
 Store.targetKeys = { nonogram = "target", hashi = "hashiTarget", ["fill-a-pix"] = "fillAPixTarget", slitherlink = "slitherlinkTarget", nurikabe = "nurikabeTarget", galaxies = "galaxiesTarget",
     tents = "tentsTarget", battleships = "battleshipsTarget", ["link-a-pix"] = "linkAPixTarget" }
+
+function Store.validAutosaveMinutes(value)
+    return type(value) == "number" and value >= 1 and value <= Store.maxAutosaveMinutes and value == math.floor(value)
+end
 
 local function copy(record)
     local result = {}
@@ -25,7 +31,26 @@ local function read(path)
     if ok and type(record) == "table" and record.format == 1 then return record end
 end
 
-local function write(path, record)
+local function readPuzzle(path, id)
+    local record = read(path)
+    local rules = Puzzle.rules(id)
+    if not record or not Puzzle.valid(record.puzzle) or record.puzzle.id ~= id
+        or (record.marks ~= nil and (type(record.completed) ~= "boolean"
+            or not rules.validMarks(record.puzzle, record.marks, record.completed))) then return end
+    if record.checkpoint and not rules.validMarks(record.puzzle, record.checkpoint) then record.checkpoint = nil end
+    return record
+end
+
+local function replace(source, path)
+    local ok, err = os.rename(source, path)
+    if ok then
+        local synced, syncError = ffiutil.fsyncDirectory(path)
+        if not synced then logger.warn("Kobo Logic Puzzles: could not sync the save directory", syncError) end
+    end
+    return ok, err
+end
+
+local function write(path, record, keepPrevious)
     local ok, contents = pcall(JSON.encode, record)
     if not ok then return nil, contents end
     local temporary = path .. ".tmp"
@@ -36,11 +61,12 @@ local function write(path, record)
     if ok then ok, err = ffiutil.fsyncOpenedFile(file) end
     local closed, closeError = file:close()
     if ok and closed then
-        ok, err = os.rename(temporary, path)
-        if ok then
-            ffiutil.fsyncDirectory(path)
-            return true
+        -- Keep the previous save in place until the new contents have been flushed.
+        if keepPrevious and lfs.attributes(path, "mode") == "file" then
+            ok, err = replace(path, path .. ".bak")
         end
+        if ok then ok, err = replace(temporary, path) end
+        if ok then return true end
     end
     os.remove(temporary)
     return nil, err or closeError or "Unable to save local data."
@@ -53,6 +79,9 @@ function Store.open(root)
     end
     local settings = read(root .. "/settings.json") or { format = 1 }
     if type(settings.server) ~= "string" then settings.server = "" end
+    if not Store.validAutosaveMinutes(settings.autosaveMinutes) then
+        settings.autosaveMinutes = Store.defaultAutosaveMinutes
+    end
     for game, key in pairs(Store.targetKeys) do
         local target = settings[key]
         if type(target) ~= "number" or target < 0 or target > 100 then target = game == "nonogram" and 10 or 5 end
@@ -67,21 +96,30 @@ function Store.open(root)
         or clueLimit ~= math.floor(clueLimit) then
         settings.clueLimit = Viewport.defaultClueLimit
     end
-    local self = setmetatable({ root = root, records = {}, settings = settings }, Store)
+    local self = setmetatable({ root = root, records = {}, settings = settings, fallbacks = {}, unreadable = {} }, Store)
+    local ids = {}
     for name in lfs.dir(root) do
-        local id = Puzzle.fileId(name)
-        if id then
-            local record = read(root .. "/" .. name)
-            local rules = Puzzle.rules(id)
-            if record and Puzzle.valid(record.puzzle) and record.puzzle.id == id
-                and (record.marks == nil or (rules.validMarks(record.puzzle, record.marks, record.completed)
-                    and type(record.completed) == "boolean")) then
-                if record.checkpoint and not rules.validMarks(record.puzzle, record.checkpoint) then record.checkpoint = nil end
-                self.records[id] = record
+        local id = Puzzle.fileId(name:match("^(.*)%.bak$") or name:match("^(.*)%.tmp$") or name)
+        if id then ids[id] = true end
+    end
+    for id in pairs(ids) do
+        local path = root .. "/" .. id .. ".json"
+        local record = readPuzzle(path, id)
+        if not record then
+            record = readPuzzle(path .. ".tmp", id)
+            if record then
+                if not replace(path .. ".tmp", path) then self.fallbacks[id] = ".tmp" end
             else
-                logger.warn("Kobo Logic Puzzles: cannot load local puzzle", id)
-                self.skipped = (self.skipped or 0) + 1
+                record = readPuzzle(path .. ".bak", id)
+                if record then self.fallbacks[id] = ".bak" end
             end
+        end
+        if record then
+            self.records[id] = record
+        else
+            logger.warn("Kobo Logic Puzzles: cannot load local puzzle", id)
+            self.unreadable[id] = true
+            self.skipped = (self.skipped or 0) + 1
         end
     end
     return self
@@ -105,8 +143,21 @@ end
 function Store:save(record)
     local id = record.puzzle.id
     if not Puzzle.isId(id) then return nil, "Invalid local puzzle ID." end
-    local ok, err = write(self.root .. "/" .. id .. ".json", record)
-    if ok then self.records[record.puzzle.id] = record end
+    local path = self.root .. "/" .. id .. ".json"
+    local fallback = self.fallbacks[id]
+    if fallback == ".tmp" then
+        -- Preserve the recovered save until it can be moved out of the staging file.
+        local ok, err = replace(path .. ".tmp", path)
+        if not ok then return nil, err end
+        self.fallbacks[id], fallback = nil, nil
+    end
+    local previous = self.records[id]
+    local keepPrevious = not fallback and previous and (previous.marks or previous.checkpoint)
+    local ok, err = write(path, record, keepPrevious)
+    if ok then
+        self.records[id] = record
+        self.fallbacks[id], self.unreadable[id] = nil, nil
+    end
     return ok, err
 end
 
@@ -126,8 +177,11 @@ function Store:restore(puzzle, progress)
 end
 
 function Store:saveCheckpoint(board)
-    local record = copy(self.records[board.puzzle.id])
-    record.checkpoint = board:marks()
+    local current = self.records[board.puzzle.id]
+    local marks = board:marks()
+    if current.checkpoint == marks then return true end
+    local record = copy(current)
+    record.checkpoint = marks
     return self:save(record)
 end
 

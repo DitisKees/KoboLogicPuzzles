@@ -94,7 +94,8 @@ function LogicPuzzles:showHome()
     }
     UIManager:show(self.home)
     if self.store.skipped then
-        notice(string.format("%d local puzzle files could not be read.", self.store.skipped))
+        notice(string.format("%d local puzzle files could not be read.\n\nUse Sync now to look for backed-up progress.",
+            self.store.skipped))
         self.store.skipped = nil
     end
 end
@@ -413,6 +414,18 @@ function LogicPuzzles:settings()
                 UIManager:close(dialog)
                 self:checkPluginUpdate()
             end }},
+            {{ text = "Autosave interval  (" .. self.store.settings.autosaveMinutes .. " min)", callback = function()
+                UIManager:close(dialog)
+                local maximum = Store.maxAutosaveMinutes
+                input("Autosave interval in minutes", self.store.settings.autosaveMinutes, "1–" .. maximum,
+                    function(value)
+                        local minutes = tonumber(value)
+                        if not Store.validAutosaveMinutes(minutes) then
+                            return nil, "Enter a whole number from 1 to " .. maximum .. "."
+                        end
+                        return self.store:updateSettings({ autosaveMinutes = minutes })
+                    end)
+            end }},
             {{ text = "Close", callback = function() UIManager:close(dialog) end }},
         },
     }
@@ -609,8 +622,15 @@ function LogicPuzzles:browse(beforeId)
                 return notice("The server returned an invalid catalog entry.")
             end
             local record = self.store.records[id]
-            local status = record and (record.completed and "  Solved" or (record.marks and "  In progress" or "  Offline"))
-                or (puzzle.status == "solved" and "  Solved" or (puzzle.status == "started" and "  In progress" or ""))
+            local hasBackup = puzzle.status == "solved" or puzzle.status == "started"
+            local status = ""
+            if record and record.marks then
+                status = record.completed and "  Solved" or "  In progress"
+            elseif hasBackup then
+                status = puzzle.status == "solved" and "  Solved" or "  In progress"
+            elseif record then
+                status = "  Offline"
+            end
             local size = string.format("%d×%d", puzzle.width, puzzle.height)
             if game == "slitherlink" and type(puzzle.metadata) == "table" and type(puzzle.metadata.faceCount) == "number" then
                 size = string.format("%d cells", puzzle.metadata.faceCount)
@@ -619,7 +639,7 @@ function LogicPuzzles:browse(beforeId)
                 text = Puzzle.title(puzzle),
                 details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
                 mandatory = size .. status,
-                callback = function() self:downloadAndPlay(id, matches) end,
+                callback = function() self:downloadAndPlay(id, matches, hasBackup) end,
             }
         end
         local cursor = page.nextBeforeId
@@ -644,19 +664,32 @@ function LogicPuzzles:browse(beforeId)
     end)
 end
 
-function LogicPuzzles:downloadAndPlay(id, matches)
-    if self.store.records[id] then return self:showGame(id) end
-    self:online(function(request)
-        local path = "/puzzles/" .. Puzzle.wireId(id)
-        local wire, err, status = request("GET", path .. "?includeSolution=true", nil, "Downloading puzzle…")
-        if not wire and Puzzle.game(id) == "nonogram" and (status == 502 or status == 504) then
-            wire, err = request("GET", path, nil, "Downloading puzzle…")
+function LogicPuzzles:downloadAndPlay(id, matches, hasBackup)
+    local record = self.store.records[id]
+    if record and (record.marks or not hasBackup) then return self:showGame(id) end
+    self:online(function(request, games)
+        local puzzle, progress
+        if hasBackup then
+            local backup, err = Sync.findBackup(request, id, games.extraCollections)
+            if not backup then return notice(err) end
+            puzzle, progress = backup.puzzle, backup.progress
+        else
+            local path = "/puzzles/" .. Puzzle.wireId(id)
+            local wire, err, status = request("GET", path .. "?includeSolution=true", nil, "Downloading puzzle…")
+            if not wire and Puzzle.game(id) == "nonogram" and (status == 502 or status == 504) then
+                wire, err = request("GET", path, nil, "Downloading puzzle…")
+            end
+            if not wire then return notice(err) end
+            puzzle = Puzzle.fromWire(wire)
+            if not puzzle or puzzle.id ~= id then return notice("The server returned an invalid puzzle definition.") end
         end
-        if not wire then return notice(err) end
-        local puzzle = Puzzle.fromWire(wire)
-        if not puzzle or puzzle.id ~= id then return notice("The server returned an invalid puzzle definition.") end
-        if matches and not matches(puzzle) then return notice("This puzzle no longer matches your filters.") end
-        local ok, saveError = self.store:download(puzzle)
+        if not record and matches and not matches(puzzle) then return notice("This puzzle no longer matches your filters.") end
+        local ok, saveError
+        if progress then
+            ok, saveError = self.store:restore(puzzle, progress)
+        else
+            ok, saveError = self.store:download(puzzle)
+        end
         if not ok then return notice(saveError) end
         self:showGame(id)
     end)

@@ -7,6 +7,7 @@ local GestureRange = require("ui/gesturerange")
 local InfoMessage = require("ui/widget/infomessage")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local RenderText = require("ui/rendertext")
+local time = require("ui/time")
 local UIManager = require("ui/uimanager")
 local Viewport = require("kobologicpuzzles/viewport")
 local Widget = require("ui/widget/widget")
@@ -39,6 +40,15 @@ local function text(bb, value, face, region, color, leading, strike)
     end
 end
 Game.paintText = text
+
+local function paintBulb(bb, region, color)
+    local unit = math.max(1, math.floor(region.h / 14))
+    local x = region.x + math.floor(region.w / 2)
+    local y = region.y + math.floor(region.h / 2) - unit
+    bb:paintCircle(x, y, 3 * unit, color, unit)
+    bb:paintRect(x - 2 * unit, y + 3 * unit, 4 * unit, unit, color)
+    bb:paintRect(x - unit, y + 5 * unit, 2 * unit, unit, color)
+end
 
 function CluePanel:init()
     self.lineHeight = screen:scaleBySize(23)
@@ -85,6 +95,12 @@ function Game:init()
     self.pendingSave = #self.board.undo > 0
     self.key_events = { Close = { { "Back" }, { "Esc" } } }
     self:resize()
+    self.savedRow, self.savedColumn, self.savedZoom = self.row, self.column, self.zoom
+end
+
+function Game:onShow()
+    if not self.record.marks and not self.pendingSave then self.unstartedMarks = self.board:marks() end
+    self:scheduleAutosave()
 end
 
 function Game:makeLayout(w, h)
@@ -123,6 +139,11 @@ function Game:resize()
     local checkpointWidth = math.floor(3.5 * button)
     self.buttons.checkpoint = rectangle(math.floor((w - checkpointWidth) / 2), pad, checkpointWidth, button)
     self.buttons.overview = rectangle(w - pad - 3 * button, pad, 3 * button, button)
+    if Device:hasFrontlight() then
+        local left = self.buttons.library.x + self.buttons.library.w + pad
+        local width = math.min(button, self.buttons.checkpoint.x - left)
+        self.buttons.frontlight = rectangle(left, pad, width, button)
+    end
     local function row(actions, y)
         local step = (w - pad) / #actions
         for i, action in ipairs(actions) do
@@ -144,13 +165,17 @@ function Game:paintButtons(bb, frame, full)
             or (action == "plus" and self.zoom == Viewport.maxZoom)
         local state = active and "active" or disabled and "disabled" or "enabled"
         if full or frame.buttons[action] ~= state then
-            local label = (self.buttonLabels and self.buttonLabels[action]) or labels[action]
-                or (action == "library" and "Library" or (self.overview and "Grid" or "Overview"))
             local color = active and BB.COLOR_WHITE or (disabled and BB.COLOR_GRAY_7 or BB.COLOR_BLACK)
             bb:paintRect(region.x, region.y, region.w, region.h, active and BB.COLOR_BLACK or BB.COLOR_WHITE)
             bb:paintBorder(region.x, region.y, region.w, region.h, 1,
                 disabled and BB.COLOR_LIGHT_GRAY or BB.COLOR_BLACK)
-            text(bb, label, self.buttonFace, region, color)
+            if action == "frontlight" then
+                paintBulb(bb, region, color)
+            else
+                local label = (self.buttonLabels and self.buttonLabels[action]) or labels[action]
+                    or (action == "library" and "Library" or (self.overview and "Grid" or "Overview"))
+                text(bb, label, self.buttonFace, region, color)
+            end
             frame.buttons[action] = state
             if not full then UIManager:setDirty(nil, "ui", region:copy()) end
         end
@@ -420,16 +445,53 @@ function Game:checkSolution()
     UIManager:show(InfoMessage:new{ text = message })
 end
 
-function Game:save(silent)
-    local ok, err = self.store:saveGame(self.board, self, self.pendingSave)
-    if ok then
-        self.pendingSave, self.pendingViewSave, self.reportedSaveError = nil, nil, nil
-    else
-        self.pendingViewSave = true
-        if not silent and not self.reportedSaveError then
-            self.reportedSaveError = true
-            UIManager:show(InfoMessage:new{ text = "Progress could not be saved.\n" .. tostring(err) })
+function Game:viewChanged()
+    return self.row ~= self.savedRow or self.column ~= self.savedColumn or self.zoom ~= self.savedZoom
+end
+
+function Game:scheduleAutosave()
+    if self.suspended or self.autosaveTask then return end
+    if not self.pendingSave and not self:viewChanged() then
+        self.autosaveAt = nil
+        return
+    end
+    self.autosaveAt = self.autosaveAt or time.now() + time.s(60 * self.store.settings.autosaveMinutes)
+    self.autosaveTask = function()
+        self.autosaveTask = nil
+        if self.motion then
+            -- Cells painted during a drag are provisional until the gesture ends.
+            self.autosaveAt = time.now() + time.s(1)
+        else
+            self.autosaveAt = nil
+            self:save()
         end
+        self:scheduleAutosave()
+    end
+    UIManager:schedule(self.autosaveAt, self.autosaveTask)
+end
+
+function Game:cancelAutosave()
+    if self.autosaveTask then
+        UIManager:unschedule(self.autosaveTask)
+        self.autosaveTask = nil
+    end
+end
+
+function Game:save()
+    local previousMarks = self.store.records[self.board.puzzle.id].marks or self.unstartedMarks
+    local marksChanged = self.pendingSave and self.board:marks() ~= previousMarks
+    if not marksChanged and not self:viewChanged() then
+        self.pendingSave, self.reportedSaveError = nil, nil
+        return true
+    end
+    local ok, err = self.store:saveGame(self.board, self, marksChanged)
+    if ok then
+        self.savedRow, self.savedColumn, self.savedZoom = self.row, self.column, self.zoom
+        if marksChanged then self.unstartedMarks = nil end
+        self.pendingSave, self.reportedSaveError = nil, nil
+    elseif not self.suspended and not self.reportedSaveError then
+        self.reportedSaveError = true
+        UIManager:show(InfoMessage:new{ text = "Progress could not be saved.\n" .. tostring(err) })
     end
     return ok
 end
@@ -442,14 +504,14 @@ function Game:changed(changes, refreshAll)
         self.wasComplete = complete
         return
     end
-    local saved = self:save()
+    self:scheduleAutosave()
     if refreshAll or self.overview or complete ~= self.wasComplete then
         self.frame = nil
         UIManager:setDirty(self, "ui")
     else
         self:refreshStroke(changes)
     end
-    if complete and not self.wasComplete and saved then
+    if complete and not self.wasComplete then
         UIManager:show(InfoMessage:new{ text = "Puzzle solved", timeout = 2 })
     end
     self.wasComplete = complete
@@ -483,7 +545,7 @@ end
 
 function Game:moveViewport(row, column)
     self.row, self.column = self.layout:origin(row, column)
-    self:save()
+    self:scheduleAutosave()
     UIManager:setDirty(self, "ui")
 end
 
@@ -495,6 +557,9 @@ function Game:onButton(action)
         self:showCheckpoint()
     elseif action == "check" then
         self:checkSolution()
+    elseif action == "frontlight" then
+        local FrontLightWidget = require("ui/widget/frontlightwidget")
+        UIManager:show(FrontLightWidget:new{ modal = true })
     elseif action == "overview" then
         self.overview = not self.overview
         UIManager:setDirty(self, "ui")
@@ -506,7 +571,7 @@ function Game:onButton(action)
         if zoom >= Viewport.minZoom and zoom <= Viewport.maxZoom then
             self.zoom = zoom
             self:resize()
-            self:save()
+            self:scheduleAutosave()
             UIManager:setDirty(self, "ui")
         end
     elseif self.mode ~= action then
@@ -695,12 +760,9 @@ function Game:finishMotion(position)
     elseif position then
         self:panMotion(motion, position)
     end
-    if motion.scrolled then
-        self.pendingViewSave = true
-        if not self.suspended then
-            self:save()
-            UIManager:setDirty(self, "ui")
-        end
+    if motion.scrolled and not self.suspended then
+        self:scheduleAutosave()
+        UIManager:setDirty(self, "ui")
     end
 end
 
@@ -775,13 +837,16 @@ Game.onTwoFingerTap = Game.onPinch
 function Game:onSuspend()
     -- KOReader has already drawn the screensaver. Finish any stroke in memory.
     self.suspended = true
+    self:cancelAutosave()
     self:finishMotion()
 end
 
-function Game:saveAfterWake()
-    if not self.suspended and UIManager:isWidgetShown(self) and (self.pendingSave or self.pendingViewSave) then
-        self:save(true)
-    end
+function Game:scheduleAutosaveAfterWake()
+    if not self.pendingSave and not self:viewChanged() then return end
+    -- An overdue save should happen after the wake repaint.
+    UIManager:setDirty(nil, function()
+        if UIManager:isWidgetShown(self) then self:scheduleAutosave() end
+    end)
 end
 
 function Game:refreshAfterWake()
@@ -795,23 +860,22 @@ end
 function Game:onResume()
     self.suspended = false
     if not Device.screen_saver_mode then self:refreshAfterWake() end
-    if self.pendingSave or self.pendingViewSave then
-        -- Queue the save from the repaint phase so storage cannot delay the wake refresh.
-        UIManager:setDirty(nil, function()
-            UIManager:nextTick(self.saveAfterWake, self)
-        end)
-    end
+    self:scheduleAutosaveAfterWake()
 end
 
 function Game:onOutOfScreenSaver()
     -- A screensaver that waits for a tap or gesture closes after Resume.
-    if not self.suspended then self:refreshAfterWake() end
+    if not self.suspended then
+        self:refreshAfterWake()
+        self:scheduleAutosaveAfterWake()
+    end
 end
 
 function Game:onSetDimensions()
     if self.suspended or Device.screen_saver_mode then return end
     self:finishMotion()
     self:resize()
+    self:scheduleAutosave()
     UIManager:setDirty(self, "full")
 end
 
@@ -825,6 +889,7 @@ function Game:onClose()
 end
 
 function Game:onCloseWidget()
+    self:cancelAutosave()
     self:cancelEdgePan()
     self:freeBuffers()
 end

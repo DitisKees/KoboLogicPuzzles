@@ -503,6 +503,51 @@ local function testBoard()
     assert(not Board.validSolution(puzzle, "######"))
 end
 
+local function testSaveRecovery()
+    local root = home .. "/save-recovery"
+    local store = assert(Store.open(root))
+    assert(store:updateSettings({ server = "http://example.test:8080", target = 0 }))
+    assert(Sync.restore(store, function() return {} end) == 0)
+    local puzzle = smallPuzzle(1)
+    assert(store:restore(puzzle, { marks = "#.....", completed = false }))
+    assert(store:saveCheckpoint(Board:new(puzzle, "#.....")))
+    local view = { row = 1, column = 1, zoom = 2 }
+    assert(store:saveGame(Board:new(puzzle, "#x...."), view, true))
+
+    local path = root .. "/1.json"
+    local function corrupt(filePath)
+        local file = assert(io.open(filePath, "wb"))
+        assert(file:write("{"))
+        assert(file:close())
+    end
+    -- Power loss after rotating the previous save but before publishing the new one.
+    assert(os.rename(path, path .. ".tmp"))
+    store = assert(Store.open(root))
+    assert(store.records[1].marks == "#x...." and store.records[1].zoom == 2 and not store.skipped)
+
+    corrupt(path)
+    corrupt(path .. ".tmp")
+    store = assert(Store.open(root))
+    assert(store.records[1].marks == "#....." and store.records[1].checkpoint == "#....." and not store.skipped)
+    assert(store:saveGame(Board:new(puzzle, "#.x..."), view, true))
+    corrupt(path)
+    store = assert(Store.open(root))
+    assert(store.records[1].marks == "#.....", "Saving a recovered board replaced its good backup with a corrupt file")
+
+    corrupt(path .. ".bak")
+    store = assert(Store.open(root))
+    assert(store.skipped == 1 and not store.records[1])
+    store.skipped = nil
+    local result, err = Sync.run(store, function(method, requestPath)
+        assert(method == "GET" and requestPath == "/restore")
+        return { { puzzle = wireNonogram(1), progress = { schemaVersion = 1,
+            puzzleId = "nonogram-webpbn-1", marks = "#xx...", completed = false } } }
+    end, { nonogram = true })
+    assert(not err and result.restored == 1)
+    store = assert(Store.open(root))
+    assert(store.records[1].marks == "#xx..." and not store.records[1].dirty and not store.skipped)
+end
+
 local function testSync()
     local root = home .. "/sync"
     local store = assert(Store.open(root))
@@ -717,6 +762,66 @@ local function testPluginUpdate()
         and store.records[1].checkpoint == "#x....")
 end
 
+local function testAutosave()
+    local Game = require("kobologicpuzzles/game")
+    local time = require("ui/time")
+    local store = assert(Store.open(home .. "/autosave"))
+    local puzzle = smallPuzzle(1)
+    assert(store:download(puzzle) and store:updateSettings({ autosaveMinutes = 3 }))
+    local writes = 0
+    function store:save(record)
+        writes = writes + 1
+        return Store.save(self, record)
+    end
+    local actualNow, now = time.now, time.now()
+    time.now = function() return now end
+    local function advance(seconds)
+        now = now + time.s(seconds)
+        UI:_checkTasks()
+    end
+
+    local game = Game:new{ board = Board:new(puzzle), record = store.records[1], store = store, onExit = function() end }
+    UI:show(game)
+    advance(180)
+    assert(writes == 0 and not game.autosaveTask)
+    game:changed(game.board:restoreCheckpoint("#....."))
+    game:onButton("undo")
+    advance(180)
+    assert(writes == 0 and not store.records[1].marks)
+
+    game:changed(game.board:restoreCheckpoint("#....."))
+    advance(90)
+    game:changed(game.board:restoreCheckpoint("#x...."))
+    advance(89)
+    assert(writes == 0)
+    advance(1)
+    assert(writes == 1 and store.records[1].marks == "#x...." and not game.autosaveTask)
+
+    game:onButton("plus")
+    game:onButton("minus")
+    advance(180)
+    assert(writes == 1 and not game.autosaveTask)
+    game:changed(game.board:restoreCheckpoint("#.x..."))
+    local layout = game.layout
+    local start = Geom:new{ x = layout.gridX + 5, y = layout.gridY + layout.cell + 5 }
+    local finish = Geom:new{ x = start.x + layout.cell, y = start.y }
+    game:onPan(nil, { start_pos = start, pos = finish })
+    assert(game.motion and game.board.stroke)
+    advance(180)
+    assert(writes == 1)
+    game:onPanRelease(nil, { pos = finish })
+    advance(1)
+    assert(writes == 2 and store.records[1].marks == game.board:marks())
+
+    game:onButton("plus")
+    assert(writes == 2)
+    game:onClose()
+    advance(180)
+    time.now = actualNow
+    assert(writes == 3 and not game.autosaveTask and not UI:isWidgetShown(game))
+    assert(assert(Store.open(store.root)).records[1].zoom == game.zoom)
+end
+
 local function testSuspendResume()
     local Game = require("kobologicpuzzles/game")
     local Event = require("ui/event")
@@ -725,6 +830,9 @@ local function testSuspendResume()
     local Widget = require("ui/widget/widget")
     local time = require("ui/time")
     local store = assert(Store.open(home .. "/suspend"))
+    local actualNow, now = time.now, time.now()
+    time.now = function() return now end
+    local interval = 60 * store.settings.autosaveMinutes
     local function showGame(puzzle, marks)
         assert(store:download(puzzle))
         local board = Board:new(puzzle, marks)
@@ -743,7 +851,8 @@ local function testSuspendResume()
         UI:forceRePaint()
         return saver
     end
-    local function advanceUI()
+    local function advanceUI(seconds)
+        now = now + time.s(seconds or 0)
         for _ = 1, 3 do
             UI:_checkTasks()
             UI:forceRePaint()
@@ -767,14 +876,16 @@ local function testSuspendResume()
     game:onGesture(undo)
     assert(game.board:isComplete())
     advanceUI()
-    assert(UI:getTopmostVisibleWidget() == saver and store.records[1].completed)
+    assert(UI:getTopmostVisibleWidget() == saver and not store.records[1].completed)
     UI:sendEvent(Event:new("Gesture", undo))
     UI:forceRePaint()
     assert(UI:getTopmostVisibleWidget() == game and not device.screen_saver_mode)
+    advanceUI(interval)
     assert(assert(Store.open(store.root)).records[1].marks == "#x#x##")
     UI:sendEvent(Event:new("Gesture", undo))
-    assert(game.board:marks() == "#x#x.." and not store.records[1].completed)
+    assert(game.board:marks() == "#x#x.." and store.records[1].completed)
     game:onClose()
+    assert(not store.records[1].completed)
 
     game = showGame(squarePuzzle(40))
     layout = game.layout
@@ -790,25 +901,27 @@ local function testSuspendResume()
     saver:onClose()
     device:_afterResume()
     advanceUI()
+    assert(not store.records[40].marks)
+    advanceUI(interval)
     assert(game.column == 1 and store.records[40].marks == game.board:marks())
     UI:sendEvent(Event:new("Gesture", { ges = "tap", pos = point(game.buttons.cross.x + 5, game.buttons.cross.y + 5) }))
     assert(game.mode == "cross")
 
     game:onGesture{ ges = "two_finger_pan", start_pos = start, pos = point(start.x - layout.cell, start.y) }
     assert(game.column == 2 and store.records[40].column == 1)
+    game:onGesture{ ges = "two_finger_pan_release", pos = point(start.x - layout.cell, start.y) }
+    local pending = assert(game.autosaveTask)
+    now = now + time.s(interval)
     device:_beforeSuspend()
-    assert(not game.motion and store.records[40].column == 1)
+    assert(not game.autosaveTask and not UI:unschedule(pending) and store.records[40].column == 1)
     UI:forceRePaint()
     local painted
     function game:paintTo(...)
         painted = true
         Game.paintTo(self, ...)
     end
-    local actualNow, wakeTime = time.now, time.now()
-    time.now = function() return wakeTime end
     device:_afterResume()
     UI:_checkTasks()
-    time.now = actualNow
     assert(store.records[40].column == 1, "The pending save ran before the wake redraw")
     UI:forceRePaint()
     assert(painted and store.records[40].column == 1)
@@ -819,6 +932,7 @@ local function testSuspendResume()
     advanceUI()
     assert(store.records[40].column == 2 and UI:getTopmostVisibleWidget() == game)
     game:onClose()
+    time.now = actualNow
 end
 
 local function testMoveRedraw()
@@ -896,6 +1010,87 @@ local function tapWidget(parent, widget)
     assert(parent:handleEvent(Event:new("Gesture", { ges = "tap", pos = Geom:new{
         x = dimen.x + math.floor(dimen.w / 2), y = dimen.y + math.floor(dimen.h / 2),
     } })))
+end
+
+local function testFrontlight()
+    local Game = require("kobologicpuzzles/game")
+    local store = assert(Store.open(home .. "/frontlight"))
+    local puzzle = smallPuzzle(1)
+    assert(store:download(puzzle))
+    local hasFrontlight = device.hasFrontlight
+    device.hasFrontlight = function() return false end
+    local game = Game:new{ board = Board:new(puzzle), record = store.records[1], store = store, onExit = function() end }
+    assert(not game.buttons.frontlight)
+    UI:show(game)
+
+    device.hasFrontlight = function() return true end
+    game:onSetDimensions()
+    local bulb = assert(game.buttons.frontlight)
+    assert(bulb.x >= game.buttons.library.x + game.buttons.library.w and bulb.x + bulb.w <= game.buttons.checkpoint.x)
+    tapWidget(game, { dimen = bulb })
+    local dialog = UI:getTopmostVisibleWidget()
+    assert(dialog.name == "FrontLightWidget" and dialog.modal and dialog.fl.max > dialog.fl.min)
+    if device:isEmulator() then
+        local previous = dialog.fl.cur
+        local brightness = previous == 42 and 41 or 42
+        dialog:setBrightness(brightness)
+        assert(device:getPowerDevice():frontlightIntensity() == brightness)
+        dialog:setBrightness(previous)
+    end
+    UI:forceRePaint()
+    dialog:onClose()
+    assert(UI:getTopmostVisibleWidget() == game and game.mode == "fill" and not game.autosaveTask)
+    game:onClose()
+    device.hasFrontlight = hasFrontlight
+end
+
+local function testCatalogRecovery()
+    local store = assert(Store.open(home .. "/catalog-recovery"))
+    assert(store:updateSettings({ server = "http://example.test:8080" }))
+    assert(Sync.restore(store, function() return {} end, true) == 0)
+    assert(store:download(smallPuzzle(2)))
+    local missing, cached = wireNonogram(1), wireNonogram(2)
+    missing.status, cached.status = "started", "solved"
+    local backups = {
+        { puzzle = missing, progress = { schemaVersion = 1, puzzleId = missing.id, marks = "#x....", completed = false } },
+        { puzzle = cached, progress = { schemaVersion = 1, puzzleId = cached.id, marks = "#x#x##", completed = true } },
+    }
+    local fail = true
+    local plugin = dofile(pluginRoot .. "/main.lua"):new{
+        ui = { menu = { registerToMainMenu = function() end } },
+        store = store,
+        online = function(_, operation)
+            operation(function(method, path)
+                assert(method == "GET")
+                if path == "/puzzles?limit=25&game=nonogram&includeCollections=true" then
+                    return { puzzles = { missing, cached } }
+                end
+                assert(path == "/restore?game=nonogram&includeCollections=true", path)
+                if fail then return nil, "Server unavailable." end
+                return backups
+            end, { nonogram = true, extraCollections = true })
+        end,
+    }
+    plugin:showLibrary("nonogram")
+    plugin:browse()
+    assert(plugin.catalog.item_table[2].mandatory == "3×2  In progress")
+    assert(plugin.catalog.item_table[3].mandatory == "3×2  Solved")
+    plugin.catalog.item_table[2].callback()
+    assert(not plugin.game and not store.records[1])
+    assert(UI:getTopmostVisibleWidget().text == "Server unavailable.")
+    UI:close(UI:getTopmostVisibleWidget())
+    fail = false
+    plugin.catalog.item_table[2].callback()
+    assert(plugin.game.board:marks() == "#x...." and not store.records[2].marks)
+    plugin.game:onClose()
+    plugin:browse()
+    plugin.catalog.item_table[3].callback()
+    assert(plugin.game.board:isComplete() and plugin.game.board:marks() == "#x#x##")
+    plugin.game:onClose()
+    plugin.library:onClose()
+    plugin.home:onClose()
+    store = assert(Store.open(store.root))
+    assert(store.records[1].marks == "#x...." and store.records[2].completed)
 end
 
 local function testHomeUI()
@@ -996,6 +1191,13 @@ local function testGameUI()
     homeButton(plugin, "settings").callback()
     UI:getTopmostVisibleWidget().buttons[2][1].callback()
     assert(checked and UI:getTopmostVisibleWidget() == plugin.home)
+    homeButton(plugin, "settings").callback()
+    UI:getTopmostVisibleWidget().buttons[3][1].callback()
+    enterValue("Autosave interval in minutes", "0")
+    assert(UI:getTopmostVisibleWidget().text:find("Enter a whole number", 1, true))
+    UI:close(UI:getTopmostVisibleWidget())
+    enterValue("Autosave interval in minutes", "5")
+    assert(assert(Store.open(plugin.store.root)).settings.autosaveMinutes == 5)
     tapWidget(plugin.home, homeButton(plugin, "nonogram"))
     local menu = assert(plugin.library)
     assert(menu.title == "Nonogram library")
@@ -1024,7 +1226,7 @@ local function testGameUI()
     local game = plugin.game
     local layout = game.layout
     game:onGesture{ ges = "tap", pos = Geom:new{ x = layout.gridX + 12, y = layout.gridY + 12, w = 0, h = 0 } }
-    assert(game.board:marks() == "#..x.." and plugin.store.records[1].marks == "#..x..")
+    assert(game.board:marks() == "#..x.." and not plugin.store.records[1].marks)
     game:onButton("clues")
     local popup = UI:getTopmostVisibleWidget()
     local popupLines = popup._added_widgets[1].lines
@@ -1034,7 +1236,7 @@ local function testGameUI()
     device.screen.bb:writePNG(home .. "/clues.png")
     UI:close(popup)
     game:onButton("undo")
-    assert(game.board:marks() == "#....." and plugin.store.records[1].marks == "#.....")
+    assert(game.board:marks() == "#.....")
     game:onClose()
     plugin:showGame(1)
     assert(plugin.game.board:marks() == "#....." and plugin.game.board.columns[1].complete)
@@ -1162,7 +1364,7 @@ local function testGameUI()
             game:onGesture{ ges = "two_finger_pan", start_pos = panStart, pos = panEnd }
             assert(game.column == 4 and game.mode == "cross" and game.board:marks() == original)
             game:onGesture{ ges = "two_finger_pan_release", pos = panEnd }
-            assert(not game.motion and plugin.store.records[size].column == 4)
+            assert(not game.motion and game.autosaveTask)
             game:moveViewport(1, 1)
             game:onGesture{ ges = "two_finger_swipe", pos = panStart, end_pos = panEnd }
             assert(game.column == 4 and game.board:marks() == original)
@@ -1311,7 +1513,7 @@ local function testHashiUI()
     assert(game.selectedIsland == 1 and not plugin.store.records[large.id].marks)
     verifyPatch("Island selection")
     tap(0, 3)
-    assert(game.board.states[1] == "1" and plugin.store.records[large.id].dirty)
+    assert(game.board.states[1] == "1" and not plugin.store.records[large.id].marks)
     verifyPatch("Single bridge")
     tap(0, 3)
     assert(game.board.states[1] == "2" and game.board.degree[1] == large.islands[1].clue)
@@ -1408,7 +1610,6 @@ local function testHashiUI()
     game:onGesture{ ges = "two_finger_pan", start_pos = start, pos = finish }
     game:onGesture{ ges = "two_finger_pan_release", pos = finish }
     assert(not game.motion and game.row == 7 and game.column == 7 and game.board:marks() == marks)
-    assert(plugin.store.records[large.id].row == 7 and plugin.store.records[large.id].column == 7)
     game:onButton("plus")
     game:onButton("overview")
     UI:forceRePaint()
@@ -1429,6 +1630,7 @@ local function testHashiUI()
     plugin:showGame(small.id)
     game = assert(plugin.game)
     local function verifyLibraryProgress(expected)
+        assert(game:save())
         for _, item in ipairs(plugin:libraryItems()) do
             if item.text == Puzzle.title(small) then
                 assert(item.mandatory == "20×20  " .. expected)
@@ -1451,7 +1653,7 @@ local function testHashiUI()
     game:onButton("undo")
 
     tap(4, 0); tap(4, 4); tap(4, 0); tap(0, 4); tap(4, 4)
-    assert(game.board:marks() == "2111" and plugin.store.records[small.id].completed)
+    assert(game.board:marks() == "2111" and game.board:isComplete())
     verifyLibraryProgress("Solved")
     UI:close(UI:getTopmostVisibleWidget())
     UI:forceRePaint()
@@ -1549,13 +1751,13 @@ local function testFillAPixUI()
     assert(game.board:marks() == "#..#..")
     game:onButton("fill")
     tap(2, 3)
-    assert(game.board:isComplete() and plugin.store.records[small.id].completed)
+    assert(game.board:isComplete())
     UI:close(UI:getTopmostVisibleWidget())
     game:onButton("restart")
     local confirm = UI:getTopmostVisibleWidget()
     UI:close(confirm)
     confirm.ok_callback()
-    assert(game.board:marks() == "......" and not plugin.store.records[small.id].completed)
+    assert(game.board:marks() == "......" and not game.board:isComplete())
     game:onButton("undo")
     assert(game.board:isComplete())
     UI:close(UI:getTopmostVisibleWidget())
@@ -1644,7 +1846,7 @@ local function testSlitherlinkUI()
     assert(store:saveCheckpoint(game.board))
     game:onButton("draw")
     tapEdge(6)
-    assert(game.board:isComplete() and store.records[puzzle.id].completed)
+    assert(game.board:isComplete())
     UI:close(UI:getTopmostVisibleWidget())
     UI:forceRePaint()
     device.screen.bb:writePNG(home .. "/slitherlink-solved.png")
@@ -1763,7 +1965,7 @@ local function testNurikabe()
     assertCheck(game, "No mistakes so far.")
     plugin.online = offline
     local cached = assert(Store.open(store.root)).records[puzzle.id]
-    assert(cached.puzzle.solution == puzzle.solution and cached.marks == "x#..")
+    assert(cached.puzzle.solution == puzzle.solution and game.board:marks() == "x#..")
     game:onButton("cross")
     tap(game, 2, 2)
     assert(game.board.conflicts == 0 and game.board:marks() == "x#.x")
@@ -1774,7 +1976,7 @@ local function testNurikabe()
     tap(game, 2, 1)
     tap(game, 2, 2)
     UI:close(UI:getTopmostVisibleWidget())
-    assert(game.board:isComplete() and store.records[puzzle.id].completed)
+    assert(game.board:isComplete())
     assertCheck(game, "Your grid matches the solution.")
     game:onButton("restart")
     local confirm = UI:getTopmostVisibleWidget()
@@ -1937,6 +2139,7 @@ local function testGalaxies()
     UI:forceRePaint()
     game:changed(game.board:restoreCheckpoint(whiteRegion), true)
     assert(not game.board:isComplete())
+    assert(game:save())
     local progressLabel
     for _, item in ipairs(plugin:libraryItems("galaxies")) do
         if item.text == small.title then progressLabel = item.mandatory end
@@ -1949,7 +2152,7 @@ local function testGalaxies()
     local start, finish = pos(game, 1, 0.5), pos(game, 1, 1.5)
     game:onPan(nil, { start_pos = start, pos = finish })
     game:onPanRelease(nil, { pos = finish })
-    assert(game.board:marks() == "...#.#." and store.records[small.id].completed)
+    assert(game.board:marks() == "...#.#." and game.board:isComplete())
     UI:close(UI:getTopmostVisibleWidget())
     assert(store:saveCheckpoint(game.board))
     local pixels = game.board:regions()
@@ -2068,6 +2271,7 @@ local function testExtraCollections()
 end
 
 testBoard()
+testSaveRecovery()
 testSync()
 testHashiRules()
 testHashiSync()
@@ -2077,8 +2281,11 @@ testApiTransport()
 testPluginDiscovery()
 testPluginUpdate()
 testClueLayout()
+testAutosave()
 testSuspendResume()
 testMoveRedraw()
+testFrontlight()
+testCatalogRecovery()
 testGameUI()
 testHashiUI()
 testFillAPixUI()
@@ -2417,7 +2624,7 @@ do
     checkMessage("No mistakes so far.")
     plugin.online = offline
     local cached = assert(Store.open(root)).records[small.id]
-    assert(Link.validSolution(cached.puzzle, cached.puzzle.solution) and cached.marks == "4..1..")
+    assert(Link.validSolution(cached.puzzle, cached.puzzle.solution) and game.board:marks() == "4..1..")
     game:onClose()
     plugin:showGame(small.id)
     game = assert(plugin.game)

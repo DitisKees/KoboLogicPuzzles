@@ -13,11 +13,35 @@ local function serverSupports(record, games)
         or metadata.sourceKind ~= "collection" and (metadata.source == nil or metadata.source == "bridges")
 end
 
-function Sync.restore(store, request, extraCollections)
+local function requestBackups(request, extraCollections, game)
+    local path = game and "/restore?game=" .. game or "/restore"
+    if extraCollections then path = path .. (game and "&" or "?") .. "includeCollections=true" end
+    return request("GET", path, nil, "Looking for backed-up progress…")
+end
+
+function Sync.findBackup(request, id, extraCollections)
+    local saved, err = requestBackups(request, extraCollections, Puzzle.game(id))
+    if not saved then return nil, err end
+    local wireId = Puzzle.wireId(id)
+    local backup
+    for _, entry in ipairs(saved) do
+        local wire = type(entry) == "table" and entry.puzzle
+        if type(wire) == "table" and wire.id == wireId then
+            local puzzle = Puzzle.fromWire(wire)
+            local progress = puzzle and Puzzle.decodeProgress(puzzle, entry.progress)
+            if not progress or backup then return nil, "The server returned a malformed backup." end
+            backup = { puzzle = puzzle, progress = progress }
+        end
+    end
+    if not backup then return nil, "No backup for this puzzle was found. Refresh the server catalog and try again." end
+    return backup
+end
+
+function Sync.restore(store, request, extraCollections, retry)
     local supportedGames = table.concat(Puzzle.games, ",") .. (extraCollections and ":collections" or "")
-    if store.settings.restoredV2Server == store.settings.server
+    if not retry and store.settings.restoredV2Server == store.settings.server
         and store.settings.restoredV2Games == supportedGames then return 0 end
-    local saved, err = request("GET", extraCollections and "/restore?includeCollections=true" or "/restore")
+    local saved, err = requestBackups(request, extraCollections)
     if not saved then return nil, err end
     local records, seen = {}, {}
     for _, entry in ipairs(saved) do
@@ -130,7 +154,7 @@ end
 
 function Sync.run(store, request, games)
     local result = { restored = 0, backedUp = 0, added = 0, pending = 0, shortfalls = {} }
-    local restored, restoreError = Sync.restore(store, request, games.extraCollections)
+    local restored, restoreError = Sync.restore(store, request, games.extraCollections, next(store.unreadable) ~= nil)
     if not restored then return result, restoreError end
     result.restored = restored
 
