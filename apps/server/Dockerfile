@@ -3,13 +3,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates gcc git libc6-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
+# Fetch the advertised branch so the pinned revision can be checked out from its history.
+RUN git clone --no-checkout --single-branch --branch main --no-tags https://git.tartarus.org/simon/puzzles.git source \
+    && git -C source checkout -q --detach 616da16f25da428ccda805536209095bd062676e
 COPY Hashi/Native/bridgegen.c Hashi/Native/upstream.sha256 ./
 COPY Slitherlink/Native/loopgen.c Slitherlink/Native/upstream.sha256 ./slitherlink/
 COPY Placement/Native/tentsgen.c Placement/Native/upstream.sha256 Placement/Native/large-boards.patch ./tents/
-RUN git init -q source \
-    && git -C source fetch --depth=1 https://git.tartarus.org/simon/puzzles.git 616da16f25da428ccda805536209095bd062676e \
-    && git -C source checkout -q --detach FETCH_HEAD \
-    && cd source \
+RUN cd source \
     && sha256sum --strict --check ../upstream.sha256 \
     && sha256sum --strict --check ../slitherlink/upstream.sha256 \
     && sha256sum --strict --check ../tents/upstream.sha256 \
