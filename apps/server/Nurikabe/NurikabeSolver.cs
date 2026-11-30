@@ -11,7 +11,14 @@ internal sealed class NurikabeSolver(NurikabeBoard board, TimeSpan timeout, Canc
 
     public NurikabeProof CountSolutions()
     {
-        byte[] cells = board.Clues.Select(clue => clue > 0 ? White : Unknown).ToArray();
+        return Deduce(out var cells) ?? Search(cells);
+    }
+
+    public NurikabeProof? ProveWithLogic() => Deduce(out _);
+
+    private NurikabeProof? Deduce(out byte[] cells)
+    {
+        cells = board.Clues.Select(clue => clue > 0 ? White : Unknown).ToArray();
         if (!Propagate(cells, advanced: false))
             return new(0, null, null, null);
         if (!cells.Contains(Unknown))
@@ -52,6 +59,11 @@ internal sealed class NurikabeSolver(NurikabeBoard board, TimeSpan timeout, Canc
 
         if (!cells.Contains(Unknown))
             return Result(cells, lookaheadDeductions <= 4 ? "hard" : "expert", "bounded_lookahead");
+        return null;
+    }
+
+    private NurikabeProof Search(byte[] cells)
+    {
         var remaining = new Stack<byte[]>();
         remaining.Push(cells);
         string? solution = null;

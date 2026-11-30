@@ -10,7 +10,8 @@ public sealed record LoopFace(int X, int Y, int[] Edges,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? Clue);
 
 public sealed record SlitherlinkMetadata(string Tiling, string Source, string SourceName, int FaceCount,
-    string? Difficulty = null, string? SourceUrl = null, string? License = null, string? Seed = null)
+    string? Difficulty = null, string? SourceUrl = null, string? License = null, string? Seed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactLoop = null)
 {
     public string SourceKind => Source == LoopyGenerator.Source ? "generated" : "collection";
 

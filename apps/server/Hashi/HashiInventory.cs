@@ -28,6 +28,7 @@ public sealed class HashiInventory(PuzzleStore store, IHashiCandidateGenerator g
 {
     private readonly GenerationActivity activity = new(time);
     private readonly HashSet<HashiStockKey> pendingRefills = [];
+    private readonly Dictionary<HashiStockKey, GenerationTuning<(int Density, int Upstream, int Expansion)>> tuning = [];
     private HashiGenerationOutcome? lastAttempt;
     private int cycleNumber;
 
@@ -62,6 +63,8 @@ public sealed class HashiInventory(PuzzleStore store, IHashiCandidateGenerator g
         pendingRefills.UnionWith(TargetKeys(eligible).Where(key => eligible.GetValueOrDefault(key) <= lowWatermark));
         pendingRefills.RemoveWhere(key => eligible.GetValueOrDefault(key) >= targetCount);
         var sizes = options.SelectedSizes.Where(size => pendingRefills.Any(key => key.Size == size)).ToArray();
+        var proofBudget = GenerationProofBudget.FirstAttempt(options.StageTimeout);
+        var timedOut = new Dictionary<int, (HashiStockKey Target, HashiGenerationParameters Parameters, GeneratedHashiCandidate Candidate)>();
         var stored = 0;
 
         for (var round = 0; round < options.AttemptsPerSize; round++)
@@ -78,34 +81,22 @@ public sealed class HashiInventory(PuzzleStore store, IHashiCandidateGenerator g
                     continue;
 
                 var attempt = cycle + (uint)round;
-                var target = missing[(int)(attempt % missing.Length)].Rating;
-                var densities = options.DensitiesFor(size, target.Difficulty);
-                // Try all densities while rotating through the missing rating combinations.
-                var density = densities[(int)((attempt / (uint)missing.Length) % densities.Count)];
-                var upstream = options.UpstreamDifficulty ?? (target switch
-                {
-                    (HashiDifficulty.Easy, HashiSolvability.BasicLogic) => 0,
-                    (HashiDifficulty.Medium, HashiSolvability.BasicLogic) => 1,
-                    _ => 2,
-                });
-                var parameters = new HashiGenerationParameters(NewSeed(), density, options.Expansion, upstream);
-                HashiStockKey admitted = default;
-                var outcome = await AttemptAsync(size, parameters, diagnostic: false, rating =>
-                {
-                    if (rating.Difficulty is not { } tier)
-                        return false;
-                    var candidate = new HashiStockRating(tier, rating.Solvability);
-                    admitted = new HashiStockKey(size, candidate);
-                    return options.IncludesRating(candidate) && eligible.GetValueOrDefault(admitted) < targetCount;
-                }, cancellationToken, target);
-                if (outcome.Status == "stored")
-                {
-                    eligible[admitted] = eligible.GetValueOrDefault(admitted) + 1;
-                    unstarted[size] = unstarted.GetValueOrDefault(size) + 1;
-                    pendingRefills.Add(admitted);
-                    stored++;
-                }
+                var target = missing[(int)(attempt % missing.Length)];
+                if (!tuning.TryGetValue(target, out var learner))
+                    tuning[target] = learner = new();
+                var (density, upstream, expansion) = learner.Choose(ProfilesFor(target, attempt / (uint)missing.Length));
+                var parameters = new HashiGenerationParameters(NewSeed(), density, expansion, upstream);
+                await TryTargetAsync(target, parameters, null);
             }
+        }
+
+        // Retry at most one board after fresh attempts have reached every size.
+        var retries = timedOut.Values.Where(retry => eligible.GetValueOrDefault(retry.Target) < targetCount &&
+            unstarted.GetValueOrDefault(retry.Target.Size) < options.MaxUnstartedPerSize).ToArray();
+        if (retries.Length > 0)
+        {
+            var retry = retries[(int)(cycle % retries.Length)];
+            await TryTargetAsync(retry.Target, retry.Parameters, retry.Candidate);
         }
 
         pendingRefills.RemoveWhere(key => eligible.GetValueOrDefault(key) >= targetCount);
@@ -113,6 +104,62 @@ public sealed class HashiInventory(PuzzleStore store, IHashiCandidateGenerator g
             logger.LogInformation("Hashi inventory stored {Stored} puzzles. {Shortfalls} rating combinations are still below target.",
                 stored, pendingRefills.Count);
         return stored > 0 && pendingRefills.Any(key => unstarted.GetValueOrDefault(key.Size) < options.MaxUnstartedPerSize);
+
+        async Task TryTargetAsync(HashiStockKey target, HashiGenerationParameters parameters, GeneratedHashiCandidate? retry)
+        {
+            HashiStockKey admitted = default;
+            var started = Stopwatch.GetTimestamp();
+            var outcome = await AttemptAsync(target.Size, parameters, diagnostic: false, AcceptRating, cancellationToken, target.Rating,
+                retry is null ? proofBudget : options.StageTimeout, retry, generated =>
+                {
+                    if (retry is null && proofBudget < options.StageTimeout)
+                        timedOut.TryAdd(target.Size, (target, parameters, generated));
+                });
+            tuning[target].Record((parameters.RequestedDensity, parameters.UpstreamDifficulty, parameters.Expansion),
+                outcome.Status == "stored" && admitted == target, Stopwatch.GetElapsedTime(started));
+            if (outcome.Status != "stored")
+                return;
+            eligible[admitted] = eligible.GetValueOrDefault(admitted) + 1;
+            unstarted[target.Size] = unstarted.GetValueOrDefault(target.Size) + 1;
+            pendingRefills.Add(admitted);
+            stored++;
+
+            bool AcceptRating(HashiPuzzleRating rating)
+            {
+                if (rating.Difficulty is not { } tier)
+                    return false;
+                var candidate = new HashiStockRating(tier, rating.Solvability);
+                admitted = new HashiStockKey(target.Size, candidate);
+                return options.IncludesRating(candidate) && eligible.GetValueOrDefault(admitted) < targetCount;
+            }
+        }
+    }
+
+    private (int Density, int Upstream, int Expansion)[] ProfilesFor(HashiStockKey target, uint densityOffset)
+    {
+        var preferred = options.UpstreamDifficulty ?? (target.Rating switch
+        {
+            (HashiDifficulty.Easy, HashiSolvability.BasicLogic) => 0,
+            (HashiDifficulty.Medium, HashiSolvability.BasicLogic) => 1,
+            _ => 2,
+        });
+        int[] levels = options.UpstreamDifficulty.HasValue || target.Rating.Solvability != HashiSolvability.BasicLogic
+            ? [preferred] : new[] { preferred, 0, 1, 2 }.Distinct().ToArray();
+        var densities = options.DensitiesFor(target.Size, target.Rating.Difficulty);
+        if (options.Densities is null && target.Size >= 30 &&
+            target.Rating == new HashiStockRating(HashiDifficulty.Medium, HashiSolvability.AdvancedLogic))
+        {
+            densities = [4, 5, .. densities];
+        }
+        var minimumDensity = Math.Max(options.MinDensityPercent,
+            (int)Math.Ceiling(100.0 * options.MinIslands / (target.Size * target.Size)));
+        var feasible = densities.Where(density => density >= minimumDensity).ToArray();
+        if (feasible.Length > 0)
+            densities = feasible;
+        return (from level in levels
+                from expansion in options.ExpansionsFor(target)
+                from offset in Enumerable.Range(0, densities.Count)
+                select (densities[(int)((densityOffset + offset) % densities.Count)], level, expansion)).ToArray();
     }
 
     public async Task<HashiGenerationOutcome> GenerateOnceAsync(int size, HashiGenerationParameters parameters, bool diagnostic,
@@ -130,12 +177,14 @@ public sealed class HashiInventory(PuzzleStore store, IHashiCandidateGenerator g
     }
 
     private async Task<HashiGenerationOutcome> AttemptAsync(int size, HashiGenerationParameters parameters, bool diagnostic,
-        Func<HashiPuzzleRating, bool> acceptsRating, CancellationToken cancellationToken, HashiStockRating? target = null)
+        Func<HashiPuzzleRating, bool> acceptsRating, CancellationToken cancellationToken, HashiStockRating? target = null,
+        TimeSpan? proofBudget = null, GeneratedHashiCandidate? retry = null, Action<GeneratedHashiCandidate>? onProofTimeout = null)
     {
-        activity.Begin(size, Name(target?.Difficulty), Name(target?.Solvability));
+        activity.Begin(size, Name(target?.Difficulty), Name(target?.Solvability), proofRetry: retry is not null);
         try
         {
-            return await GenerateAndVerifyAsync(size, parameters, diagnostic, acceptsRating, cancellationToken);
+            return await GenerateAndVerifyAsync(size, parameters, diagnostic, acceptsRating, proofBudget ?? options.StageTimeout,
+                retry, onProofTimeout, cancellationToken);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -149,12 +198,13 @@ public sealed class HashiInventory(PuzzleStore store, IHashiCandidateGenerator g
     }
 
     private async Task<HashiGenerationOutcome> GenerateAndVerifyAsync(int size, HashiGenerationParameters parameters,
-        bool diagnostic, Func<HashiPuzzleRating, bool> acceptsRating, CancellationToken cancellationToken)
+        bool diagnostic, Func<HashiPuzzleRating, bool> acceptsRating, TimeSpan proofBudget, GeneratedHashiCandidate? retry,
+        Action<GeneratedHashiCandidate>? onProofTimeout, CancellationToken cancellationToken)
     {
         GeneratedHashiCandidate generated;
         try
         {
-            generated = await generator.GenerateAsync(size, parameters, options.StageTimeout, cancellationToken);
+            generated = retry ?? await generator.GenerateAsync(size, parameters, options.StageTimeout, cancellationToken);
             if (generated.Candidate.Puzzle.Width != size || generated.Candidate.Puzzle.Height != size)
                 throw new InvalidDataException("Bridges returned the wrong dimensions.");
         }
@@ -169,13 +219,18 @@ public sealed class HashiInventory(PuzzleStore store, IHashiCandidateGenerator g
 
         activity.Verifying();
         var started = Stopwatch.GetTimestamp();
-        var (validation, verified) = VerifiedHashiPuzzle.Verify(generated.Candidate, parameters, options.StageTimeout,
+        var (validation, verified) = VerifiedHashiPuzzle.Verify(generated.Candidate, parameters, proofBudget,
             time.GetUtcNow(), cancellationToken);
         var metadata = verified?.Metadata;
         var result = new HashiGenerationOutcome("validation_rejected", size, parameters, Validation: Name(validation.Status),
             ExactNodes: validation.Nodes, Difficulty: Name(metadata?.Rating.Difficulty), Solvability: Name(metadata?.Rating.Solvability),
             IslandCount: generated.Candidate.Puzzle.Islands.Count, GenerationMilliseconds: generated.GenerationMilliseconds,
             VerificationMilliseconds: Stopwatch.GetElapsedTime(started).TotalMilliseconds, PeakRssKiB: generated.PeakRssKiB);
+        if (validation.Status == HashiValidationStatus.Timeout)
+        {
+            onProofTimeout?.Invoke(generated);
+            return Record(result with { Status = "verification_timeout" });
+        }
         if (verified is null)
             return Record(result);
 
@@ -185,6 +240,11 @@ public sealed class HashiInventory(PuzzleStore store, IHashiCandidateGenerator g
             return Record(result with { Status = "verified" });
         if (metadata!.IslandCount < options.MinIslands || metadata.ActualDensity < options.MinDensityPercent)
             return Record(result with { Status = "density_rejected" });
+        if (onProofTimeout is not null && metadata.Rating.Reason == HashiDifficultyClassifier.DeadlineReached)
+        {
+            onProofTimeout(generated);
+            return Record(result with { Status = "rating_timeout" });
+        }
         if (!acceptsRating(metadata.Rating))
             return Record(result with { Status = "rating_rejected" });
         return Record(result with { Status = store.SaveHashiPuzzle(verified) ? "stored" : "duplicate" });

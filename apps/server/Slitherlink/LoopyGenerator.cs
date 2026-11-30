@@ -70,27 +70,32 @@ internal sealed partial class LoopyGenerator(SlitherlinkOptions options)
 {
     internal const string Source = "loopy";
     internal const string SourceName = "Loopy";
+    internal const string CompassTiling = "compass-dodecagonal";
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
     private string Executable => Path.GetFullPath(options.ExecutablePath ?? Path.Combine(AppContext.BaseDirectory, "slitherlink", "loopgen"));
     internal bool IsAvailable => File.Exists(Executable);
 
-    public async Task<SlitherlinkDefinition> GenerateAsync(SlitherlinkBucket bucket, string seed, CancellationToken token)
+    public async Task<SlitherlinkDefinition> GenerateAsync(SlitherlinkBucket bucket, string seed, CancellationToken token,
+        bool compactLoop = false)
     {
         if (!SlitherlinkOptions.ValidDimensions(bucket.Size, bucket.Size, bucket.Tiling) ||
-            !SlitherlinkOptions.Levels.Contains(bucket.Difficulty) || !SeedPattern().IsMatch(seed))
+            !SlitherlinkOptions.Levels.Contains(bucket.Difficulty) || !SeedPattern().IsMatch(seed) ||
+            compactLoop && bucket.Tiling != CompassTiling)
             throw new ArgumentException("Use a valid Slitherlink size, tiling, difficulty, and hexadecimal seed.");
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
         try
         {
-            var board = await RunAsync("generate", bucket.Size, bucket.Size, bucket.Tiling, bucket.Difficulty, seed, budget.Token);
+            var mode = compactLoop ? "generate-compact" : "generate";
+            var board = await RunAsync(mode, bucket.Size, bucket.Size, bucket.Tiling, bucket.Difficulty, seed, budget.Token);
             if (board.Solution is null)
                 throw new InvalidDataException("Loopy omitted its verified solution.");
             // SOLVER_SOLVED requires complete deductions at the requested level.
             // The native helper also checks the single loop; verify it again after remapping.
             var puzzle = board.ToDefinition(bucket.Size, bucket.Size,
                 new(bucket.Tiling, Source, SourceName, 0, bucket.Difficulty,
-                    "https://www.chiark.greenend.org.uk/~sgtatham/puzzles/js/loopy.html", "MIT", seed));
+                    "https://www.chiark.greenend.org.uk/~sgtatham/puzzles/js/loopy.html", "MIT", seed,
+                    compactLoop ? true : null));
             budget.Token.ThrowIfCancellationRequested();
             return puzzle;
         }
@@ -137,7 +142,7 @@ internal sealed partial class LoopyGenerator(SlitherlinkOptions options)
         var errors = ReadAsync(process.StandardError, 4096);
         try
         {
-            await Task.WhenAll(output, errors, process.WaitForExitAsync(token));
+            await Task.WhenAll(output, errors, process.WaitForExitAsync(token)).WaitAsync(token);
         }
         finally
         {

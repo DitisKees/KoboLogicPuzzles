@@ -74,6 +74,24 @@ public sealed class NurikabeTests
     }
 
     [Fact]
+    public void ReplenishmentFillsLargeEasyStockWithVerifiedPuzzles()
+    {
+        using var database = new TestDatabase();
+        var inventory = new NurikabeInventory(database.Store, new NurikabeOptions
+        {
+            Enabled = true, Sizes = [45, 50], Difficulties = ["easy"], TargetPerDifficulty = 1, AttemptsPerSize = 1,
+        }, new NurikabeCollectionOptions(), TimeProvider.System);
+
+        Assert.True(inventory.Replenish(default));
+        Assert.False(inventory.Replenish(default));
+
+        var counts = database.Store.CountUnstartedNurikabe();
+        Assert.Equal(2, counts.Count);
+        Assert.Equal(1, counts[new(45, "easy", "basic_logic")]);
+        Assert.Equal(1, counts[new(50, "easy", "basic_logic")]);
+    }
+
+    [Fact]
     public void CancellationAndTimeoutDoNotProduceAProof()
     {
         var board = new NurikabeBoard(2, 2, [1, 0, 0, 0]);

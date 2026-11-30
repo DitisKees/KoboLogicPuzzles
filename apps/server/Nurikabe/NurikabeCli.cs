@@ -33,16 +33,20 @@ internal static class NurikabeCli
             var diagnostic = false;
             var seed = NurikabeInventory.NewSeed();
             var difficulty = config["difficulty"];
+            var islandPercent = 0;
             if (!int.TryParse(config["size"], NumberStyles.None, CultureInfo.InvariantCulture, out var size) ||
                 config["seed"] is { } value && !int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out seed) ||
                 config["diagnostic"] is { } check && !bool.TryParse(check, out diagnostic) ||
+                config["island-percent"] is { } percent && (!int.TryParse(percent, NumberStyles.None, CultureInfo.InvariantCulture,
+                    out islandPercent) || islandPercent is < 0 or > 100) ||
                 difficulty is not null && !NurikabeGenerator.Difficulties.Contains(difficulty))
-                return Usage("nurikabe-generate --size N [--seed INTEGER] [--difficulty LEVEL] [--diagnostic true]");
+                return Usage("nurikabe-generate --size N [--seed INTEGER] [--difficulty LEVEL] [--island-percent 0..100] [--diagnostic true]");
 
             using var generation = app.Services.GetRequiredService<PuzzleStore>().TryLockNurikabe("generation");
             if (generation is null)
                 return Usage("Another process is generating Nurikabe inventory.");
-            var (status, id) = inventory.Generate(size, seed, difficulty is null ? null : [difficulty], diagnostic, token);
+            var (status, id, _) = inventory.Generate(size, seed, difficulty is null ? null : [difficulty], diagnostic, token,
+                config["island-percent"] is null ? null : islandPercent);
             Report(new { Status = status, Id = id, Seed = seed });
             return status is "stored" or "verified" or "duplicate" ? 0 : 1;
         }

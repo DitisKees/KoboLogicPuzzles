@@ -5,14 +5,17 @@ internal static class NurikabeGenerator
     public const string Source = "local";
     public const string SourceName = "KoboLogicPuzzles";
     public const string Version = "1";
+    public const string TargetedVersion = "2";
     public static readonly int[] Sizes = [25, 30, 35, 40, 45, 50];
     public static readonly string[] Difficulties = ["easy", "medium", "hard", "expert"];
     public static readonly string[] Solvabilities = ["basic_logic", "advanced_logic", "bounded_lookahead", "requires_search"];
 
-    public static (NurikabeBoard Board, string Solution) Candidate(int size, int seed, CancellationToken token)
+    public static (NurikabeBoard Board, string Solution) Candidate(int size, int seed, CancellationToken token, int? islandPercent = null)
     {
+        if (islandPercent is { } percent)
+            return BandedCandidate(size, seed, percent, token);
         if (seed % 10 != 0)
-            return BandedCandidate(size, seed, token);
+            return BandedCandidate(size, seed, 1 + (int)((uint)seed / 10 % 4), token);
 
         // Start with one water cell and extend the connected sea without creating any pools.
         // Growth ends when every shoreline cell would complete a pool.
@@ -72,11 +75,10 @@ internal static class NurikabeGenerator
             }
         }
     }
-    private static (NurikabeBoard Board, string Solution) BandedCandidate(int size, int seed, CancellationToken token)
+    private static (NurikabeBoard Board, string Solution) BandedCandidate(int size, int seed, int multiCellPercent, CancellationToken token)
     {
         var random = new Random(seed);
         var clues = new int[size * size];
-        var multiCellPercent = 1 + (int)((uint)seed / 10 % 4);
         var solution = Enumerable.Repeat('#', clues.Length).ToArray();
         for (var row = 0; row < size; row += 2)
         {

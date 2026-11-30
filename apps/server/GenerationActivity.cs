@@ -1,9 +1,19 @@
+using System.Text.Json.Serialization;
+
 namespace KoboLogicPuzzles.Server;
 
 public sealed record GenerationJob(int Size, DateTimeOffset StartedAt, string Stage, string? Difficulty,
-    string? Solvability, string? Tiling);
+    string? Solvability, string? Tiling)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ProofRetry { get; init; }
+}
 
-public sealed record GenerationResult(GenerationJob Job, string Status, DateTimeOffset FinishedAt);
+public sealed record GenerationResult(GenerationJob Job, string Status, DateTimeOffset FinishedAt)
+{
+    public string? TargetDifficulty { get; init; }
+    public string? TargetSolvability { get; init; }
+}
 
 public sealed record GenerationActivitySnapshot(GenerationJob? Current, GenerationResult? Last,
     IReadOnlyDictionary<string, long> Outcomes);
@@ -15,10 +25,13 @@ internal sealed class GenerationActivity(TimeProvider time)
     private GenerationJob? current;
     private GenerationResult? last;
 
-    public void Begin(int size, string? difficulty = null, string? solvability = null, string? tiling = null)
+    public void Begin(int size, string? difficulty = null, string? solvability = null, string? tiling = null, bool proofRetry = false)
     {
         lock (gate)
-            current = new(size, time.GetUtcNow(), "generating", difficulty, solvability, tiling);
+            current = new(size, time.GetUtcNow(), proofRetry ? "verifying" : "generating", difficulty, solvability, tiling)
+            {
+                ProofRetry = proofRetry,
+            };
     }
 
     public void Verifying()
@@ -35,7 +48,11 @@ internal sealed class GenerationActivity(TimeProvider time)
             if (current is null)
                 return;
             var job = current with { Difficulty = difficulty ?? current.Difficulty, Solvability = solvability ?? current.Solvability };
-            last = new(job, status, time.GetUtcNow());
+            last = new(job, status, time.GetUtcNow())
+            {
+                TargetDifficulty = current.Difficulty,
+                TargetSolvability = current.Solvability,
+            };
             outcomes[status] = outcomes.GetValueOrDefault(status) + 1;
             current = null;
         }

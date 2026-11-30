@@ -69,6 +69,7 @@ jobs:
             --entrypoint bash "$image" -euc '
               dotnet KoboLogicPuzzles.Server.dll hashi-generate --size 20 --density 10 --seed 00000065
               dotnet KoboLogicPuzzles.Server.dll nurikabe-generate --size 50 --seed 2
+              dotnet KoboLogicPuzzles.Server.dll slitherlink-generate --size 15 --tiling compass-dodecagonal --difficulty easy --seed 0123 --compact-loop true --diagnostic true
               dotnet KoboLogicPuzzles.Server.dll placement-generate --game tents --size 50 --seed 2 --require-difficulty true
               dotnet KoboLogicPuzzles.Server.dll placement-generate --game battleships --size 30 --seed 2 --require-difficulty true
               dotnet KoboLogicPuzzles.Server.dll refresh-extra-collections --source world-at-play

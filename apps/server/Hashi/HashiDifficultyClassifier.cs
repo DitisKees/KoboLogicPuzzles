@@ -34,6 +34,7 @@ public sealed record HashiClassification(HashiSolvability Solvability, HashiDiff
 
 public sealed class HashiDifficultyClassifier(TimeProvider? clock = null)
 {
+    internal const string DeadlineReached = "classification deadline reached";
     public const string Version = "hashi-logic-1";
 
     private const string TechniquesExhausted = "enabled deductions exhausted";
@@ -76,7 +77,7 @@ public sealed class HashiDifficultyClassifier(TimeProvider? clock = null)
         }
         catch (TimeoutException)
         {
-            reason = "classification deadline reached";
+            reason = DeadlineReached;
         }
         catch (Contradiction error)
         {

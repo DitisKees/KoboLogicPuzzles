@@ -18,7 +18,7 @@ RUN git init -q source \
     && cc -std=c11 -O2 -I . -o /out/hashi/bridgegen ../bridgegen.c \
        bridges.c dsf.c findloop.c malloc.c misc.c nullfe.c random.c sort.c -lm \
     && cc -std=c11 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -I . \
-       -o /out/slitherlink/loopgen ../slitherlink/loopgen.c grid.c loopgen.c penrose-legacy.c penrose.c \
+       -o /out/slitherlink/loopgen ../slitherlink/loopgen.c grid.c penrose-legacy.c penrose.c \
        hat.c spectre.c tree234.c dsf.c findloop.c malloc.c misc.c nullfe.c random.c sort.c -lm \
     && cp LICENCE /out/hashi/LICENCE \
     && cc -std=c11 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -I . \

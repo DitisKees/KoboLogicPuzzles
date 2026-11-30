@@ -30,7 +30,7 @@ public sealed class HashiGenerationOptions : IValidatableObject
     public int[]? Densities { get; init; }
     public HashiDifficulty[]? Difficulties { get; init; }
     public HashiSolvability[]? Solvabilities { get; init; }
-    [Range(0, 100)] public int Expansion { get; init; } = 10;
+    [Range(0, 100)] public int? Expansion { get; init; }
     [Range(0, 2)] public int? UpstreamDifficulty { get; init; }
     [Range(2, 750)] public int MinIslands { get; init; } = 25;
     [Range(0, 30)] public int MinDensityPercent { get; init; } = 4;
@@ -46,6 +46,7 @@ public sealed class HashiGenerationOptions : IValidatableObject
     internal IReadOnlyList<HashiDifficulty> SelectedDifficulties => Difficulties ?? DefaultDifficulties;
     internal IReadOnlyList<HashiSolvability> SelectedSolvabilities => Solvabilities ?? DefaultSolvabilities;
     internal int RefillThreshold => LowWatermark ?? TargetPerDifficulty - 1;
+    internal int SelectedExpansion => Expansion ?? 10;
     internal TimeSpan StageTimeout => TimeSpan.FromSeconds(StageTimeoutSeconds);
 
     internal static bool IsSupportedSize(int size) => size is >= 20 and <= 50 && size % 5 == 0;
@@ -77,6 +78,13 @@ public sealed class HashiGenerationOptions : IValidatableObject
         if (Densities is null && (tier is HashiDifficulty.Easy or HashiDifficulty.Medium))
             return size == 20 ? IntroductoryDensities20 : IntroductoryDensities;
         return SelectedDensities;
+    }
+
+    internal int[] ExpansionsFor(HashiStockKey target)
+    {
+        if (Expansion.HasValue || target.Rating != new HashiStockRating(HashiDifficulty.Medium, HashiSolvability.AdvancedLogic))
+            return [SelectedExpansion];
+        return target.Size >= 30 ? [1, 0, SelectedExpansion] : [SelectedExpansion, 1];
     }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

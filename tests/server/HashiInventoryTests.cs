@@ -1,4 +1,5 @@
 using KoboLogicPuzzles.Server.Hashi;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KoboLogicPuzzles.Server.Tests;
@@ -84,6 +85,48 @@ public sealed class HashiInventoryTests
             status.Stock.Select(bucket => (bucket.Difficulty, bucket.Solvability)));
         Assert.Equal(2, status.Outcomes["stored"]);
         Assert.Equal(2, status.Outcomes["rating_rejected"]);
+    }
+
+    [Fact]
+    public void ConfigurationKeepsExplicitExpansionButLetsBackgroundTuneTheDefault()
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Unspecified:Enabled"] = "true",
+            ["Fixed:Expansion"] = "10",
+        }).Build();
+        var target = new HashiStockKey(30, new(HashiDifficulty.Medium, HashiSolvability.AdvancedLogic));
+
+        var unspecified = settings.GetSection("Unspecified").Get<HashiGenerationOptions>()!;
+        Assert.Equal(10, unspecified.SelectedExpansion);
+        Assert.Equal([1, 0, 10], unspecified.ExpansionsFor(target));
+        Assert.Equal([10], settings.GetSection("Fixed").Get<HashiGenerationOptions>()!.ExpansionsFor(target));
+    }
+
+    [Fact]
+    public async Task ReplenishmentLearnsWhichDensityFillsTheRequestedRating()
+    {
+        using var database = new TestDatabase();
+        var otherRating = TestData.HashiFixture(20, "00000065");
+        var densities = new List<int>();
+        var generator = new Stub((size, parameters, _) =>
+        {
+            densities.Add(parameters.RequestedDensity);
+            var candidate = parameters.RequestedDensity == 20 ? TestData.HashiPair(row: densities.Count, size: size) : otherRating;
+            return Task.FromResult(new GeneratedHashiCandidate(candidate, 1, 2000));
+        });
+        var inventory = new HashiInventory(database.Store, generator, new HashiGenerationOptions
+        {
+            Enabled = true, Sizes = [20], Difficulties = [HashiDifficulty.Easy], UpstreamDifficulty = 0,
+            Densities = [10, 20], AttemptsPerSize = 10, TargetPerDifficulty = 10, MinIslands = 2, MinDensityPercent = 0,
+        }, TimeProvider.System, NullLogger<HashiInventory>.Instance);
+
+        await inventory.RunCycleAsync(CancellationToken.None);
+
+        Assert.Equal([10, 20], densities.Take(2));
+        var stored = densities.Count(density => density == 20);
+        Assert.InRange(stored, 7, 8);
+        Assert.Equal(stored, Assert.Single(inventory.GetStatus().Targets).Unstarted);
     }
 
     [Fact]

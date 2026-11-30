@@ -42,7 +42,7 @@ internal sealed class SlitherlinkInventory(PuzzleStore store, LoopyGenerator gen
     }
 
     internal async Task<(string Status, string? Id)> GenerateAsync(SlitherlinkBucket bucket, string seed,
-        bool diagnostic, CancellationToken token)
+        bool diagnostic, CancellationToken token, bool compactLoop = false)
     {
         using var generation = store.TryLockSlitherlinkGeneration();
         if (generation is null)
@@ -52,7 +52,7 @@ internal sealed class SlitherlinkInventory(PuzzleStore store, LoopyGenerator gen
         activity.Begin(bucket.Size, bucket.Difficulty, tiling: bucket.Tiling);
         try
         {
-            var puzzle = await generator.GenerateAsync(bucket, seed, token);
+            var puzzle = await generator.GenerateAsync(bucket, seed, token, compactLoop);
             token.ThrowIfCancellationRequested();
             var status = diagnostic ? "verified" : store.SaveSlitherlink(puzzle) ? "stored" : "duplicate";
             activity.Finish(status);
@@ -95,7 +95,8 @@ internal sealed class SlitherlinkInventoryWorker(SlitherlinkInventory inventory,
                     stoppingToken.ThrowIfCancellationRequested();
                     try
                     {
-                        var (status, _) = await inventory.GenerateAsync(bucket, SlitherlinkInventory.NewSeed(), false, stoppingToken);
+                        var (status, _) = await inventory.GenerateAsync(bucket, SlitherlinkInventory.NewSeed(), false, stoppingToken,
+                            compactLoop: bucket.Tiling == LoopyGenerator.CompassTiling && bucket.Size >= 15);
                         if (status == "busy")
                             break;
                         if (status == "stored")

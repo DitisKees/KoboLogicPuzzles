@@ -38,21 +38,21 @@ docker run --rm --network none --entrypoint /app/hashi/bridgegen \
 ## Background inventory
 
 - Keep a separate target for each grid size, difficulty, and solvability combination. Initial targets cover Easy and Medium with Basic logic, Hard and Expert with Advanced logic, and Expert with Bounded lookahead at every size. Further combinations get their own target when a verified board with a difficulty rating turns up. Require at least 25 islands and at least 4% actual density.
-- Run one candidate at a time in the background. Start with configurable three-minute budgets per stage and a 128 MiB address-space limit for the native helper. Terminate and reap the helper on timeout or worker shutdown.
-- Rotate through sizes and ratings with a shortfall. Store a candidate in its verified combination when that combination needs stock. Productive passes continue immediately while there is room and stock to fill. Idle passes and passes that add no puzzles wait for the configured polling interval. Persist each verified puzzle as soon as it becomes available.
+- Run one candidate at a time with a 128 MiB address-space limit for the native helper. Background verification starts with up to five seconds per solver stage. After a pass, at most one candidate for a remaining shortfall can retry verification with the full configured stage budget.
+- Rotate through sizes and ratings with a shortfall. Try different generator settings for each target and favor those with the best verified yield for their runtime. Tuning history starts fresh when the server restarts. Store a candidate in its verified combination when that combination needs stock. Productive passes continue immediately while there is room and stock to fill. Idle passes and passes that add no puzzles wait for the configured polling interval.
 
 The server image enables the worker by default. Local .NET runs can enable it with `HashiGeneration__Enabled=true` and set `HashiGeneration__ExecutablePath` to the compiled helper. The worker and CLI use one lock file beside the database. The operating system releases the lock when its holder exits. The inventory cap applies to unstarted stock for each size. Saved and completed boards retain their definitions.
 
 | `HashiGeneration` setting | Default |
 | --- | --- |
 | `Sizes` | 20, 25, 30, 35, 40, 45, 50 |
-| `Densities` | Hard and Expert use 10% and 20%. Easy and Medium also try 8% at 20×20 and 6% at larger sizes. An explicit list applies to all tiers. |
+| `Densities` | Hard and Expert use 10% and 20%. Easy and Medium also try 8% at 20×20 and 6% at larger sizes. Medium/Advanced Logic also tries 4% and 5% from 30×30. An explicit list applies to all tiers. |
 | `Difficulties` and `Solvabilities` | `Easy`, `Medium`, `Hard`, `Expert` and `BasicLogic`, `AdvancedLogic`, `BoundedLookahead` |
-| `Expansion` | 10 percent |
-| `UpstreamDifficulty` | The worker uses 0 for Easy, 1 for Medium, and 2 for Hard and Expert. An explicit value applies to all tiers. The CLI defaults to 2. |
+| `Expansion` | 10 percent. Background Medium/Advanced Logic stock also tries 1 percent and, from 30×30, 0 percent when the setting is omitted. |
+| `UpstreamDifficulty` | Background Basic Logic stock samples levels 0–2. Other stock uses level 2. An explicit value fixes the level for all tiers. The CLI defaults to 2. |
 | `TargetPerDifficulty` and `LowWatermark` | 50 unstarted puzzles per size, difficulty, and solvability combination. The default refill threshold is one below the target. |
 | `MaxUnstartedPerSize` and `AttemptsPerSize` | A total cap of 1,000 unstarted puzzles per size and 10 attempts per size per pass |
-| `StageTimeoutSeconds` and `PollIntervalSeconds` | 180 seconds per stage and a 600-second delay when a pass adds no puzzles or finishes replenishing |
+| `StageTimeoutSeconds` and `PollIntervalSeconds` | 360 seconds per stage and a 600-second delay when a pass adds no puzzles or finishes replenishing |
 
 The density floor can be set with `MinIslands` and `MinDensityPercent`. For Compose array settings, set indexed environment keys such as `HashiGeneration__Sizes__0: "20"` and `HashiGeneration__Sizes__1: "50"`. The worker checks all configured targets on startup. To use the defaults after an Expert-only run, clear the `Sizes`, `Difficulties`, `Solvabilities`, and stock limit overrides. Progress saved to the server removes a board from the unstarted stock and can trigger a refill. To pause automatic replenishment, set `HashiGeneration__Enabled=false`.
 

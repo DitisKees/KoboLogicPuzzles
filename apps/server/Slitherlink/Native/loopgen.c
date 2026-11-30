@@ -2,6 +2,7 @@
 
 #include <sys/resource.h>
 #include "loopy.c"
+#include <loopgen.c>
 
 static int number(const char *text, int min, int max)
 {
@@ -27,18 +28,83 @@ static void limit_resources(void)
         fatal("Could not disable core dumps");
 }
 
+/* Dense Compass Dodecagonal loops rarely solve even with all clues.
+ * Grow a smaller single loop, then use Loopy's usual clue removal and
+ * difficulty checks. The grid itself still has the requested dimensions. */
+static char *generate_compass(const game_params *params, random_state *rs)
+{
+    grid *g = loopy_generate_grid(params, NULL);
+    game_state *state = snew(game_state);
+    *state = (game_state){
+        .game_grid = g,
+        .grid_type = params->type,
+        .clues = snewn(g->num_faces, signed char),
+        .lines = snewn(g->num_edges, char),
+        .line_errors = snewn(g->num_edges, bool),
+    };
+    memset(state->lines, LINE_UNKNOWN, g->num_edges);
+    memset(state->line_errors, 0, g->num_edges * sizeof(bool));
+
+    char *board = snewn(g->num_faces, char);
+    int *faces = snewn(g->num_faces, int);
+    for (int i = 0; i < g->num_faces; i++)
+        faces[i] = i;
+
+    char *desc = NULL;
+    while (!desc) {
+        shuffle(faces, g->num_faces, sizeof(int), rs);
+        memset(board, FACE_BLACK, g->num_faces);
+        board[faces[0]] = FACE_WHITE;
+        int target = g->num_faces * (3 + random_upto(rs, 32)) / 100;
+        int count = 1, previous;
+        do {
+            previous = count;
+            for (int j = 1; j < g->num_faces && count < target; j++) {
+                int face = faces[j];
+                if (board[face] == FACE_BLACK && can_colour_face(g, board, face, FACE_WHITE)) {
+                    board[face] = FACE_WHITE;
+                    count++;
+                }
+            }
+        } while (count < target && count > previous);
+
+        memset(state->clues, 0, g->num_faces);
+        for (int i = 0; i < g->num_edges; i++) {
+            grid_edge *edge = g->edges[i];
+            if (FACE_COLOUR(edge->face1) != FACE_COLOUR(edge->face2)) {
+                if (edge->face1) state->clues[edge->face1->index]++;
+                if (edge->face2) state->clues[edge->face2->index]++;
+            }
+        }
+        if (!game_has_unique_soln(state, params->diff))
+            continue;
+        game_state *reduced = remove_clues(state, rs, params->diff);
+        if (params->diff == DIFF_EASY || !game_has_unique_soln(reduced, params->diff - 1))
+            desc = state_to_text(reduced);
+        free_game(reduced);
+    }
+
+    sfree(faces);
+    sfree(board);
+    free_game(state);
+    return desc;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 7 || (strcmp(argv[1], "generate") && strcmp(argv[1], "decode"))) {
-        fputs("Usage: loopgen generate|decode WIDTH HEIGHT TILING DIFFICULTY SEED|DESCRIPTION\n", stderr);
+    if (argc != 7 || (strcmp(argv[1], "generate") && strcmp(argv[1], "generate-compact") && strcmp(argv[1], "decode"))) {
+        fputs("Usage: loopgen generate|generate-compact|decode WIDTH HEIGHT TILING DIFFICULTY SEED|DESCRIPTION\n", stderr);
         return 2;
     }
-    bool generate = !strcmp(argv[1], "generate");
+    bool compact = !strcmp(argv[1], "generate-compact");
+    bool generate = compact || !strcmp(argv[1], "generate");
     int width = number(argv[2], 1, 100), height = number(argv[3], 1, 100);
     int type = number(argv[4], 0, NUM_GRID_TYPES - 1);
     int difficulty = number(argv[5], 0, DIFF_MAX - 1);
     if (width < 0 || height < 0 || type < 0 || difficulty < 0)
         fatal("Invalid size, tiling or difficulty");
+    if (compact && type != LOOPY_GRID_COMPASSDODECAGONAL)
+        fatal("Compact loops require the Compass Dodecagonal tiling");
 
     game_params params = { .w = width, .h = height, .type = type, .diff = difficulty };
     const char *error = validate_params(&params, true);
@@ -53,7 +119,7 @@ int main(int argc, char **argv)
         if (!length || length > 64 || desc[strspn(desc, "0123456789abcdef")])
             fatal("Invalid seed");
         random_state *random = random_new(desc, (int)length);
-        desc = owned_desc = new_game_desc(&params, random, &aux, false);
+        desc = owned_desc = compact ? generate_compass(&params, random) : new_game_desc(&params, random, &aux, false);
         random_free(random);
     } else if (!*desc || strlen(desc) > 64000) {
         fatal("Invalid description length");

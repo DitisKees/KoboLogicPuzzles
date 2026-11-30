@@ -30,12 +30,14 @@ internal static class SlitherlinkCli
             var tiling = config["tiling"];
             var difficulty = config["difficulty"];
             var diagnostic = false;
+            var compact = false;
             if (!int.TryParse(size, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ||
                 tiling is null || difficulty is null ||
-                config["diagnostic"] is { } setting && !bool.TryParse(setting, out diagnostic))
-                return Usage("slitherlink-generate --size N --tiling TYPE --difficulty LEVEL [--seed HEX] [--diagnostic true]");
+                config["diagnostic"] is { } setting && !bool.TryParse(setting, out diagnostic) ||
+                config["compact-loop"] is { } profile && !bool.TryParse(profile, out compact))
+                return Usage("slitherlink-generate --size N --tiling TYPE --difficulty LEVEL [--seed HEX] [--compact-loop true] [--diagnostic true]");
             var result = await inventory.GenerateAsync(new(number, tiling, difficulty), config["seed"] ?? SlitherlinkInventory.NewSeed(),
-                diagnostic, token);
+                diagnostic, token, compact);
             Report(new { result.Status, result.Id });
             return result.Status is "stored" or "verified" or "duplicate" or "full" ? 0 : 1;
         }

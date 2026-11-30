@@ -6,6 +6,8 @@ The server image builds the headless Loopy helper from the same pinned, MIT-lice
 
 The Docker worker runs one Slitherlink attempt at a time. It keeps **three unstarted puzzles per size, tiling, and difficulty** by default. Each pass tries every combination below its target, starting with the lowest stock counts. Solving or starting a board and syncing it frees a stock slot. The stored puzzle definition stays available for restore. A failed or timed-out attempt is retried with another seed on a later pass.
 
+For Compass Dodecagonal boards at 15×15 and larger, the worker grows a more compact solution loop on the full grid before removing clues. It uses the same deduction checks for the requested difficulty. To replay a puzzle marked `compactLoop`, add `--compact-loop true` to the generation command with its seed.
+
 | `SlitherlinkGeneration` setting | Default |
 | --- | --- |
 | `Enabled` | True in the server image, false in a local .NET run |
@@ -13,8 +15,8 @@ The Docker worker runs one Slitherlink attempt at a time. It keeps **three unsta
 | `GridTypes` | All 18 Loopy tilings |
 | `Difficulties` | `easy`, `normal`, `tricky`, `hard` |
 | `TargetPerCombination` | 3 unstarted puzzles |
-| `TimeoutSeconds` | 1790 seconds per generation attempt, also the maximum |
-| `ImportTimeoutSeconds` | 30 seconds per imported puzzle, configurable up to 1790 |
+| `TimeoutSeconds` | 3590 seconds per generation attempt, also the maximum |
+| `ImportTimeoutSeconds` | 30 seconds per imported puzzle, configurable up to 3590 |
 | `PollIntervalSeconds` | 600 seconds after a pass without additions |
 | `ExecutablePath` | `slitherlink/loopgen` beside the server DLL |
 

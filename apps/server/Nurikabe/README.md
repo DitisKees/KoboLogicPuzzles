@@ -4,9 +4,9 @@ The server stores square generated boards at 25, 30, 35, 40, 45, and 50 cells pe
 
 ## Generation and proof
 
-The managed generator grows a connected sea or builds a sea around rows of islands. It varies island sizes and clue positions with a seeded PRNG. It is part of this repository under its MIT license and requires only the existing .NET runtime. Generator version `1` and the seed are stored. The regular layout is often visible in banded candidates and may make them easier for a human than their rating suggests.
+The managed generator grows a connected sea or builds a sea around rows of islands. It varies island sizes and clue positions with a seeded PRNG. It is part of this repository under its MIT license and requires only the existing .NET runtime. Background generation uses version `2` and tunes the percentage of multi-cell islands per size and difficulty. Its source ID contains the size, seed and island percentage. Use `--island-percent` with the recorded seed to replay a version `2` candidate. The regular layout is often visible in banded candidates and may make them easier for a human than their rating suggests.
 
-The verifier applies island, pool and connectivity deductions, then tries a bounded number of single-cell hypotheses. An exhaustive two-way search counts solutions up to two when deductions leave undecided cells. Sea reachability and cut vertices constrain the search, and the final flood-fill validates every island and the whole sea. The server stores only a unique solution confirmed by these rules. It also checks any supplied answer against the proof. Candidates that run out of time are discarded.
+The verifier applies island, pool and connectivity deductions, then tries a bounded number of single-cell hypotheses. An exhaustive two-way search counts solutions up to two when deductions leave undecided cells. The background worker only uses this search when an eligible Expert slot is open and `IncludeRequiresSearch` is enabled. The server stores only a proven unique solution and checks it against the supplied answer. After each pass the worker can retry one timed-out candidate for a remaining shortfall with the full proof budget.
 
 Difficulty and solvability are separate fields. Basic rules yield **Easy**. Clue reachability and sea bottlenecks yield **Medium** or **Hard**, split at 15% of the board's cells undecided after basic deductions (with a 12-cell minimum). Up to four successful single-hypothesis deductions yield **Hard**, and further deductions or exhaustive search yield **Expert**. These thresholds estimate solver effort. They have no human or publisher calibration.
 
@@ -29,9 +29,9 @@ This small seed sample covers the lower-density banded candidates and the sea-gr
 
 ## Inventory and commands
 
-The Docker image enables `NurikabeGeneration__Enabled`. The managed defaults target five unstarted boards per size and difficulty combination for Easy, Medium, Hard, and Expert. The worker tries up to five candidates per size per pass and pauses 60 seconds between passes. API requests use the stored inventory.
+The Docker image enables `NurikabeGeneration__Enabled`. The managed defaults target five unstarted boards per size and difficulty combination for Easy, Medium, Hard, and Expert. The worker tries up to ten candidates per size per pass and pauses five minutes after a pass without additions. It favors settings that produce more verified puzzles for the requested tier given their runtime. Tuning history starts fresh when the server restarts.
 
-Set `NurikabeGeneration__Sizes__0`, `NurikabeGeneration__Difficulties__0`, and additional indexed values to configure the buckets. The other options are `TargetPerDifficulty`, `AttemptsPerSize`, `PollIntervalSeconds`, `ProofTimeoutSeconds` (default 2, maximum 30), and `IncludeRequiresSearch` (default false for automatic replenishment). Under Docker Compose use the same `NurikabeGeneration__` prefix for each option.
+Set `NurikabeGeneration__Sizes__0`, `NurikabeGeneration__Difficulties__0`, and additional indexed values to configure the buckets. The other options are `TargetPerDifficulty`, `AttemptsPerSize`, `PollIntervalSeconds`, `ProofTimeoutSeconds` (default 180, maximum 1800), and `IncludeRequiresSearch` (default false for automatic replenishment). The first background proof uses up to five seconds. Under Docker Compose use the same `NurikabeGeneration__` prefix for each option.
 
 ```sh
 dotnet run --project apps/server -- nurikabe-generate --size 50 --seed 2
