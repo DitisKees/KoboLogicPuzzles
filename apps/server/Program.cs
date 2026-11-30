@@ -11,7 +11,7 @@ var command = args.FirstOrDefault() is "refresh" or "refresh-fill-a-pix" or "has
     or "slitherlink-generate" or "slitherlink-import" or "slitherlink-status"
     or "refresh-extra-collections" or "nurikabe-generate" or "nurikabe-import" or "nurikabe-refresh" or "nurikabe-status"
     or "placement-generate" or "placement-refresh" or "placement-status" or "link-a-pix-import" or "link-a-pix-refresh" or "link-a-pix-status"
-    or "grandgames-refresh" ? args[0] : null;
+    or "grandgames-refresh" or "personal-collections" ? args[0] : null;
 var builder = WebApplication.CreateBuilder(command is null ? args : args[1..]);
 Server.AddServices(builder);
 await using var app = builder.Build();
@@ -38,6 +38,8 @@ Console.CancelKeyPress += (_, eventArgs) =>
 
 try
 {
+    if (command == "personal-collections")
+        return await PersonalCollectionsCli.RunAsync(app, cancellation.Token);
     if (command == "refresh-extra-collections")
     {
         var refresh = app.Services.GetRequiredService<ExtraCollectionRefresh>();
@@ -72,7 +74,7 @@ try
     }
     if (command == "refresh-fill-a-pix")
     {
-        var results = await Task.WhenAll(Enum.GetValues<FillAPixSource>().Select(RefreshFillAPixAsync));
+        var results = await Task.WhenAll(FillAPixSources.Catalogs.Select(RefreshFillAPixAsync));
         return results.All(success => success) ? 0 : 1;
     }
     if (command == "grandgames-refresh")
@@ -127,6 +129,8 @@ catch (Exception exception) when (exception is HttpRequestException or InvalidDa
         app.Logger.LogError(exception, "Fill-a-Pix refresh stopped.");
     else if (command == "grandgames-refresh")
         app.Logger.LogError(exception, "GrandGames refresh stopped.");
+    else if (command == "personal-collections")
+        app.Logger.LogError(exception, "Personal collection import stopped.");
     else if (command.StartsWith("slitherlink-", StringComparison.Ordinal))
         app.Logger.LogError(exception, "Slitherlink command stopped.");
     else if (command.StartsWith("nurikabe-", StringComparison.Ordinal))

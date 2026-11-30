@@ -49,10 +49,9 @@ public sealed class SlitherlinkTests
         Assert.Equal("Sample", entry.Author);
         Assert.Equal("A checked board", entry.Title);
         Assert.True(PuzzleId.TryParse(entry.Id, out var id) && id.Game == PuzzleGame.Slitherlink);
-        var first = await http.GetFromJsonAsync<GameCatalogPage>(catalog + "&limit=1&sourceFilter=janko,test-library");
-        Assert.NotNull(first!.NextBeforeId);
-        var next = await http.GetFromJsonAsync<GameCatalogPage>(catalog + $"&limit=1&beforeId={first.NextBeforeId}");
-        Assert.NotEqual(first.Puzzles[0].Id, Assert.Single(next!.Puzzles).Id);
+        var combined = await http.GetFromJsonAsync<GameCatalogPage>(catalog + "&limit=1&sourceFilter=janko,test-library");
+        Assert.Single(combined!.Puzzles);
+        Assert.Null(combined.NextBeforeId);
         Assert.Equal(HttpStatusCode.BadRequest, (await http.GetAsync(catalog + "&source=../invalid")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await http.GetAsync("/api/v2/puzzles?game=hashi&source=loopy")).StatusCode);
 
@@ -65,7 +64,6 @@ public sealed class SlitherlinkTests
             TargetCount = 2,
             SourceFilter = "test-library",
             Tiling = "square",
-            CachedUnstartedPuzzleIds = new[] { first.Puzzles.Concat(next.Puzzles).Single(puzzle => puzzle.Id != entry.Id).Id },
         });
         response.EnsureSuccessStatusCode();
         var queue = (await response.Content.ReadFromJsonAsync<GameOfflineQueueResponse>())!;

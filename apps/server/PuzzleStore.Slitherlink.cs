@@ -40,8 +40,8 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO slitherlink_puzzles (id, width, height, tiling, source, source_name, difficulty, title, author, metadata, definition)
-            VALUES ($id, $width, $height, $tiling, $source, $sourceName, $difficulty, $title, $author, $metadata, $definition)
+            INSERT INTO slitherlink_puzzles (id, width, height, tiling, source, source_name, difficulty, title, author, metadata, definition, content_key)
+            VALUES ($id, $width, $height, $tiling, $source, $sourceName, $difficulty, $title, $author, $metadata, $definition, $key)
             ON CONFLICT(id) DO NOTHING
             """;
         var metadata = puzzle.Metadata;
@@ -56,6 +56,7 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$author", (object?)puzzle.Author ?? DBNull.Value);
         command.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(metadata, Json));
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(puzzle, Json));
+        command.Parameters.AddWithValue("$key", puzzle.ContentKey());
         return command.ExecuteNonQuery() != 0;
     }
 
@@ -64,8 +65,10 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT definition FROM slitherlink_puzzles
-            WHERE id = $id AND ($unstarted = 0 OR NOT EXISTS (SELECT 1 FROM slitherlink_progress WHERE puzzle_id = $id))
+            SELECT p.definition FROM slitherlink_puzzles p
+            WHERE p.id = $id AND ($unstarted = 0 OR NOT EXISTS (
+                SELECT 1 FROM slitherlink_puzzles other JOIN slitherlink_progress s ON s.puzzle_id = other.id
+                WHERE other.content_key = p.content_key))
             """;
         command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
@@ -77,15 +80,23 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
+            WITH played AS (
+                SELECT p.content_key, max(s.completed) AS completed
+                FROM slitherlink_progress s JOIN slitherlink_puzzles p ON p.id = s.puzzle_id
+                GROUP BY p.content_key
+            ), representatives AS (
+                SELECT max(p.id) AS id FROM slitherlink_puzzles p
+                WHERE ($width IS NULL OR p.width IN (SELECT value FROM json_each($width)))
+                    AND ($height IS NULL OR p.height IN (SELECT value FROM json_each($height)))
+                    AND ($difficulty IS NULL OR p.difficulty IN (SELECT value FROM json_each($difficulty)))
+                    AND ($tiling IS NULL OR p.tiling IN (SELECT value FROM json_each($tiling)))
+                    AND ($source IS NULL OR p.source IN (SELECT value FROM json_each($source)))
+                GROUP BY p.content_key
+            )
             SELECT p.id, p.width, p.height, p.title, p.author, p.metadata, s.completed
-            FROM slitherlink_puzzles p LEFT JOIN slitherlink_progress s ON s.puzzle_id = p.id
-            WHERE ($before IS NULL OR p.id < $before)
-                AND ($unstarted = 0 OR s.puzzle_id IS NULL)
-                AND ($width IS NULL OR p.width IN (SELECT value FROM json_each($width)))
-                AND ($height IS NULL OR p.height IN (SELECT value FROM json_each($height)))
-                AND ($difficulty IS NULL OR p.difficulty IN (SELECT value FROM json_each($difficulty)))
-                AND ($tiling IS NULL OR p.tiling IN (SELECT value FROM json_each($tiling)))
-                AND ($source IS NULL OR p.source IN (SELECT value FROM json_each($source)))
+            FROM representatives r JOIN slitherlink_puzzles p ON p.id = r.id
+            LEFT JOIN played s ON s.content_key = p.content_key
+            WHERE ($before IS NULL OR p.id < $before) AND ($unstarted = 0 OR s.completed IS NULL)
             ORDER BY p.id DESC LIMIT $limit
             """;
         command.Parameters.AddWithValue("$before", (object?)before?.Value ?? DBNull.Value);
@@ -145,9 +156,11 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT p.width, p.tiling, p.difficulty, count(*)
-            FROM slitherlink_puzzles p LEFT JOIN slitherlink_progress s ON s.puzzle_id = p.id
-            WHERE p.source = $source AND p.width = p.height AND p.difficulty IS NOT NULL AND s.puzzle_id IS NULL
+            SELECT p.width, p.tiling, p.difficulty, count(DISTINCT p.content_key)
+            FROM slitherlink_puzzles p
+            WHERE p.source = $source AND p.width = p.height AND p.difficulty IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM slitherlink_puzzles other JOIN slitherlink_progress s ON s.puzzle_id = other.id
+                WHERE other.content_key = p.content_key)
             GROUP BY p.width, p.tiling, p.difficulty
             """;
         command.Parameters.AddWithValue("$source", LoopyGenerator.Source);

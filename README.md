@@ -9,7 +9,7 @@ Kobo Logic Puzzles plays Nonogram, Hashi, Fill-a-Pix, Slitherlink, Nurikabe, Pic
 | [`apps/kobo/`](apps/kobo/README.md) | KOReader plugin, with [installation and play instructions](apps/kobo/README.md). |
 | [`apps/server/`](apps/server/) | ASP.NET Core app targeting .NET 10. It handles puzzle imports, generation, the catalog, and progress in SQLite. |
 | [`apps/server/Hashi/`](apps/server/Hashi/README.md) | Hashi generator, C# validation and rating, and feasibility results. |
-| [`apps/server/Collections/`](apps/server/Collections/README.md) | Extra Nonogram and Hashi sources, import settings, and attribution. |
+| [`apps/server/Collections/`](apps/server/Collections/README.md) | Extra collections, import settings, and attribution. |
 | [`apps/server/Slitherlink/`](apps/server/Slitherlink/README.md) | Loopy generation, structured collections, and inventory settings. |
 | [`apps/server/Nurikabe/`](apps/server/Nurikabe/README.md) | Nurikabe generation, uniqueness proof, collection imports, and benchmarks. |
 | [`apps/server/Galaxies/`](apps/server/Galaxies/README.md) | Galaxies picture collections, automatic imports, and verification. |
@@ -146,9 +146,11 @@ The server generates verified 25×25 through 50×50 boards in steps of five and 
 
 From **Region partitioning** in the Kobo plugin, download a Galaxies puzzle and draw walls to enclose regions with 180° rotational symmetry. Closed black-center regions reveal the picture. Bundled sources import automatically, including original picture boards from 30×30 to 80×80. Noncommercial deployments can also enable automatic Artist’s Block and Janko imports. [Collections, attribution and settings](apps/server/Galaxies/README.md)
 
-## Extra Nonogram and Hashi sources
+## Additional puzzle collections
 
 The server bundles 36 distinct Nonograms from The World at Play and Sen Ltd, and six generated Hashi puzzles from Sen Ltd. Home servers can also enable the Janko archive refresh for eligible puzzles. Kobo and the dashboard show the source, and Kobo can filter the catalog and offline queue by source. [Source list and setup](apps/server/Collections/README.md)
+
+Set `PersonalCollections__Enabled=true` on a private home server to import Puzzle Square JP examples and refresh Ivan Koswara, Nonograms.ru, and GrayCell. The server can also import selected Logic Masters Deutschland boards and locally prepared Hanjie Star clue packs. [Personal collection setup and formats](apps/server/Collections/README.md#personal-collections)
 
 ## Tents and Trees and Battleships
 

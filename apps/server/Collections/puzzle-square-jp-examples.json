@@ -1,0 +1,52 @@
+[
+  {
+    "game": "nurikabe",
+    "sourceId": "example-6",
+    "sourceUrl": "https://puzsq.logicpuzzle.app/?kind=6",
+    "title": "ぬりかべの例題",
+    "author": "Puzzle Square JP",
+    "license": "CC0 1.0",
+    "width": 6,
+    "height": 6,
+    "clues": [
+      1, null, 2, null, null, null,
+      null, null, null, null, 5, null,
+      null, null, 1, null, null, null,
+      null, 3, null, null, null, null,
+      null, null, null, null, null, null,
+      null, 2, null, null, null, null
+    ]
+  },
+  {
+    "game": "slitherlink",
+    "sourceId": "example-1",
+    "sourceUrl": "https://puzsq.logicpuzzle.app/?kind=1",
+    "title": "スリザーリンクの例題",
+    "author": "Puzzle Square JP",
+    "license": "CC0 1.0",
+    "width": 6,
+    "height": 6,
+    "clues": [
+      null, null, null, null, 0, null,
+      0, 3, 1, null, 1, 1,
+      null, null, 2, null, null, null,
+      null, null, null, 0, null, null,
+      3, 2, null, 2, 2, 1,
+      null, 1, null, null, null, null
+    ]
+  },
+  {
+    "game": "battleships",
+    "sourceId": "16093",
+    "sourceUrl": "https://puzsq.logicpuzzle.app/puzzle/16093",
+    "title": "バトルシップ ★1(らくらく)",
+    "author": "もや / moyami",
+    "license": "CC0 1.0",
+    "width": 6,
+    "height": 5,
+    "rowTotals": [-1, -1, -1, -1, -1],
+    "columnTotals": [2, -1, 2, -1, 2, -1],
+    "givens": "................o...s...s.....",
+    "fleet": [3, 2, 1]
+  }
+]

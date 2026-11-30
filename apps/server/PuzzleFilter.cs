@@ -59,7 +59,6 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         if (!TryParseGame(game, out var kind))
             return null;
         if (kind != PuzzleGame.Slitherlink && (tiling is not null || tilingFilter is not null) ||
-            kind == PuzzleGame.FillAPix && (source is not null || sourceFilter is not null) ||
             !TryChoices(source, sourceFilter, value => ValidSource(kind, value), out var sources))
             return null;
         if (kind == PuzzleGame.FillAPix)
@@ -68,7 +67,8 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
                 solvabilityFilter is not null || sizeFilter is not null ||
                 !TryDimensionRanges(width, widthFilter, out var widthRanges) || !TryDimensionRanges(height, heightFilter, out var heightRanges))
                 return null;
-            return new PuzzleFilter(kind, null, null, null, null) { FillAPixWidths = widthRanges, FillAPixHeights = heightRanges };
+            return new PuzzleFilter(kind, null, null, null, null)
+                { FillAPixWidths = widthRanges, FillAPixHeights = heightRanges, Sources = sources };
         }
         var dimensions = kind switch
         {
@@ -155,9 +155,12 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
 
     private static bool ValidSource(PuzzleGame game, string value) => game switch
     {
-        PuzzleGame.Nonogram => value is "webpbn" or "world-at-play" or "sen-ltd" or "janko" or "grandgames",
+        PuzzleGame.Nonogram => value is "webpbn" or "world-at-play" or "sen-ltd" or "janko" or "grandgames" ||
+            PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.LinkAPix => LinkSources.Valid(value),
-        PuzzleGame.Hashi => value is "bridges" or "sen-ltd" or "janko" or "grandgames",
+        PuzzleGame.Hashi => value is "bridges" or "sen-ltd" or "janko" or "grandgames" ||
+            PersonalSource.All.Any(item => item.Slug == value),
+        PuzzleGame.FillAPix => value is "janko" or "grandgames" or "fillapixnet" or "graycell",
         _ => SlitherlinkOptions.ValidSource(value),
     };
 
@@ -291,7 +294,8 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         HashiPuzzleDefinition hashi => IncludesSource(hashi.Metadata.Source) && Matches(hashi.Width, hashi.Height, Rating<HashiDifficulty>(hashi.Metadata.Difficulty),
             Rating<HashiSolvability>(hashi.Metadata.Solvability)),
         FillAPixPuzzleDefinition fillAPix => (FillAPixWidths is null || FillAPixWidths.Any(range => range.Contains(fillAPix.Width))) &&
-            (FillAPixHeights is null || FillAPixHeights.Any(range => range.Contains(fillAPix.Height))),
+            (FillAPixHeights is null || FillAPixHeights.Any(range => range.Contains(fillAPix.Height))) &&
+            IncludesSource(fillAPix.Metadata.Source),
         SlitherlinkDefinition slitherlink => Matches(slitherlink.Width, slitherlink.Height, null, null) &&
             (SlitherlinkDifficulties is null || SlitherlinkDifficulties.Contains(slitherlink.Metadata.Difficulty)) &&
             (Tilings is null || Tilings.Contains(slitherlink.Metadata.Tiling)) &&

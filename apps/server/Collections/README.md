@@ -1,4 +1,4 @@
-# Nonogram and Hashi collections
+# Puzzle collections
 
 | Source | Game | Availability |
 | --- | --- | --- |
@@ -23,6 +23,53 @@ dotnet run --project apps/server -- refresh-extra-collections --source janko --g
 The importer derives black-and-white Nonogram clues and proves every cell from line constraints. It stores the board only when the proof agrees with the publisher’s grid. The new Nonogram packs carry a line-logic rating. They have no WebPBN difficulty or quality stars. Hashi uses the same exact uniqueness check and difficulty classifier as Bridges. When the publisher supplies bridge marks, the importer checks them against the verified solution. These checks can exclude puzzles a human could otherwise solve. Reimporting the same layout preserves its existing ID and attribution. Hashi collection stock is shown in the dashboard catalog alongside Bridges. Only the local Bridges generator counts toward its generation targets.
 
 Kobo **Game settings → Catalog and queue filters → Source** selects a collection or generator. Hashi also supports separate width and height filters for rectangular boards.
+
+## Personal collections
+
+These imports are intended for noncommercial offline play on a private server. They retain the author's name, title, and source page alongside the board. The server checks supported boards before adding them to the catalog and offline queue. Check the publisher's terms for use of individual community submissions.
+
+| Source ID | Games | Import |
+| --- | --- | --- |
+| `puzzle-square-jp` | Nurikabe, Slitherlink, and Battleships examples | Three bundled CC0 examples. Individual published pages can also be imported with a supported editor URL, or supplied as a local pack. [Example campaign](https://puzsq.logicpuzzle.app/campaign/example) |
+| `ivan-koswara` | Nurikabe and Slitherlink | Classic boards with published editor links in the author's archive. [Author's archive and terms](https://chaoticiak.github.io/logic#copyright) |
+| `nonograms-ru` | Black-and-white Nonogram | Public catalog refresh or a single public board page. [Catalog](https://www.nonograms.ru/nonograms) |
+| `graycell` | Black-and-white Nonogram, Hashi, Slitherlink, Galaxies, Tents, Battleships, Fill-a-Pix, and Link-a-Pix | Public vector-download catalogs. [Publisher](https://www.graycell.ru/) |
+| `logic-masters-de` | Supported classic games | Selected public detail pages with compatible editor links or local packs. [Puzzle portal](https://logic-masters.de/Raetselportal/) |
+| `hanjie-star` | Black-and-white Nonogram | Locally prepared clue packs for personal offline play. [Publisher's terms](https://www.hanjie-star.com/en-us/terms) |
+
+Set `PersonalCollections__Enabled=true` to enable the first four rows. The remote scans resume in batches of up to eight boards per game, with five minutes between passes while more pages remain. Each completed scan refreshes after a week. To disable one feed, set its source key to false, for example `PersonalCollections__Sources__graycell=false`. The older GrayCell Link-a-Pix refresh is optional when this feed is enabled because the personal collection worker also scans those boards.
+
+Run individual imports in the server environment using the same `Storage__DatabasePath` as the server. Omit `--game` to include every supported type for a source. An individual puzzle page can be paired with `--puzzle-url` if the publisher only exposes the shared editor URL in the browser. Compatible editor links cover Nonogram, Hashi, Slitherlink, Nurikabe, Galaxies, and Tents.
+
+```sh
+dotnet run --project apps/server -- personal-collections --source graycell --game hashi
+dotnet run --project apps/server -- personal-collections --source puzzle-square-jp
+dotnet run --project apps/server -- personal-collections --source logic-masters-de \
+  --url 'https://logic-masters.de/Raetselportal/Raetsel/zeigen.php?id=0003QQ'
+dotnet run --project apps/server -- personal-collections --source hanjie-star --file /path/to/hanjie.json
+```
+
+Local packs are JSON arrays. For a Nonogram, supply its dimensions and the printed run lengths in `rows` and `columns`. Use `[]` for an empty line. Replace the example metadata and clues with the board you transcribed.
+
+```json
+[
+  {
+    "game": "nonogram",
+    "sourceId": "your-puzzle-id",
+    "sourceUrl": "https://www.hanjie-star.com/",
+    "title": "Your puzzle title",
+    "author": "Author's displayed name",
+    "width": 3,
+    "height": 2,
+    "rows": [[3], [1]],
+    "columns": [[1], [2], [1]]
+  }
+]
+```
+
+For other games, use `islands` for Hashi, a flat nullable `clues` grid for Slitherlink and Nurikabe, or `centers` for Galaxies. Tents and Battleships take `rowTotals`, `columnTotals`, and a row-major `givens` string. Battleships also takes `fleet`, and an omitted line total is `-1`. Link-a-Pix takes `linkClues` with optional `paths`. GrayCell Fill-a-Pix takes a numeric source ID, `clues`, and a row-major `solution` using `#` and `.`.
+
+The CLI reports added boards, existing boards, skipped boards, and inconclusive proofs. The imported catalog is available under the Kobo **Source** filter. Use the updated Kobo plugin for GrayCell Fill-a-Pix and Battleships with omitted totals.
 
 ## Snapshot provenance
 

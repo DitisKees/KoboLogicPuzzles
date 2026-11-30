@@ -12,7 +12,7 @@ internal sealed partial class FillAPixClient(HttpClient http, GrandGamesRequests
     private static readonly Uri Janko = new("https://www.janko.at/Raetsel/Mosaik/");
     private static readonly Uri FillAPixNet = new("https://fill-a-pix.net/");
     private static readonly Uri GrandGames = new("https://en.grandgames.net/");
-    private readonly Dictionary<FillAPixSource, SemaphoreSlim> gates = Enum.GetValues<FillAPixSource>()
+    private readonly Dictionary<FillAPixSource, SemaphoreSlim> gates = FillAPixSources.Catalogs
         .Where(source => source != FillAPixSource.GrandGames).ToDictionary(source => source, _ => new SemaphoreSlim(1));
     private volatile string? grandGamesVersion;
 

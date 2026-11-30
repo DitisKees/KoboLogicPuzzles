@@ -104,8 +104,12 @@ end
 function PlacementGame:showClues(row, col)
     local board = self.board
     local lines = {}
-    if row then lines[#lines + 1] = ("Row %d · %d"):format(row, board.puzzle.rowClues[row][1]) end
-    if col then lines[#lines + 1] = ("Column %d · %d"):format(col, board.puzzle.columnClues[col][1]) end
+    if row and board.puzzle.rowClues[row][1] ~= nil then
+        lines[#lines + 1] = ("Row %d · %d"):format(row, board.puzzle.rowClues[row][1])
+    end
+    if col and board.puzzle.columnClues[col][1] ~= nil then
+        lines[#lines + 1] = ("Column %d · %d"):format(col, board.puzzle.columnClues[col][1])
+    end
     if self.tents then
         lines[#lines + 1] = "Pair each tree with its own tent by a shared side. Tents cannot touch, even diagonally. Match the row and column totals."
     else

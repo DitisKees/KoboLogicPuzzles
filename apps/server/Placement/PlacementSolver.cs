@@ -36,8 +36,11 @@ internal sealed class PlacementSolver
         CheckBudget();
         lines = board.Rows.Select((count, row) => (Enumerable.Range(row * board.Width, board.Width).ToArray(), count))
             .Concat(board.Columns.Select((count, col) => (Enumerable.Range(0, board.Height).Select(row => row * board.Width + col).ToArray(), count)))
+            .Where(line => line.count >= 0)
             .ToArray();
         var tents = board.Game == PuzzleGame.Tents;
+        if (!tents && lines.Length < board.Width + board.Height)
+            lines = [.. lines, (Enumerable.Range(0, board.Area).ToArray(), board.FleetSegments)];
         conflicts = tents ? board.Adjacent : board.Adjacent.Select((cells, i) =>
             cells.Except(board.Sides[i]).ToArray()).ToArray();
         treeGroups = tents ? TreeGroups() : [];
@@ -346,10 +349,10 @@ internal sealed class PlacementSolver
             {
                 if (board.Fleet[length - 1] == 0)
                     continue;
-                if (col + length <= board.Width && board.Rows[row] >= length &&
+                if (col + length <= board.Width && (board.Rows[row] == -1 || board.Rows[row] >= length) &&
                     MakeShip(index, length, 1) is { } across)
                     yield return across;
-                if (length > 1 && row + length <= board.Height && board.Columns[col] >= length &&
+                if (length > 1 && row + length <= board.Height && (board.Columns[col] == -1 || board.Columns[col] >= length) &&
                     MakeShip(index, length, board.Width) is { } down)
                     yield return down;
             }

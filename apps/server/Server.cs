@@ -90,6 +90,20 @@ public static class Server
         services.AddSingleton<GrandGamesRequests>();
         services.AddSingleton<GrandGamesCollections>();
         services.AddHostedService<GrandGamesWorker>();
+        services.AddSingleton<PersonalCollectionImporter>();
+        services.AddSingleton<PersonalCollections>();
+        services.AddHostedService<PersonalCollectionsWorker>();
+        services.AddHttpClient("personal-collections", http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(20);
+            http.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KoboLogicPuzzles/1.0");
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            UseCookies = false,
+            AllowAutoRedirect = false,
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+        });
         services.AddHttpClient("grandgames", http =>
         {
             http.Timeout = TimeSpan.FromSeconds(20);

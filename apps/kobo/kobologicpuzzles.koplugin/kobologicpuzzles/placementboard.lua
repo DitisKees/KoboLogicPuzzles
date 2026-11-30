@@ -8,36 +8,44 @@ local function integer(n, min, max)
     return type(n) == "number" and n >= min and n <= max and n == math.floor(n)
 end
 
-local function total(lines, n, max)
+local function total(lines, n, max, optional)
     if type(lines) ~= "table" or #lines ~= n then return end
-    local sum = 0
+    local sum, capacity = 0, 0
     for i = 1, n do
         local clue = lines[i]
-        if type(clue) ~= "table" or #clue ~= 1 or not integer(clue[1], 0, max) then return end
-        sum = sum + clue[1]
+        if type(clue) ~= "table" then return end
+        if #clue == 1 and integer(clue[1], 0, max) then
+            sum = sum + clue[1]
+        elseif optional and #clue == 0 then
+            capacity = capacity + max
+        else
+            return
+        end
     end
-    return sum
+    return sum, sum + capacity
 end
 
 function Placement.validPuzzle(puzzle)
     local width, height = puzzle.width, puzzle.height
     if not integer(width, 1, 50) or not integer(height, 1, 50) or type(puzzle.title) ~= "string"
         or type(puzzle.givens) ~= "string" or #puzzle.givens ~= width * height then return false end
-    local count = total(puzzle.rowClues, height, width)
-    if not count or count == 0 or count ~= total(puzzle.columnClues, width, height) then return false end
+    local optional = puzzle.game == "battleships"
+    local rowMin, rowMax = total(puzzle.rowClues, height, width, optional)
+    local columnMin, columnMax = total(puzzle.columnClues, width, height, optional)
+    if not rowMin or not columnMin then return false end
     if puzzle.game == "tents" then
         local _, trees = puzzle.givens:gsub("t", "")
-        return trees == count and not puzzle.givens:find("[^.#xt]")
+        return trees > 0 and trees == rowMin and trees == columnMin and not puzzle.givens:find("[^.#xt]")
     end
     local fleet = puzzle.fleet
     if puzzle.game ~= "battleships" or puzzle.givens:find("[^.#xonsemw]") or type(fleet) ~= "table"
         or #fleet == 0 or #fleet > math.max(width, height) then return false end
     local segments = 0
     for len = 1, #fleet do
-        if not integer(fleet[len], 0, count) then return false end
+        if not integer(fleet[len], 0, width * height) then return false end
         segments = segments + len * fleet[len]
     end
-    return segments == count
+    return segments > 0 and segments >= rowMin and segments <= rowMax and segments >= columnMin and segments <= columnMax
 end
 
 function Placement.initialMarks(puzzle)
@@ -156,6 +164,7 @@ local function adjacency(puzzle, cells)
 end
 
 local function line(board, first, length, step, target)
+    if target == nil then return { complete = true, impossible = false } end
     local occupied, unknown = 0, 0
     for i = first, first + (length - 1) * step, step do
         local cell = board.cells[i]
@@ -201,8 +210,8 @@ function Placement:isComplete()
     if puzzle.game == "tents" then
         self.complete = matching(puzzle, cells)
     else
-        local _, conflicts = fleetState(puzzle, cells, true)
-        -- The fleet and the line totals count the same number of segments.
+        local remaining, conflicts = fleetState(puzzle, cells, true)
+        for _, count in ipairs(remaining) do if count ~= 0 then return false end end
         self.complete = conflicts == 0
     end
     return self.complete
@@ -226,7 +235,7 @@ function Placement.validSolution(puzzle, answer) return Placement.validMarks(puz
 
 function Placement:remainingFleet()
     if not self.fleetRemaining then
-        self.fleetRemaining = fleetState(self.puzzle, self.cells, self.unfinished == 0)
+        self.fleetRemaining = fleetState(self.puzzle, self.cells, self:isComplete())
     end
     return self.fleetRemaining
 end

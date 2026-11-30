@@ -118,6 +118,52 @@ public sealed class FillAPixTests
         Assert.DoesNotContain(page.Puzzles, puzzle => puzzle.Id == "fill-a-pix-janko-1");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LazyGrandGamesBoardIsGroupedAsSoonAsItsCluesAreCached(bool alreadyPlayed)
+    {
+        using var database = new TestDatabase();
+        var gray = PuzzleId.FromFillAPix(FillAPixSource.GrayCell, 12);
+        var entry = new FillAPixCatalogEntry(gray, 3, 2, "Other publication", "Author",
+            new("graycell", "https://www.graycell.ru/works/mosaic/1.html"));
+        database.Store.SavePersonalFillAPix(entry.Define([2, 3, 1, null, 3, 1], "#..#.#"));
+        using var webPbn = TestData.Source(_ => throw new InvalidOperationException("Unexpected WebPBN request."));
+        var upstream = new Sources();
+        await using var app = CreateApp(database, webPbn, upstream);
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        const string path = "/api/v2/puzzles?game=fill-a-pix";
+        await WaitForCatalogAsync(http, path, 5);
+        if (alreadyPlayed)
+        {
+            using var receipt = await http.PostAsJsonAsync("/api/v2/progress", new
+            {
+                schemaVersion = 1,
+                boards = new[] { new { puzzleId = gray.Value, marks = "#xx#x#", completed = true } },
+            });
+            receipt.EnsureSuccessStatusCode();
+        }
+
+        using var reply = await http.PostAsJsonAsync("/api/v2/offline-queue",
+            new { game = "fill-a-pix", targetCount = 2, width = 3, sourceFilter = "grandgames,graycell" });
+        reply.EnsureSuccessStatusCode();
+        var queue = (await reply.Content.ReadFromJsonAsync<GameOfflineQueueResponse>())!;
+        if (alreadyPlayed)
+        {
+            Assert.Empty(queue.Puzzles);
+            Assert.Equal(2, queue.Remaining);
+        }
+        else
+        {
+            Assert.Equal(gray.Value, Assert.Single(queue.Puzzles).Id);
+            Assert.Equal(1, queue.Remaining);
+        }
+        Assert.Equal(2, upstream.GrandGamesBoardRequests);
+        var merged = await http.GetFromJsonAsync<GameCatalogPage>(path + "&width=3");
+        Assert.Equal(gray.Value, Assert.Single(merged!.Puzzles).Id);
+    }
+
     private static WebApplication CreateApp(TestDatabase database, WebPbnClient webPbn, Sources upstream, TimeProvider? clock = null) =>
         ApiTests.CreateApp(database, webPbn, builder => builder.Configuration["FillAPix:RefreshEnabled"] = "true",
             services =>

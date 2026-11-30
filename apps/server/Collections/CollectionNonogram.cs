@@ -15,16 +15,7 @@ internal static class CollectionNonogram
 
         var rows = Enumerable.Range(0, height).Select(row => Runs(row * width, width, 1)).ToArray();
         var columns = Enumerable.Range(0, width).Select(column => Runs(column, height, width)).ToArray();
-        var proof = Prove(width, height, rows, columns, token);
-        if (proof != solution)
-            throw new InvalidDataException("The Nonogram could not be uniquely proved by line deductions.");
-
-        var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<object[]>(
-            ["nonogram", 1, width, height, rows, columns])));
-        var metadata = new PuzzleMetadata(null, null, 2, attribution.Source, attribution.SourceName, "collection",
-            attribution.SourceId, attribution.SourceUrl, attribution.License);
-        return new(PuzzleId.FromNonogramCollection(hash).Value, width, height, attribution.Title,
-            attribution.Author, rows, columns, solution, metadata);
+        return Create(width, height, rows, columns, solution, attribution, token);
 
         int[] Runs(int start, int length, int stride)
         {
@@ -44,6 +35,28 @@ internal static class CollectionNonogram
                 runs.Add(count);
             return runs.ToArray();
         }
+    }
+
+    internal static NonogramPuzzleDefinition Create(int width, int height, int[][] rows, int[][] columns, string? solution,
+        PublishedPuzzle attribution, CancellationToken token)
+    {
+        if (width is < 1 or > 100 || height is < 1 or > 100 || rows.Length != height || columns.Length != width ||
+            !rows.All(row => ValidLine(row, width)) || !columns.All(column => ValidLine(column, height)) ||
+            rows.All(row => row.Length == 0))
+            throw new InvalidDataException("Invalid black-and-white Nonogram line clues.");
+        var proof = Prove(width, height, rows, columns, token);
+        if (proof is null || solution is not null && proof != solution)
+            throw new InvalidDataException("The Nonogram could not be uniquely proved by line deductions.");
+
+        var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<object[]>(
+            ["nonogram", 1, width, height, rows, columns])));
+        var metadata = new PuzzleMetadata(null, null, 2, attribution.Source, attribution.SourceName, "collection",
+            attribution.SourceId, attribution.SourceUrl, attribution.License);
+        return new(PuzzleId.FromNonogramCollection(hash).Value, width, height, attribution.Title,
+            attribution.Author, rows, columns, proof, metadata);
+
+        static bool ValidLine(int[]? runs, int length) => runs is not null && runs.Length <= length &&
+            runs.All(run => run > 0 && run <= length) && runs.Sum() + runs.Length <= length + 1;
     }
 
     internal static string? Prove(int width, int height, int[][] rows, int[][] columns, CancellationToken token)

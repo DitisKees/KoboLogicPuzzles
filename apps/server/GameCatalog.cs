@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using KoboLogicPuzzles.Server.Hashi;
 using KoboLogicPuzzles.Server.Placement;
+using KoboLogicPuzzles.Server.Slitherlink;
 
 namespace KoboLogicPuzzles.Server;
 
@@ -24,7 +25,7 @@ public sealed record GameOfflineQueueRequest(string? Game, [property: JsonRequir
 
 public sealed record GameOfflineQueueResponse(IReadOnlyList<GamePuzzleDefinition> Puzzles, int Remaining);
 
-public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOptions hashiOptions)
+public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOptions hashiOptions, PuzzleStore store)
 {
     public GameCatalogPage List(PuzzleFilter filter, PuzzleId? before, int limit)
     {
@@ -46,12 +47,16 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
         var provider = providers.For(filter.Game);
         var cached = ParseIds(request.CachedUnstartedPuzzleIds, filter.Game);
         var excluded = ParseIds(request.ExcludedPuzzleIds, filter.Game);
-        var needed = request.TargetCount - cached.Count(id => !excluded.Contains(id) &&
-            provider.IsMatchingUnstartedCache(id, filter));
+        var knownKeys = store.ReadCatalogContentKeys(filter.Game, cached.Concat(excluded));
+        string Key(PuzzleId id) => knownKeys.GetValueOrDefault(id.Value, id.Value);
+        var seenKeys = excluded.Select(Key).ToHashSet(StringComparer.Ordinal);
+        var needed = request.TargetCount - cached.Where(id => !seenKeys.Contains(Key(id)) &&
+            provider.IsMatchingUnstartedCache(id, filter)).Select(Key).Distinct(StringComparer.Ordinal).Count();
         if (needed <= 0)
             return new GameOfflineQueueResponse([], 0);
 
         excluded.UnionWith(cached);
+        seenKeys.UnionWith(cached.Select(Key));
         var puzzles = new List<GamePuzzleDefinition>();
         if (filter.Game == PuzzleGame.Hashi && filter.Difficulties is null && filter.Solvabilities is null)
         {
@@ -60,7 +65,7 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
                 Difficulties = hashiOptions.SelectedDifficulties.Select(tier => (int)tier).ToArray(),
                 Solvabilities = hashiOptions.SelectedSolvabilities.Select(level => (int)level).ToArray(),
             };
-            await FillAsync(provider, preferred, needed, excluded, puzzles, cancellationToken);
+            await FillAsync(provider, preferred, needed, excluded, seenKeys, puzzles, cancellationToken);
         }
         if (filter.Game == PuzzleGame.Nurikabe && filter.NurikabeDifficulties is null && filter.NurikabeSolvabilities is null)
         {
@@ -72,10 +77,10 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             if (filter.Widths is null && filter.Heights is null)
             {
                 var large = Enumerable.Range(25, 26).ToArray();
-                await FillAsync(provider, preferred with { Widths = large, Heights = large }, needed, excluded, puzzles, cancellationToken);
+                await FillAsync(provider, preferred with { Widths = large, Heights = large }, needed, excluded, seenKeys, puzzles, cancellationToken);
             }
             if (puzzles.Count < needed)
-                await FillAsync(provider, preferred, needed, excluded, puzzles, cancellationToken);
+                await FillAsync(provider, preferred, needed, excluded, seenKeys, puzzles, cancellationToken);
         }
         if (PlacementBoard.Games.Contains(filter.Game) && filter.PlacementDifficulties is null && filter.PlacementSolvabilities is null)
         {
@@ -88,19 +93,19 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             {
                 var min = filter.Game == PuzzleGame.Tents ? 25 : 20;
                 var large = Enumerable.Range(min, PlacementBoard.MaxDimension - min + 1).ToArray();
-                await FillAsync(provider, preferred with { Widths = large, Heights = large }, needed, excluded, puzzles, cancellationToken);
+                await FillAsync(provider, preferred with { Widths = large, Heights = large }, needed, excluded, seenKeys, puzzles, cancellationToken);
             }
             if (puzzles.Count < needed)
-                await FillAsync(provider, preferred, needed, excluded, puzzles, cancellationToken);
+                await FillAsync(provider, preferred, needed, excluded, seenKeys, puzzles, cancellationToken);
         }
         if (puzzles.Count < needed)
-            await FillAsync(provider, filter, needed, excluded, puzzles, cancellationToken);
+            await FillAsync(provider, filter, needed, excluded, seenKeys, puzzles, cancellationToken);
 
         return new GameOfflineQueueResponse(puzzles, needed - puzzles.Count);
     }
 
-    private static async Task FillAsync(IPuzzleProvider provider, PuzzleFilter filter, int needed, HashSet<PuzzleId> excluded,
-        List<GamePuzzleDefinition> puzzles, CancellationToken cancellationToken)
+    private async Task FillAsync(IPuzzleProvider provider, PuzzleFilter filter, int needed, HashSet<PuzzleId> excluded,
+        HashSet<string> seenKeys, List<GamePuzzleDefinition> puzzles, CancellationToken cancellationToken)
     {
         PuzzleId? before = null;
         const int pageSize = 100;
@@ -118,6 +123,14 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
                     continue;
                 var puzzle = await provider.GetOfflineDefinitionAsync(before, cancellationToken);
                 if (puzzle is null || !filter.Matches(puzzle))
+                    continue;
+                var key = puzzle switch
+                {
+                    SlitherlinkDefinition loop => loop.ContentKey(),
+                    FillAPixPuzzleDefinition mosaic => mosaic.ContentKey(),
+                    _ => puzzle.Id,
+                };
+                if (!seenKeys.Add(key) || puzzle is FillAPixPuzzleDefinition && store.HasFillAPixContentProgress(key))
                     continue;
                 puzzles.Add(puzzle);
                 if (puzzles.Count == needed)

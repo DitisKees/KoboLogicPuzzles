@@ -86,6 +86,11 @@ public sealed class PlacementTests
                     givens[order[0]] = attempt % 2 == 0 ? 'o' : 'x';
                 var (rows, columns) = PlacementBoard.Totals(width, height, new(generator));
                 int[] fleet = game == PuzzleGame.Tents ? [] : attempt % 2 == 0 || count == 1 ? [count] : [count - 2, 1];
+                if (game == PuzzleGame.Battleships && attempt % 3 == 0)
+                {
+                    rows[random.Next(height)] = -1;
+                    columns[random.Next(width)] = -1;
+                }
                 var board = new PlacementBoard(game, width, height, rows, columns, new(givens), fleet);
                 var marks = new char[area];
                 var expected = 0;

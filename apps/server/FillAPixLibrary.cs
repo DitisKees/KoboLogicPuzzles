@@ -56,7 +56,7 @@ internal sealed class FillAPixRefreshWorker(PuzzleStore store, FillAPixLibrary l
     private static readonly TimeSpan RetryDelay = TimeSpan.FromHours(1);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(Enum.GetValues<FillAPixSource>().Select(source => RunSourceAsync(source, stoppingToken)));
+        Task.WhenAll(FillAPixSources.Catalogs.Select(source => RunSourceAsync(source, stoppingToken)));
 
     private async Task RunSourceAsync(FillAPixSource source, CancellationToken token)
     {

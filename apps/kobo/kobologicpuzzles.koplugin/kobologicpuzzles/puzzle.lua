@@ -16,7 +16,7 @@ Puzzle.families = {
     { title = "Region partitioning", games = { "galaxies" } },
     { title = "Object placement", games = { "tents", "battleships" } },
 }
-Puzzle.fillAPixSources = { janko = "Janko", grandgames = "GrandGames", fillapixnet = "Fill-a-Pix.net" }
+Puzzle.fillAPixSources = { janko = "Janko", grandgames = "GrandGames", fillapixnet = "Fill-a-Pix.net", graycell = "GrayCell" }
 local rules = { nonogram = Board, hashi = Hashi, ["fill-a-pix"] = FillAPix, slitherlink = Slitherlink, nurikabe = Nurikabe, galaxies = Galaxies, tents = Placement, battleships = Placement, ["link-a-pix"] = Link }
 Puzzle.difficulties = { "easy", "medium", "hard", "expert" }
 Puzzle.difficultyNames = { easy = "Easy", medium = "Medium", hard = "Hard", expert = "Expert" }
@@ -119,6 +119,7 @@ end
 
 function Puzzle.sourceLabel(game, source, name, kind)
     if type(name) ~= "string" or name == "" then name = nil end
+    if game == "fill-a-pix" then name = name or Puzzle.fillAPixSources[source] end
     local legacy = game == "hashi" and (source == nil or source == "bridges") and "Bridges" or game == "slitherlink" and source == "loopy" and "Loopy"
     if kind == "generated" or legacy then
         local generator = name or legacy
@@ -164,7 +165,7 @@ local filterDomains = {
         solvability = nurikabeLogic, source = { valid = Slitherlink.validSource } },
     galaxies = { width = galaxiesDimension, height = galaxiesDimension, difficulty = Puzzle.difficultyNames,
         solvability = Puzzle.hashiSolvabilityNames, source = { valid = Slitherlink.validSource } },
-    ["fill-a-pix"] = { width = fillDimension, height = fillDimension },
+    ["fill-a-pix"] = { width = fillDimension, height = fillDimension, source = { valid = Slitherlink.validSource } },
     slitherlink = { width = dimension, height = dimension, size = dimension, difficulty = Slitherlink.difficultyNames,
         tiling = Slitherlink.tilingNames, source = { valid = Slitherlink.validSource } },
 }

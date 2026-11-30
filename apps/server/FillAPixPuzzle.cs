@@ -1,18 +1,22 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace KoboLogicPuzzles.Server;
 
-internal enum FillAPixSource { Janko, GrandGames, FillAPixNet }
+internal enum FillAPixSource { Janko, GrandGames, FillAPixNet, GrayCell }
 
 internal static class FillAPixSources
 {
     public const string Game = "fill-a-pix";
+    internal static readonly FillAPixSource[] Catalogs = [FillAPixSource.Janko, FillAPixSource.GrandGames, FillAPixSource.FillAPixNet];
 
     public static string Slug(this FillAPixSource source) => source switch
     {
         FillAPixSource.Janko => "janko",
         FillAPixSource.GrandGames => "grandgames",
         FillAPixSource.FillAPixNet => "fillapixnet",
+        FillAPixSource.GrayCell => "graycell",
         _ => throw new ArgumentOutOfRangeException(nameof(source)),
     };
 }
@@ -28,6 +32,9 @@ public sealed record FillAPixPuzzleDefinition(string Id, int Width, int Height, 
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Solution)
     : GamePuzzleDefinition(Id, Width, Height)
 {
+    internal string ContentKey() => Convert.ToHexStringLower(SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(new { Width, Height, Clues })));
+
     internal bool MatchesClues(string marks)
     {
         if (marks.Length != Clues.Length)

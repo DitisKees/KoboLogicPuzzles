@@ -32,7 +32,9 @@ public sealed record BattleshipsDefinition(string Id, int Width, int Height, int
     : PlacementDefinition(Id, Width, Height, RowClues, ColumnClues, Givens, Title, Author, Metadata, Solution)
 {
     internal override PlacementBoard ToBoard() => new(PuzzleGame.Battleships, Width, Height,
-        RowClues.Select(row => row.Single()).ToArray(), ColumnClues.Select(column => column.Single()).ToArray(), Givens, Fleet);
+        RowClues.Select(Total).ToArray(), ColumnClues.Select(Total).ToArray(), Givens, Fleet);
+
+    private static int Total(int[] line) => line.Length == 0 ? -1 : line.Single();
 }
 
 internal sealed class PlacementBoard
@@ -46,10 +48,10 @@ internal sealed class PlacementBoard
 
     internal PlacementBoard(PuzzleGame game, int width, int height, int[] rows, int[] columns, string givens, int[] fleet)
     {
+        var minimum = game == PuzzleGame.Battleships ? -1 : 0;
         if (!Games.Contains(game) || width is < 1 or > MaxDimension || height is < 1 or > MaxDimension ||
             givens.Length != width * height || rows.Length != height || columns.Length != width ||
-            rows.Any(n => n < 0 || n > width) || columns.Any(n => n < 0 || n > height) ||
-            rows.Sum() == 0 || rows.Sum() != columns.Sum())
+            rows.Any(n => n < minimum || n > width) || columns.Any(n => n < minimum || n > height))
             throw new InvalidDataException("Invalid placement board dimensions or totals.");
 
         Game = game;
@@ -61,19 +63,31 @@ internal sealed class PlacementBoard
         Fleet = fleet.Reverse().SkipWhile(n => n == 0).Reverse().ToArray();
         if (game == PuzzleGame.Tents)
         {
-            if (fleet.Length != 0 || givens.Any(c => c is not ('.' or 't' or 'x' or '#')) ||
-                givens.Count(c => c == 't') != rows.Sum())
+            var count = givens.Count(c => c == 't');
+            if (fleet.Length != 0 || count == 0 || givens.Any(c => c is not ('.' or 't' or 'x' or '#')) ||
+                count != rows.Sum() || count != columns.Sum())
                 throw new InvalidDataException("The tree count must match the tent totals.");
         }
         else if (Fleet.Length == 0 || Fleet.Length > Math.Max(width, height) ||
             Fleet.Any(n => n < 0 || n > givens.Length) ||
-            Fleet.Select((n, i) => n * (i + 1)).Sum() != rows.Sum() ||
             givens.Any(c => !".x#onsemw".Contains(c)))
             throw new InvalidDataException("Invalid Battleships fleet or givens.");
+        else
+        {
+            var segments = FleetSegments;
+            if (segments > givens.Length || !Fits(rows, width, segments) || !Fits(columns, height, segments))
+                throw new InvalidDataException("The Battleships fleet does not match the printed totals.");
+        }
 
         Sides = Enumerable.Range(0, Area).Select(i => Neighbors(i, false)).ToArray();
         Adjacent = Enumerable.Range(0, Area).Select(i => Neighbors(i, true)).ToArray();
         Trees = Enumerable.Range(0, Area).Where(i => Givens[i] == 't').ToArray();
+
+        static bool Fits(int[] totals, int capacity, int count)
+        {
+            var known = totals.Where(n => n >= 0).Sum();
+            return count >= known && count <= known + totals.Count(n => n == -1) * capacity;
+        }
     }
 
     internal PuzzleGame Game { get; }
@@ -84,6 +98,7 @@ internal sealed class PlacementBoard
     internal int[] Columns { get; }
     internal string Givens { get; }
     internal int[] Fleet { get; }
+    internal int FleetSegments => Fleet.Select((count, index) => count * (index + 1)).Sum();
     internal int[] Trees { get; }
     internal int[][] Sides { get; }
     internal int[][] Adjacent { get; }
@@ -109,7 +124,8 @@ internal sealed class PlacementBoard
                 (Game == PuzzleGame.Tents || next / Width != i / Width && next % Width != i % Width)))
                 return false;
         }
-        return rows.SequenceEqual(Rows) && columns.SequenceEqual(Columns) &&
+        return Rows.Zip(rows).All(pair => pair.First == -1 || pair.First == pair.Second) &&
+            Columns.Zip(columns).All(pair => pair.First == -1 || pair.First == pair.Second) &&
             (Game == PuzzleGame.Tents ? HasMatching(i => marks[i] == '#') : HasFleet(marks));
     }
 
@@ -209,8 +225,8 @@ internal sealed class PlacementBoard
     {
         var id = PuzzleId.FromPlacement(Game, metadata.ContentHash).Value;
         title ??= $"{Name(Game)} {id[^6..]}";
-        var rows = Rows.Select(n => new[] { n }).ToArray();
-        var columns = Columns.Select(n => new[] { n }).ToArray();
+        var rows = Rows.Select(n => n == -1 ? [] : new[] { n }).ToArray();
+        var columns = Columns.Select(n => n == -1 ? [] : new[] { n }).ToArray();
         return Game == PuzzleGame.Tents ? new TentsDefinition(id, Width, Height, rows, columns, Givens, title, author, metadata, solution) :
             new BattleshipsDefinition(id, Width, Height, rows, columns, Givens, Fleet, title, author, metadata, solution);
     }

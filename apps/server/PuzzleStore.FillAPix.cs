@@ -8,11 +8,44 @@ public sealed partial class PuzzleStore
 {
     private const string FillAPixColumns = "p.id, p.width, p.height, p.title, p.author, p.metadata";
 
+    internal bool SavePersonalFillAPix(FillAPixPuzzleDefinition puzzle)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO fill_a_pix_puzzles (id, source, width, height, title, author, metadata, definition, active, seen_revision, content_key)
+            VALUES ($id, $source, $width, $height, $title, $author, $metadata, $definition, 1, 0, $key)
+            ON CONFLICT(id) DO NOTHING
+            """;
+        command.Parameters.AddWithValue("$id", puzzle.Id);
+        command.Parameters.AddWithValue("$source", puzzle.Metadata.Source);
+        command.Parameters.AddWithValue("$width", puzzle.Width);
+        command.Parameters.AddWithValue("$height", puzzle.Height);
+        command.Parameters.AddWithValue("$title", puzzle.Title);
+        command.Parameters.AddWithValue("$author", (object?)puzzle.Author ?? DBNull.Value);
+        command.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(puzzle.Metadata, Json));
+        command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(puzzle, Json));
+        command.Parameters.AddWithValue("$key", puzzle.ContentKey());
+        return command.ExecuteNonQuery() == 1;
+    }
+
     internal bool HasFillAPixPuzzles()
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT 1 FROM fill_a_pix_puzzles WHERE active = 1 OR definition IS NOT NULL LIMIT 1";
+        return command.ExecuteScalar() is not null;
+    }
+
+    internal bool HasFillAPixContentProgress(string key)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT 1 FROM fill_a_pix_puzzles p JOIN fill_a_pix_progress s ON s.puzzle_id = p.id
+            WHERE p.content_key = $key LIMIT 1
+            """;
+        command.Parameters.AddWithValue("$key", key);
         return command.ExecuteScalar() is not null;
     }
 
@@ -124,13 +157,14 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$source", source.Slug());
         command.Parameters.AddWithValue("$seenRevision", revision);
         command.CommandText = """
-            INSERT INTO fill_a_pix_puzzles (id, source, width, height, title, author, metadata, definition, active, seen_revision)
-            VALUES ($id, $source, $width, $height, $title, $author, $metadata, $definition, 1, $seenRevision)
+            INSERT INTO fill_a_pix_puzzles (id, source, width, height, title, author, metadata, definition, active, seen_revision, content_key)
+            VALUES ($id, $source, $width, $height, $title, $author, $metadata, $definition, 1, $seenRevision, $key)
             ON CONFLICT(id) DO UPDATE SET active = 1, title = excluded.title, author = excluded.author,
                 metadata = excluded.metadata, seen_revision = excluded.seen_revision,
                 width = CASE WHEN definition IS NULL THEN excluded.width ELSE width END,
                 height = CASE WHEN definition IS NULL THEN excluded.height ELSE height END,
-                definition = COALESCE(definition, excluded.definition)
+                definition = COALESCE(definition, excluded.definition),
+                content_key = COALESCE(content_key, excluded.content_key)
             """;
         var id = command.Parameters.Add("$id", SqliteType.Text);
         var width = command.Parameters.Add("$width", SqliteType.Integer);
@@ -139,6 +173,7 @@ public sealed partial class PuzzleStore
         var author = command.Parameters.Add("$author", SqliteType.Text);
         var metadata = command.Parameters.Add("$metadata", SqliteType.Text);
         var definition = command.Parameters.Add("$definition", SqliteType.Text);
+        var key = command.Parameters.Add("$key", SqliteType.Text);
         foreach (var entry in entries)
         {
             token.ThrowIfCancellationRequested();
@@ -149,6 +184,7 @@ public sealed partial class PuzzleStore
             author.Value = (object?)entry.Author ?? DBNull.Value;
             metadata.Value = JsonSerializer.Serialize(entry.Metadata, Json);
             definition.Value = entry.Definition is { } puzzle ? JsonSerializer.Serialize(puzzle, Json) : DBNull.Value;
+            key.Value = (object?)entry.Definition?.ContentKey() ?? DBNull.Value;
             command.ExecuteNonQuery();
         }
     }
@@ -187,13 +223,14 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE fill_a_pix_puzzles SET definition = $definition
+            UPDATE fill_a_pix_puzzles SET definition = $definition, content_key = $key
             WHERE id = $id AND definition IS NULL AND width = $width AND height = $height
             """;
         command.Parameters.AddWithValue("$id", id.Value);
         command.Parameters.AddWithValue("$width", definition.Width);
         command.Parameters.AddWithValue("$height", definition.Height);
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(definition, Json));
+        command.Parameters.AddWithValue("$key", definition.ContentKey());
         command.ExecuteNonQuery();
         return FindFillAPix(id)?.Entry.Definition;
     }
@@ -204,17 +241,28 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = $"""
+            WITH played AS (
+                SELECT coalesce(p.content_key, p.id) AS content_id, max(s.completed) AS completed
+                FROM fill_a_pix_progress s JOIN fill_a_pix_puzzles p ON p.id = s.puzzle_id
+                GROUP BY coalesce(p.content_key, p.id)
+            ), representatives AS (
+                SELECT max(p.id) AS id FROM fill_a_pix_puzzles p
+                WHERE p.active = 1 AND ($id IS NULL OR p.id = $id)
+                    AND ($source IS NULL OR p.source IN (SELECT value FROM json_each($source)))
+                    AND ($width IS NULL OR EXISTS (SELECT 1 FROM json_each($width) WHERE p.width BETWEEN value ->> 0 AND value ->> 1))
+                    AND ($height IS NULL OR EXISTS (SELECT 1 FROM json_each($height) WHERE p.height BETWEEN value ->> 0 AND value ->> 1))
+                GROUP BY coalesce(p.content_key, p.id)
+            )
             SELECT {FillAPixColumns}, s.completed
-            FROM fill_a_pix_puzzles p LEFT JOIN fill_a_pix_progress s ON p.id = s.puzzle_id
-            WHERE p.active = 1 AND ($before IS NULL OR p.id < $before) AND ($id IS NULL OR p.id = $id)
-                AND ($unstarted = 0 OR s.puzzle_id IS NULL)
-                AND ($width IS NULL OR EXISTS (SELECT 1 FROM json_each($width) WHERE p.width BETWEEN value ->> 0 AND value ->> 1))
-                AND ($height IS NULL OR EXISTS (SELECT 1 FROM json_each($height) WHERE p.height BETWEEN value ->> 0 AND value ->> 1))
+            FROM representatives r JOIN fill_a_pix_puzzles p ON p.id = r.id
+            LEFT JOIN played s ON s.content_id = coalesce(p.content_key, p.id)
+            WHERE ($before IS NULL OR p.id < $before) AND ($unstarted = 0 OR s.completed IS NULL)
             ORDER BY p.id DESC LIMIT $limit
             """;
         command.Parameters.AddWithValue("$before", (object?)before?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", (object?)exactId?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
+        command.Parameters.AddWithValue("$source", FilterValues(filter.Sources));
         command.Parameters.AddWithValue("$width", FilterRanges(filter.FillAPixWidths));
         command.Parameters.AddWithValue("$height", FilterRanges(filter.FillAPixHeights));
         command.Parameters.AddWithValue("$limit", limit);

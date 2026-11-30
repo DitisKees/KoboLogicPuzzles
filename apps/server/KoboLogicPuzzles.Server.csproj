@@ -9,6 +9,7 @@
     <EmbeddedResource Include="Collections/world-at-play-cc0.json" LogicalName="world-at-play-cc0.json" />
     <EmbeddedResource Include="Collections/sen-ltd-nonogram.json" LogicalName="sen-ltd-nonogram.json" />
     <EmbeddedResource Include="Collections/sen-ltd-hashiwokakero.json" LogicalName="sen-ltd-hashiwokakero.json" />
+    <EmbeddedResource Include="Collections/puzzle-square-jp-examples.json" LogicalName="puzzle-square-jp-examples.json" />
     <None Update="Collections/sen-ltd.LICENSE" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Galaxies/*.json" LogicalName="%(Filename)%(Extension)" />
     <None Update="Galaxies/*.LICENSE" CopyToPublishDirectory="PreserveNewest" />

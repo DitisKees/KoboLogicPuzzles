@@ -11,6 +11,12 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
+            WITH fill_played AS (
+                SELECT DISTINCT coalesce(p.content_key, p.id) AS content_id
+                FROM fill_a_pix_progress s JOIN fill_a_pix_puzzles p ON p.id = s.puzzle_id
+            ), loop_played AS (
+                SELECT DISTINCT p.content_key FROM slitherlink_progress s JOIN slitherlink_puzzles p ON p.id = s.puzzle_id
+            )
             SELECT 'nonogram', 'webpbn', 'WebPBN', count(*), count(*) - count(s.puzzle_id), 'collection'
                 FROM catalog p LEFT JOIN progress s ON s.puzzle_id = p.id
             UNION ALL
@@ -29,14 +35,16 @@ public sealed partial class PuzzleStore
             UNION ALL
             SELECT 'fill-a-pix', p.source,
                 CASE p.source WHEN 'janko' THEN 'Janko' WHEN 'grandgames' THEN 'GrandGames'
-                    WHEN 'fillapixnet' THEN 'Fill-a-Pix.net' ELSE p.source END,
-                count(*), count(*) - count(s.puzzle_id), 'collection'
-                FROM fill_a_pix_puzzles p LEFT JOIN fill_a_pix_progress s ON s.puzzle_id = p.id
+                    WHEN 'fillapixnet' THEN 'Fill-a-Pix.net' WHEN 'graycell' THEN 'GrayCell' ELSE p.source END,
+                count(DISTINCT coalesce(p.content_key, p.id)),
+                count(DISTINCT CASE WHEN s.content_id IS NULL THEN coalesce(p.content_key, p.id) END), 'collection'
+                FROM fill_a_pix_puzzles p LEFT JOIN fill_played s ON s.content_id = coalesce(p.content_key, p.id)
                 WHERE p.active = 1 GROUP BY p.source
             UNION ALL
-            SELECT 'slitherlink', p.source, min(p.source_name), count(*), count(*) - count(s.puzzle_id),
+            SELECT 'slitherlink', p.source, min(p.source_name), count(DISTINCT p.content_key),
+                count(DISTINCT CASE WHEN s.content_key IS NULL THEN p.content_key END),
                 CASE WHEN p.source = $loopy THEN 'generated' ELSE 'collection' END
-                FROM slitherlink_puzzles p LEFT JOIN slitherlink_progress s ON s.puzzle_id = p.id
+                FROM slitherlink_puzzles p LEFT JOIN loop_played s ON s.content_key = p.content_key
                 GROUP BY p.source
             UNION ALL
             SELECT 'nurikabe', p.source, min(p.source_name), count(*), count(*) - count(s.puzzle_id), p.source_kind

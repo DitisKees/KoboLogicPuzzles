@@ -10,21 +10,15 @@ namespace KoboLogicPuzzles.Server.LinkAPix;
 internal static class LinkAPixGrayCell
 {
     private const int MaxEmfBytes = 1024 * 1024;
-    private readonly record struct Point(int X, int Y);
+    internal readonly record struct Point(int X, int Y);
 
     internal static LinkImportEntry Decode(byte[] archive, int width, int height, LinkAttribution source)
     {
         if (width is < 1 or > LinkAPixBoard.MaxDimension || height is < 1 or > LinkAPixBoard.MaxDimension)
             throw new InvalidDataException("Unsupported GrayCell dimensions.");
-        using var stream = new MemoryStream(archive, writable: false);
-        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-        if (zip.Entries.Count != 2 || zip.Entries.Any(entry => entry.Length is < 88 or > MaxEmfBytes ||
-            !entry.Name.EndsWith(".emf", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("Expected a pair of bounded GrayCell EMF documents.");
-
         // Some archives use DOS-encoded Cyrillic filenames. The answer has
         // more line records than the clue sheet, regardless of the filename.
-        var documents = zip.Entries.Select(Read)
+        var documents = ReadPair(archive)
             .Select(data => (Data: data, Lines: Records(data).Count(record => record.Kind == 54)))
             .OrderBy(document => document.Lines).ToArray();
         if (documents[0].Lines == documents[1].Lines)
@@ -108,6 +102,16 @@ internal static class LinkAPixGrayCell
         bool IsCenter(Point p) => ((long)p.X - origin.X) % dx == dx / 2 && ((long)p.Y - origin.Y) % dy == dy / 2;
     }
 
+    internal static byte[][] ReadPair(byte[] archive)
+    {
+        using var stream = new MemoryStream(archive, writable: false);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        if (zip.Entries.Count != 2 || zip.Entries.Any(entry => entry.Length is < 88 or > MaxEmfBytes ||
+            !entry.Name.EndsWith(".emf", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Expected a pair of bounded GrayCell EMF documents.");
+        return zip.Entries.Select(Read).ToArray();
+    }
+
     private static byte[] Read(ZipArchiveEntry entry)
     {
         using var input = entry.Open();
@@ -118,7 +122,7 @@ internal static class LinkAPixGrayCell
         return data;
     }
 
-    private static IEnumerable<(int Kind, int Offset, int End)> Records(byte[] data)
+    internal static IEnumerable<(int Kind, int Offset, int End)> Records(byte[] data)
     {
         if (Word(data, 0, data.Length) != 1 || Word(data, 40, data.Length) != 0x464d4520)
             throw new InvalidDataException("Invalid EMF header.");
@@ -136,8 +140,8 @@ internal static class LinkAPixGrayCell
         throw new InvalidDataException("The EMF is missing its terminator.");
     }
 
-    private static Point At(byte[] data, int offset, int limit) => new(Word(data, offset, limit), Word(data, offset + 4, limit));
-    private static int Word(byte[] data, int offset, int limit) => offset >= 0 && offset <= limit - 4
+    internal static Point At(byte[] data, int offset, int limit) => new(Word(data, offset, limit), Word(data, offset + 4, limit));
+    internal static int Word(byte[] data, int offset, int limit) => offset >= 0 && offset <= limit - 4
         ? BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset, 4))
         : throw new InvalidDataException("Truncated EMF record.");
 }

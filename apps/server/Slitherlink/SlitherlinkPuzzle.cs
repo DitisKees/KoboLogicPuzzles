@@ -11,7 +11,8 @@ public sealed record LoopFace(int X, int Y, int[] Edges,
 
 public sealed record SlitherlinkMetadata(string Tiling, string Source, string SourceName, int FaceCount,
     string? Difficulty = null, string? SourceUrl = null, string? License = null, string? Seed = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactLoop = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactLoop = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceId = null)
 {
     public string SourceKind => Source == LoopyGenerator.Source ? "generated" : "collection";
 
@@ -25,6 +26,12 @@ public sealed record SlitherlinkDefinition(string Id, int Width, int Height, str
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Solution)
     : GamePuzzleDefinition(Id, Width, Height)
 {
+    internal string ContentKey() => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        Metadata.Tiling, Width, Height, VertexCount = Vertices.Length, Edges,
+        Clues = Faces.Select(face => new { face.Edges, face.Clue }),
+    })));
+
     internal bool ValidMarks(string marks) => marks.Length == Edges.Length &&
         marks.All(mark => mark is '.' or '#' or 'x');
 

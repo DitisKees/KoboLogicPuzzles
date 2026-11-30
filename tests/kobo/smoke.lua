@@ -1692,6 +1692,7 @@ local function testFillAPixUI()
     assert(settings.buttons[1][1].text:find("(5)", 1, true))
     UI:close(settings)
     plugin:filterSettings("fill-a-pix")
+    assert(UI:getTopmostVisibleWidget().buttons[2][1].text:find("Source", 1, true))
     UI:getTopmostVisibleWidget().buttons[1][1].callback()
     saveFilterInput("Width", "101-125")
     plugin:browse()
@@ -2299,6 +2300,12 @@ testHomeUI()
 do
     local BB = require("ffi/blitbuffer")
     local Placement = require("kobologicpuzzles/placementboard")
+    local partial = { game = "battleships", title = "Fleet clues", width = 2, height = 2, givens = "o...",
+        rowClues = { {}, { 0 } }, columnClues = { {}, {} }, fleet = { 1 } }
+    assert(Placement.validPuzzle(partial))
+    assert(Placement:new(partial, "#xxx"):isComplete())
+    assert(not Placement:new(partial, "##xx"):isComplete())
+    assert(Puzzle.filterSelection("fill-a-pix", "source", "graycell") == "graycell")
     local function fixture(game)
         local tents = game == "tents"
         local width, height = 50, tents and 50 or 30

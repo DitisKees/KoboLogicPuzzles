@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 9;
+    private const int SchemaVersion = 10;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -308,7 +308,9 @@ public sealed partial class PuzzleStore(string databasePath)
             command.ExecuteNonQuery();
         }
 
-        command.CommandText = $"""
+        if (version < 9)
+        {
+            command.CommandText = """
             CREATE TABLE link_a_pix_puzzles (
                 id TEXT NOT NULL PRIMARY KEY,
                 width INTEGER NOT NULL,
@@ -336,8 +338,12 @@ public sealed partial class PuzzleStore(string databasePath)
                 rejected INTEGER NOT NULL,
                 inconclusive INTEGER NOT NULL
             );
-            PRAGMA user_version = {SchemaVersion};
             """;
+            command.ExecuteNonQuery();
+        }
+
+        AddCatalogContentKeys(connection, transaction);
+        command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
         command.ExecuteNonQuery();
         transaction.Commit();
     }

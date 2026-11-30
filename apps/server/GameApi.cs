@@ -45,6 +45,7 @@ internal static class GameApi
                 {
                     ["hashi"] = hashiSources,
                     ["nonogram"] = Sources("nonogram"),
+                    ["fill-a-pix"] = Sources(FillAPixSources.Game),
                     ["slitherlink"] = sources.ToDictionary(pair => pair.Key,
                         pair => new PuzzleSource(pair.Value, pair.Key == LoopyGenerator.Source ? "generated" : "collection")),
                     ["nurikabe"] = nurikabeSources,

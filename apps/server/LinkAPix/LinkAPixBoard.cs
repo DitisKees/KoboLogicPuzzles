@@ -40,10 +40,12 @@ internal static class LinkSources
         "graycell" => "GrayCell",
         "conceptis" => "Conceptis",
         "local" => "Local collection",
-        _ => throw new InvalidDataException("Unknown Link-a-Pix source."),
+        _ => PersonalSource.All.FirstOrDefault(item => item.Slug == source)?.Name ??
+            throw new InvalidDataException("Unknown Link-a-Pix source."),
     };
 
-    internal static bool Valid(string source) => source is "grandgames" or "playsudoku" or "janko" or "graycell" or "conceptis" or "local";
+    internal static bool Valid(string source) => source is "grandgames" or "playsudoku" or "janko" or "graycell" or "conceptis" or "local" ||
+        PersonalSource.All.Any(item => item.Slug == source);
 }
 
 internal sealed class LinkAPixBoard

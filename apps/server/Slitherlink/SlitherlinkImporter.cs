@@ -136,6 +136,25 @@ internal sealed partial class SlitherlinkImporter(PuzzleStore store, LoopyGenera
     internal Task ImportSquareAsync(int?[][] clues, SlitherlinkMetadata metadata, string? title, string? author, CancellationToken token) =>
         ImportBoardAsync(NativeLoopBoard.Square(clues), clues[0].Length, clues.Length, metadata, title, author, token, clues);
 
+    internal async Task<bool> StoreSquareAsync(int?[][] clues, SlitherlinkMetadata metadata, string title, string author,
+        CancellationToken token)
+    {
+        if (!SlitherlinkOptions.ValidSource(metadata.Source) || clues.Length == 0)
+            throw new InvalidDataException("Invalid Slitherlink source or clue grid.");
+        var board = NativeLoopBoard.Square(clues);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        budget.CancelAfter(TimeSpan.FromSeconds(options.ImportTimeoutSeconds));
+        try
+        {
+            var puzzle = await VerifyBoardAsync(board, clues[0].Length, clues.Length, metadata, title, author, clues, budget.Token);
+            return puzzle is not null && store.SaveSlitherlink(puzzle);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("Slitherlink uniqueness proof timed out.");
+        }
+    }
+
     internal async Task ImportBoardAsync(NativeLoopBoard board, int width, int height, SlitherlinkMetadata metadata,
         string? title, string? author, CancellationToken token, int?[][]? squareClues = null)
     {

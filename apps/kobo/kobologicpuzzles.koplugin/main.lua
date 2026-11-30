@@ -339,7 +339,7 @@ function LogicPuzzles:filterSettings(game, onChange)
     end
 
     local keys = game == "hashi" and { "size", "difficulty", "solvability", "source", "width", "height" }
-        or game == "fill-a-pix" and { "width", "height" }
+        or game == "fill-a-pix" and { "width", "height", "source" }
         or game == "slitherlink" and { "tiling", "source", "width", "height", "difficulty" }
         or (game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game)) and { "source", "width", "height", "difficulty", "solvability" }
         or { "width", "difficulty", "height", "solvability", "source" }
