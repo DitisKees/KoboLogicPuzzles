@@ -1,6 +1,6 @@
 return {
     name = "kobologicpuzzles",
     fullname = "Kobo Logic Puzzles",
-    version = "1.9.4",
+    version = "1.10.0",
     description = "Play various logic puzzles offline on Kobo.",
 }
