@@ -34,9 +34,12 @@ local function paintBoard(bb, board, ox, oy, scale, shade, pictureOnly, left, to
             local y, nextY = ys[row], ys[row + 1]
             for col = firstCol, lastCol do
                 local x, nextX = xs[col], xs[col + 1]
-                local color = shade[row * width + col + 1] and BB.COLOR_LIGHT_GRAY or BB.COLOR_GRAY_7
-                bb:paintRect(x, y, nextX - x, guideWidth, color)
-                bb:paintRect(x, y, guideWidth, nextY - y, color)
+                local shaded = shade[row * width + col + 1]
+                if shaded ~= false then
+                    local color = shaded and BB.COLOR_LIGHT_GRAY or BB.COLOR_GRAY_7
+                    bb:paintRect(x, y, nextX - x, guideWidth, color)
+                    bb:paintRect(x, y, guideWidth, nextY - y, color)
+                end
                 if scale >= 9 and row > 0 and board.state[board:horizontal(row, col)] == "x" then
                     bb:paintRect(round((x + nextX) / 2) - 1, y - 2, 3, 5, BB.COLOR_GRAY_4)
                 end

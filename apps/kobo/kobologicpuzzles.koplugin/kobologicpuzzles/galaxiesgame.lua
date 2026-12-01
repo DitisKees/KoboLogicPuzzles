@@ -53,8 +53,8 @@ function GalaxiesGame:refreshStroke(changes)
         include(b)
     end
     local after = board:regions()
-    for cell in pairs(before) do if not after[cell] then include(cell) end end
-    for cell in pairs(after) do if not before[cell] then include(cell) end end
+    for cell, shaded in pairs(before) do if shaded ~= after[cell] then include(cell) end end
+    for cell in pairs(after) do if before[cell] == nil then include(cell) end end
     if x1 <= x0 or y1 <= y0 then
         UIManager:setDirty(self)
         return

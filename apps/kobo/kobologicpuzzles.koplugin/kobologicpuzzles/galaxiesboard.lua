@@ -133,7 +133,8 @@ function Galaxies:regions()
         local clue = self.puzzle.centers[center[group]]
         if clue and not invalid[group] then
             closedCells = closedCells + 1
-            if clue.black then shade[cell] = true end
+            -- Keep closed white cells distinct from cells in unresolved regions.
+            shade[cell] = clue.black
         end
     end
     self.shade, self.closedCells, self.completed = shade, closedCells, closedCells == n

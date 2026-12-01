@@ -20,16 +20,18 @@ function FillAPixGame:paintCell(bb, mark, row, column, full, index, clueState)
     if not clueState then return Game.paintCell(self, bb, mark, row, column, full) end
 
     Game.paintCell(self, bb, mark == "x" and "." or mark, row, column, full)
+    if mark == "#" and clueState == "satisfied" then return end
+
     local layout = self.layout
     local cell = layout.cell
     local x, y = layout.gridX + column * cell, layout.gridY + row * cell
     -- A gray numbered cell is crossed out, leaving room for the clue itself.
     if mark == "x" then bb:paintRect(x + 2, y + 2, cell - 3, cell - 3, BB.COLOR_LIGHT_GRAY) end
-    local color = mark == "#" and BB.COLOR_WHITE
-        or clueState == "satisfied" and BB.COLOR_GRAY_5 or BB.COLOR_BLACK
+    local satisfied = clueState == "satisfied"
+    local color = mark == "#" and BB.COLOR_WHITE or satisfied and BB.COLOR_GRAY_5 or BB.COLOR_BLACK
     if clueState == "conflict" then bb:paintBorder(x + 2, y + 2, cell - 3, cell - 3, 2, color) end
     Game.paintText(bb, tostring(self.board.puzzle.clues[index]), self.gridClueFace,
-        Geom:new{ x = x + 2, y = y + 2, w = cell - 3, h = cell - 3 }, color, false, clueState == "satisfied")
+        Geom:new{ x = x + 2, y = y + 2, w = cell - 3, h = cell - 3 }, color, false, satisfied)
 end
 
 function FillAPixGame:showClues(row, column)

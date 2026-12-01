@@ -13,7 +13,7 @@ local Viewport = require("kobologicpuzzles/viewport")
 local Widget = require("ui/widget/widget")
 
 local screen = Device.screen
-local Game = InputContainer:extend{ modal = true, covers_fullscreen = true }
+local Game = InputContainer:extend{ modal = true, covers_fullscreen = true, disable_double_tap = true }
 local CluePanel = Widget:extend{ not_focusable = true }
 local marks = { fill = "#", cross = "x", clear = "." }
 local cycle = { ["."] = "#", ["#"] = "x", x = "." }
@@ -104,7 +104,7 @@ function Game:onShow()
 end
 
 function Game:makeLayout(w, h)
-    return Viewport:new(w, h, self.board.puzzle, self.zoom, self.store.settings.clueLimit)
+    return Viewport:new(w, h, self.board.puzzle, self.zoom, self.store.settings.clueLimit, self.showGridNumbers)
 end
 
 function Game:resize()
@@ -132,6 +132,7 @@ function Game:resize()
     local sampleWidth = RenderText:sizeUtf8Text(0, false, self.clueFace, sample, true).x
     local gridFontSize = math.max(5, math.min(16, math.floor(16 * (layout.cell - 2) / sampleWidth)))
     self.gridClueFace = Font:getFace("cfont", gridFontSize)
+    if layout.numberGutter > 0 then self.gridNumberFace = Font:getFace("cfont", math.min(12, gridFontSize)) end
     self.markFace = self.zoom < 1 and self.gridClueFace or self.buttonFace
     self.buttons = {}
     local pad, button = layout.pad, layout.button
@@ -271,6 +272,26 @@ function Game:paintCell(bb, mark, r, c, full)
     end
 end
 
+function Game:paintGridNumbers(bb)
+    local l = self.layout
+    local cell, gutter = l.cell, l.numberGutter
+    local right, bottom = l.gridX + l.columns * cell, l.gridY + l.rows * cell
+    for r = 0, l.rows - 1 do
+        local row = self.row + r
+        if row % 5 == 0 then
+            text(bb, tostring(row), self.gridNumberFace, rectangle(right + 2, l.gridY + r * cell, gutter - 1, cell),
+                BB.COLOR_GRAY_5)
+        end
+    end
+    for c = 0, l.columns - 1 do
+        local column = self.column + c
+        if column % 5 == 0 then
+            text(bb, tostring(column), self.gridNumberFace, rectangle(l.gridX + c * cell, bottom + 2, cell, gutter - 1),
+                BB.COLOR_GRAY_5)
+        end
+    end
+end
+
 function Game:paintGrid(bb, frame, full)
     local l, board = self.layout, self.board
     local gridX, gridY, cell = l.gridX, l.gridY, l.cell
@@ -312,6 +333,7 @@ function Game:paintGrid(bb, frame, full)
         for c = 0, l.columns do
             verticalLine(bb, gridX + c * cell, gridY, l.rows * cell + 1, isMajorLine(c, self.column, l.columns))
         end
+        if l.numberGutter > 0 then self:paintGridNumbers(bb) end
     else
         if firstRow then
             UIManager:setDirty(nil, "ui", rectangle(l.pad, gridY + firstRow * cell, gridX - l.pad,
@@ -356,6 +378,16 @@ function Game:statusText()
         self.column, self.column + l.columns - 1, self.board.width)
 end
 
+function Game:paintStatus(bb, frame, region, full)
+    local status = self:statusText()
+    if full or status ~= frame.status then
+        if not full then bb:paintRect(region.x, region.y, region.w, region.h, BB.COLOR_WHITE) end
+        text(bb, status, self.clueFace, region, BB.COLOR_BLACK)
+        frame.status = status
+        if not full then UIManager:setDirty(nil, "ui", region) end
+    end
+end
+
 function Game:paintTo(bb)
     local l = self.layout
     if not self.buffers then self:makeBuffers() end
@@ -379,14 +411,7 @@ function Game:paintTo(bb)
         text(canvas, title, self.titleFace, rectangle(l.pad, l.pad + l.button, l.width - 2 * l.pad, l.title),
             BB.COLOR_BLACK, true)
     end
-    local status = self:statusText()
-    if full or status ~= frame.status then
-        local region = rectangle(l.pad, l.footerY - l.status, l.width - 2 * l.pad, l.status)
-        if not full then canvas:paintRect(region.x, region.y, region.w, region.h, BB.COLOR_WHITE) end
-        text(canvas, status, self.clueFace, region, BB.COLOR_BLACK)
-        frame.status = status
-        if not full then UIManager:setDirty(nil, "ui", region) end
-    end
+    self:paintStatus(canvas, frame, rectangle(l.pad, l.footerY - l.status, l.width - 2 * l.pad, l.status), full)
     self:paintButtons(canvas, frame, full)
     if self.overview then self:paintOverview(canvas) else self:paintGrid(canvas, frame, full) end
     -- KOReader may repaint after dismissing a dialog. Copy the whole background so
@@ -550,6 +575,7 @@ function Game:moveViewport(row, column)
 end
 
 function Game:onButton(action)
+    self:finishCycleTap()
     if action == "library" then return self:onClose() end
     if action == "clues" then
         self:showClues(self.selectedRow or self.row, self.selectedColumn or self.column)
@@ -589,7 +615,7 @@ end
 function Game:selectCell(row, column)
     if row == self.selectedRow and column == self.selectedColumn then return end
     self.selectedRow, self.selectedColumn = row, column
-    UIManager:setDirty(self)
+    if not self.suspended then UIManager:setDirty(self) end
 end
 
 function Game:onGesture(gesture)
@@ -597,9 +623,42 @@ function Game:onGesture(gesture)
     return InputContainer.onGesture(self, gesture)
 end
 
+function Game:paintTap(row, column, double)
+    self:selectCell(row, column)
+    local mark = self:markAt(row, column)
+    if mark then
+        self.board:beginStroke(row, column, double and cycle[mark] or mark)
+        self:changed(self.board:finishStroke(double))
+    end
+end
+
+function Game:finishCycleTap(double)
+    local tap = self.cycleTap
+    if not tap then return end
+    self.cycleTap = nil
+    UIManager:unschedule(tap.commit)
+    self:paintTap(tap.row, tap.column, double)
+end
+
+function Game:queueCycleTap(row, column)
+    local tap = { row = row, column = column }
+    tap.commit = function()
+        if self.cycleTap == tap then self:finishCycleTap() end
+    end
+    self.cycleTap = tap
+    UIManager:scheduleIn(self.cycleTapDelay, tap.commit)
+end
+
 function Game:onTap(_, gesture)
     if self.motion then self:finishMotion() end
     local x, y, l = gesture.pos.x, gesture.pos.y, self.layout
+    local row, column = l:cellAt(x, y, self.row, self.column)
+    local tap = self.cycleTap
+    if tap and row == tap.row and column == tap.column then
+        self:finishCycleTap(true)
+        return true
+    end
+    self:finishCycleTap()
     for action, button in pairs(self.buttons) do
         if contains(button, x, y) then return self:onButton(action) end
     end
@@ -612,14 +671,9 @@ function Game:onTap(_, gesture)
         end
         return true
     end
-    local row, column = l:cellAt(x, y, self.row, self.column)
     if row then
-        self:selectCell(row, column)
-        local mark = self:markAt(row, column)
-        if mark then
-            self.board:beginStroke(row, column, mark)
-            self:changed(self.board:finishStroke())
-        end
+        if self.mode == "cycle" and self.cycleTapDelay then self:queueCycleTap(row, column)
+        else self:paintTap(row, column) end
     elseif x >= l.pad and x < l.gridX then
         local clueRow = l:cellAt(l.gridX, y, self.row, self.column)
         if clueRow then self:showClues(clueRow) end
@@ -631,6 +685,7 @@ function Game:onTap(_, gesture)
 end
 
 function Game:onHold(_, gesture)
+    self:finishCycleTap()
     if not self.overview then
         local row, column = self.layout:cellAt(gesture.pos.x, gesture.pos.y, self.row, self.column)
         if row then self:showClues(row, column) end
@@ -639,6 +694,7 @@ function Game:onHold(_, gesture)
 end
 
 function Game:beginMotion(start, multi)
+    self:finishCycleTap()
     local l = self.layout
     if self.overview or not start or not contains(rectangle(l.pad, l.headerY,
         l.gridX - l.pad + l.columns * l.cell, l.gridY - l.headerY + l.rows * l.cell), start.x, start.y) then
@@ -838,6 +894,7 @@ function Game:onSuspend()
     -- KOReader has already drawn the screensaver. Finish any stroke in memory.
     self.suspended = true
     self:cancelAutosave()
+    self:finishCycleTap()
     self:finishMotion()
 end
 
@@ -873,6 +930,7 @@ end
 
 function Game:onSetDimensions()
     if self.suspended or Device.screen_saver_mode then return end
+    self:finishCycleTap()
     self:finishMotion()
     self:resize()
     self:scheduleAutosave()
@@ -880,6 +938,7 @@ function Game:onSetDimensions()
 end
 
 function Game:onClose()
+    self:finishCycleTap()
     self:finishMotion()
     if self:save() then
         UIManager:close(self, "full")
@@ -889,6 +948,10 @@ function Game:onClose()
 end
 
 function Game:onCloseWidget()
+    if self.cycleTap then
+        UIManager:unschedule(self.cycleTap.commit)
+        self.cycleTap = nil
+    end
     self:cancelAutosave()
     self:cancelEdgePan()
     self:freeBuffers()

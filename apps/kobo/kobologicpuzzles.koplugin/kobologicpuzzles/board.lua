@@ -257,10 +257,10 @@ function Board:crossCompletedLines(rows, columns)
     return stroke
 end
 
-function Board:finishStroke()
+function Board:finishStroke(skipAutoCross)
     local stroke = self.stroke
     self.stroke = nil
-    if stroke then return self:remember(stroke, self.autoCross ~= false) end
+    if stroke then return self:remember(stroke, not skipAutoCross and self.autoCross ~= false) end
 end
 
 function Board:cancelStroke()

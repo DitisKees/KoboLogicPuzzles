@@ -242,6 +242,8 @@ function LogicPuzzles:showGame(id)
         board = rules:new(record.puzzle, record.marks),
         record = record,
         store = self.store,
+        cycleTapDelay = game == "nonogram" and 0.25 or nil,
+        showGridNumbers = game == "nonogram" and self.store.settings.nonogramNumbers,
         fetchSolution = fetchSolution and function(active) self:fetchSolution(active) end or nil,
         onExit = function()
             self.game = nil
@@ -524,6 +526,15 @@ function LogicPuzzles:gameSettings(game)
         {{ text = "Close", callback = function() UIManager:close(dialog) end }},
     }
     if boardSetting then table.insert(buttons, 3, { boardSetting }) end
+    if game == "nonogram" then
+        local numbers = self.store.settings.nonogramNumbers
+        table.insert(buttons, 4, {{ text = "Row and column numbers  ·  " .. (numbers and "On" or "Off"),
+            callback = function()
+                UIManager:close(dialog)
+                local ok, err = self.store:updateSettings({ nonogramNumbers = not numbers })
+                if not ok then notice(err) else self:gameSettings(game) end
+            end }})
+    end
     dialog = ButtonDialog:new{
         title = Puzzle.gameNames[game] .. " settings",
         modal = true,

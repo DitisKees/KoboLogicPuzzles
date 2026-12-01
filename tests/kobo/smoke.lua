@@ -1333,9 +1333,40 @@ local function testGameUI()
     settings.buttons[3][1].callback()
     enterValue("Clues shown per row or column", "2")
     assert(assert(Store.open(plugin.store.root)).settings.clueLimit == 2)
+    plugin:gameSettings("nonogram")
+    settings = UI:getTopmostVisibleWidget()
+    assert(settings.buttons[4][1].text:find("Off", 1, true))
+    settings.buttons[4][1].callback()
+    assert(assert(Store.open(plugin.store.root)).settings.nonogramNumbers)
+    UI:close(UI:getTopmostVisibleWidget())
 
     assert(plugin.store:download(smallPuzzle(1)))
     plugin:showGame(1)
+    local game = plugin.game
+    local layout = game.layout
+    assert(layout.numberGutter == 0)
+    local corner = { ges = "tap", pos = Geom:new{ x = layout.gridX + 12, y = layout.gridY + 12 } }
+    game:changed(game.board:restoreCheckpoint("..#.##"))
+    game:onButton("cycle")
+    local undoCount = #game.board.undo
+    assert(game:onGesture(corner) and game.board:marks() == "..#.##")
+    local queued = assert(game.cycleTap).commit
+    assert(game:onGesture(corner) and game.board:marks() == "x.#.##")
+    assert(#game.board.undo == undoCount + 1 and not game.cycleTap and not UI:unschedule(queued))
+    assert(not game.board:isComplete() and UI:getTopmostVisibleWidget() == game)
+    game:onButton("undo")
+    assert(game.board:marks() == "..#.##")
+    assert(game:onGesture(corner) and game.board:marks() == "..#.##")
+    local commit = assert(game.cycleTap).commit
+    assert(UI:unschedule(commit))
+    commit()
+    assert(game.board:isComplete() and game.board:marks() == "#x#x##")
+    assert(#game.board.undo == undoCount + 2 and UI:getTopmostVisibleWidget().text == "Puzzle solved")
+    UI:close(UI:getTopmostVisibleWidget())
+    game:onButton("undo")
+    game:onButton("undo")
+    game:onButton("undo")
+    game:onButton("fill")
     plugin.online = function(_, operation)
         operation(function(method, path)
             assert(method == "GET" and path == "/puzzles/nonogram-webpbn-1?includeSolution=true")
@@ -1349,9 +1380,7 @@ local function testGameUI()
     assert(check.text == "No mistakes so far." and plugin.store.records[1].puzzle.solution == "#.#.##")
     UI:close(check)
     plugin.online = nil
-    local game = plugin.game
-    local layout = game.layout
-    game:onGesture{ ges = "tap", pos = Geom:new{ x = layout.gridX + 12, y = layout.gridY + 12, w = 0, h = 0 } }
+    game:onGesture(corner)
     assert(game.board:marks() == "#..x.." and not plugin.store.records[1].marks)
     game:onButton("clues")
     local popup = UI:getTopmostVisibleWidget()
@@ -1423,6 +1452,7 @@ local function testGameUI()
         local game = assert(plugin.game)
         assert(game.board.width == size)
         local layout = game.layout
+        assert(layout.numberGutter > 0)
         local function point(x, y) return Geom:new{ x = x, y = y, w = 0, h = 0 } end
         local function tap(x, y) assert(game:onGesture({ ges = "tap", pos = point(x, y) })) end
         local start = point(layout.gridX + 12, layout.gridY + 13)
@@ -1501,6 +1531,9 @@ local function testGameUI()
             local cycleStart = point(layout.gridX + 2 * layout.cell + 12, layout.gridY + 2 * layout.cell + 12)
             for _, mark in ipairs({ "#", "x", "." }) do
                 tap(cycleStart.x, cycleStart.y)
+                local commit = assert(game.cycleTap).commit
+                assert(UI:unschedule(commit))
+                commit()
                 assert(game.board:get(3, 3) == mark)
             end
             local cycleEnd = point(cycleStart.x + 2 * layout.cell, cycleStart.y)
@@ -1511,6 +1544,18 @@ local function testGameUI()
             assert(game.board:marks() == original)
         end
         UI:forceRePaint()
+        local right = layout.gridX + layout.columns * layout.cell
+        local bottom = layout.gridY + layout.rows * layout.cell
+        local screen = device.screen.bb
+        local function hasLabel(left, top, width, height)
+            for y = top, top + height - 1 do
+                for x = left, left + width - 1 do
+                    if screen:getPixel(x, y):getColor8().a < 0xC0 then return true end
+                end
+            end
+        end
+        assert(hasLabel(right + 2, layout.gridY + 4 * layout.cell, layout.numberGutter - 1, layout.cell))
+        assert(hasLabel(layout.gridX + 4 * layout.cell, bottom + 2, layout.cell, layout.numberGutter - 1))
         device.screen.bb:writePNG(home .. "/grid-" .. size .. ".png")
         local pan = game.buttons.pan
         tap(pan.x + 10, pan.y + 10)
@@ -1873,6 +1918,23 @@ local function testFillAPixUI()
     assert(game.board:marks() == "#..#..")
     game:onButton("redo")
     assert(game.board:marks() == "#x.#..")
+    local l, canvas = game.layout, game.buffers.screen
+    local function hasCluePixels()
+        for r = 2, l.cell - 2 do
+            for c = 2, l.cell - 2 do
+                if canvas:getPixel(l.gridX + c, l.gridY + r) ~= BB.COLOR_BLACK then return true end
+            end
+        end
+        return false
+    end
+    tap(2, 2)
+    UI:forceRePaint()
+    assert(game.frame.clueStates[1] == "satisfied" and not hasCluePixels(),
+        "A completed clue in a filled cell should leave a solid black cell")
+    game:onButton("undo")
+    UI:forceRePaint()
+    assert(game.frame.clueStates[1] == "matched" and hasCluePixels(),
+        "Undoing an adjacent mark should reveal the clue again")
     game:onButton("checkpoint")
     UI:getTopmostVisibleWidget().buttons[2][1].callback()
     assert(game.board:marks() == "#..#..")
@@ -1958,6 +2020,11 @@ local function testSlitherlinkUI()
         assert(game:onGesture{ ges = "tap", pos = edgeAt(i) })
     end
     UI:forceRePaint()
+    local guide = edgeAt(5)
+    local function guidePixel(dx)
+        return device.screen.bb:getPixel(math.floor(guide.x + 0.5) + dx, math.floor(guide.y + 0.5)):getColor8().a
+    end
+    assert(guidePixel(-1) <= 0x66 and guidePixel(0) <= 0x66, "Diagonal grid guides need a dark two-pixel stroke")
     tapEdge(4)
     tapEdge(5)
     assert(game.board:marks() == "...##.")
@@ -2264,7 +2331,22 @@ local function testGalaxies()
     plugin:showGame(small.id)
     game = assert(plugin.game)
     UI:forceRePaint()
-    game:changed(game.board:restoreCheckpoint(whiteRegion), true)
+    local function interiorGuide(overview)
+        local x, y, scale = game:graphOrigin(overview)
+        return game.graphBuffer:getPixel(math.floor(x + 2.65 * scale), math.floor(y + scale + 0.5)).a
+    end
+    game:changed(game.board:restoreCheckpoint("#..#..."), true)
+    UI:forceRePaint()
+    assert(interiorGuide(false) <= 0x88)
+    game:onTap(nil, { pos = pos(game, 1, 1.5) })
+    assert(game.board:marks() == whiteRegion and game.graphClip)
+    verifyRedraw("Closing a white Galaxies region")
+    assert(interiorGuide(false) == 0xFF)
+    game:onButton("overview")
+    UI:forceRePaint()
+    assert(interiorGuide(true) == 0xFF)
+    game:onButton("overview")
+    UI:forceRePaint()
     assert(not game.board:isComplete())
     assert(game:save())
     local progressLabel
@@ -2272,6 +2354,9 @@ local function testGalaxies()
         if item.text == small.title then progressLabel = item.mandatory end
     end
     assert(progressLabel == "3×2  66%", tostring(progressLabel))
+    game:onButton("undo")
+    verifyRedraw("Reopening a white Galaxies region")
+    assert(interiorGuide(false) <= 0x88)
     game:onButton("undo")
     game:onButton("check")
     assert(UI:getTopmostVisibleWidget().text:find("No mistakes", 1, true))
@@ -2517,9 +2602,13 @@ do
         assertCheck(game, "No mistakes so far.")
         if slug == "battleships" then
             game:onButton("clues")
-            assert(UI:getTopmostVisibleWidget().text:find("Fleet remaining", 1, true))
-            UI:close(UI:getTopmostVisibleWidget())
-            assert(game.board:remainingFleet()[2] == 0)
+            local dialog = UI:getTopmostVisibleWidget()
+            local ships = dialog._added_widgets[1].rows[1]
+            assert(dialog.title == "Fleet remaining")
+            assert(ships[1].label == "1/1" and ships[2].label == "0/1" and ships[2].shipWidth == 2 * ships[1].shipWidth)
+            UI:forceRePaint()
+            UI:close(dialog)
+            assert(game.board:remainingFleet()[2] == 0 and game.frame.status == "1,0")
         end
         game:onTap(nil, { pos = pos(3, 4) })
         compare("single placement")

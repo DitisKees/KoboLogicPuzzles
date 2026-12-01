@@ -22,7 +22,7 @@ local function clueSlots(lines, limit, available)
     return slots, ellipsis
 end
 
-function Viewport:new(width, height, puzzle, zoom, clueLimit)
+function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers)
     local scale = math.min(width, height) / 720
     local pad = math.max(5, math.floor(9 * scale))
     local button = math.max(32, math.floor(42 * scale))
@@ -35,7 +35,10 @@ function Viewport:new(width, height, puzzle, zoom, clueLimit)
     local footerY = height - 2 * (button + pad)
     clueLimit = clueLimit or Viewport.defaultClueLimit
     local sidePad = puzzle.game == "hashi" and 2 * pad or pad
-    local availableW, availableH = width - 2 * sidePad - 1, footerY - status - headerY - 1
+    local numberGutter = showGridNumbers and math.max(puzzle.width, puzzle.height) >= 20
+        and math.max(12, math.floor(22 * scale)) or 0
+    local availableW = width - 2 * sidePad - 1 - numberGutter
+    local availableH = footerY - status - headerY - 1 - numberGutter
     -- Preserve room for at least four grid cells where the screen allows it.
     local maxLeft = math.max(1, math.floor((availableW - math.min(4, puzzle.width) * cell) / step))
     local maxTop = math.max(1, math.floor((availableH - math.min(4, puzzle.height) * cell) / step))
@@ -51,7 +54,7 @@ function Viewport:new(width, height, puzzle, zoom, clueLimit)
     return setmetatable({
         width = width, height = height, puzzle = puzzle, zoom = zoom,
         scale = scale, pad = pad, button = button, title = title, status = status,
-        headerY = headerY, footerY = footerY, step = step,
+        headerY = headerY, footerY = footerY, step = step, numberGutter = numberGutter,
         leftSlots = leftSlots, topSlots = topSlots,
         leftEllipsis = leftEllipsis, topEllipsis = topEllipsis,
         gridX = gridX, gridY = gridY, columns = columns, rows = rows, cell = cell,

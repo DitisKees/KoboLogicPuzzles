@@ -1,8 +1,74 @@
 local BB = require("ffi/blitbuffer")
+local ButtonDialog = require("ui/widget/buttondialog")
 local FillAPixGame = require("kobologicpuzzles/fillapixgame")
 local Game = require("kobologicpuzzles/game")
+local Geom = require("ui/geometry")
 local InfoMessage = require("ui/widget/infomessage")
+local RenderText = require("ui/rendertext")
+local TextBoxWidget = require("ui/widget/textboxwidget")
 local UIManager = require("ui/uimanager")
+local Widget = require("ui/widget/widget")
+
+local FleetPanel = Widget:extend{ not_focusable = true }
+
+function FleetPanel:init()
+    local width, height = self.width, self.rowHeight
+    self.shipSize = math.max(4, math.floor(height / 3))
+    local gap = self.shipSize
+    local countGap = math.max(2, math.floor(gap / 2))
+    local ellipsis = RenderText:sizeUtf8Text(0, false, self.face, "…", true).x
+    local available = self.singleRow and width - ellipsis - gap or width
+    local row = { width = 0 }
+    self.rows = { row }
+    for length, total in ipairs(self.fleet) do
+        if total > 0 then
+            local count = self.remaining[length]
+            local label = self.singleRow and ("×" .. count) or (("%d/%d"):format(count, total))
+            local labelWidth = RenderText:sizeUtf8Text(0, false, self.face, label, true).x
+            local shipWidth = math.min(length * self.shipSize, available - labelWidth - countGap)
+            local groupWidth = shipWidth + countGap + labelWidth
+            local left = row.width == 0 and 0 or row.width + gap
+            if left + groupWidth > available then
+                if self.singleRow then
+                    row[#row + 1] = { x = left, labelWidth = ellipsis, label = "…" }
+                    row.width = left + ellipsis
+                    break
+                end
+                row = { width = 0 }
+                self.rows[#self.rows + 1] = row
+                left = 0
+            end
+            row[#row + 1] = { x = left, length = length, shipWidth = shipWidth,
+                labelX = left + shipWidth + countGap, labelWidth = labelWidth, label = label, count = count }
+            row.width = left + groupWidth
+        end
+    end
+    self.dimen = Geom:new{ x = 0, y = 0, w = width, h = #self.rows * height }
+end
+
+function FleetPanel:paintTo(bb, x, y)
+    local height, size = self.rowHeight, self.shipSize
+    for _, row in ipairs(self.rows) do
+        local left = x + math.floor((self.width - row.width) / 2)
+        local top = y + math.floor((height - size) / 2)
+        for _, group in ipairs(row) do
+            local color = group.count == 0 and BB.COLOR_GRAY_6 or BB.COLOR_BLACK
+            if group.length then
+                local shipX = left + group.x
+                bb:paintRoundedRect(shipX, top, group.shipWidth, size, color, math.floor(size / 2))
+                local segment = group.shipWidth / group.length
+                if segment >= 3 then
+                    for part = 1, group.length - 1 do
+                        bb:paintRect(shipX + math.floor(part * segment), top + 1, 1, size - 2, BB.COLOR_WHITE)
+                    end
+                end
+            end
+            Game.paintText(bb, group.label, self.face,
+                Geom:new{ x = left + (group.labelX or group.x), y = y, w = group.labelWidth, h = height }, color)
+        end
+        y = y + height
+    end
+end
 
 local PlacementGame = FillAPixGame:extend{
     defaultMode = "cycle",
@@ -35,6 +101,12 @@ function PlacementGame:preview(firstRow, firstCol, lastRow, lastCol, refreshType
         firstRow, firstCol, lastRow, lastCol = firstRow - 1, firstCol - 1, lastRow + 1, lastCol + 1
     end
     Game.preview(self, firstRow, firstCol, lastRow, lastCol, refreshType)
+end
+
+function PlacementGame:refreshStroke(changes)
+    Game.refreshStroke(self, changes)
+    -- Undo can change the fleet even when every changed cell is outside the viewport.
+    if not self.tents then UIManager:setDirty(self) end
 end
 
 function PlacementGame:paintCell(bb, mark, row, col, full, index, shape)
@@ -90,15 +162,17 @@ function PlacementGame:paintCell(bb, mark, row, col, full, index, shape)
     end
 end
 
-function PlacementGame:statusText()
-    if self.tents or self.overview then return Game.statusText(self) end
-    local fleet = {}
-    for length, remaining in ipairs(self.board:remainingFleet()) do
-        if self.board.puzzle.fleet[length] > 0 then
-            fleet[#fleet + 1] = string.format("%d-cell × %d", length, remaining)
-        end
+function PlacementGame:paintStatus(bb, frame, region, full)
+    if self.tents or self.overview then return Game.paintStatus(self, bb, frame, region, full) end
+    local remaining = self.board:remainingFleet()
+    local status = table.concat(remaining, ",")
+    if full or frame.status ~= status then
+        if not full then bb:paintRect(region.x, region.y, region.w, region.h, BB.COLOR_WHITE) end
+        FleetPanel:new{ width = region.w, rowHeight = region.h, face = self.clueFace,
+            fleet = self.board.puzzle.fleet, remaining = remaining, singleRow = true }:paintTo(bb, region.x, region.y)
+        frame.status = status
+        if not full then UIManager:setDirty(nil, "ui", region) end
     end
-    return "Fleet remaining   ·   " .. table.concat(fleet, "   ·   ")
 end
 
 function PlacementGame:showClues(row, col)
@@ -112,16 +186,23 @@ function PlacementGame:showClues(row, col)
     end
     if self.tents then
         lines[#lines + 1] = "Pair each tree with its own tent by a shared side. Tents cannot touch, even diagonally. Match the row and column totals."
-    else
-        local remaining = board:remainingFleet()
-        local fleet = {}
-        for length, count in ipairs(remaining) do
-            if board.puzzle.fleet[length] > 0 then fleet[#fleet + 1] = string.format("%d-cell  %d/%d", length, count, board.puzzle.fleet[length]) end
-        end
-        lines[#lines + 1] = "Fleet remaining\n" .. table.concat(fleet, "   ·   ")
-        lines[#lines + 1] = "Mark the ends of a ship with water to count it as placed. Ships are straight and cannot touch, even diagonally."
+        UIManager:show(InfoMessage:new{ text = table.concat(lines, "\n\n") })
+        return
     end
-    UIManager:show(InfoMessage:new{ text = table.concat(lines, "\n\n") })
+    local dialog
+    dialog = ButtonDialog:new{
+        title = "Fleet remaining",
+        modal = true,
+        width_factor = 0.8,
+        buttons = {{ { text = "Close", callback = function() UIManager:close(dialog) end } }},
+    }
+    local width = dialog:getAddedWidgetAvailableWidth()
+    dialog:addWidget(FleetPanel:new{ width = width, rowHeight = self.layout.status, face = self.clueFace,
+        fleet = board.puzzle.fleet, remaining = board:remainingFleet() })
+    lines[#lines + 1] = "Mark the ends of a ship with water to count it as placed. Ships are straight and cannot touch, even diagonally."
+    dialog:addWidget(TextBoxWidget:new{ text = table.concat(lines, "\n\n"), width = width, face = self.clueFace,
+        not_focusable = true })
+    UIManager:show(dialog)
 end
 
 return PlacementGame

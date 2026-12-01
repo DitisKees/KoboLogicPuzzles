@@ -31,8 +31,8 @@ The updater verifies GitHub’s TLS certificate using the bundled Mozilla CA sto
 
 ## Play Nonogram
 
-- Choose **Fill**, **Cross**, **Clear**, or **Cycle**. Tap a cell or drag along a row or column to apply the mark. In **Cycle** mode, taps fill, cross, then clear the cell. A drag applies the starting cell’s next mark along the line. In **Fill** or **Cross** mode, starting on a cell with the selected mark erases the run. Hold the drag at the edge of the grid to keep marking as it scrolls. **Undo** and **Redo** apply to the whole drag.
-- Drag in **Pan** mode or start a drag in a clue gutter to move the visible grid. On devices with multitouch, a two-finger drag pans in any mode. **Overview** shows the full board. Tap it to jump to an area. Use **−** and **+** to change cell size.
+- Choose **Fill**, **Cross**, **Clear**, or **Cycle**. Tap a cell or drag along a row or column to apply the mark. In **Cycle** mode, single taps fill, cross, then clear the cell after a brief delay. Double-tap an empty cell to cross it in one move. A drag applies the starting cell’s next mark along the line. In **Fill** or **Cross** mode, starting on a cell with the selected mark erases the run. Hold the drag at the edge of the grid to keep marking as it scrolls. **Undo** and **Redo** apply to the whole drag.
+- Drag in **Pan** mode or start a drag in a clue gutter to move the visible grid. On devices with multitouch, a two-finger drag pans in any mode. **Overview** shows the full board. Tap it to jump to an area. Use **−** and **+** to change cell size. Enable **Nonogram → Game settings → Row and column numbers** to label every fifth row and column along the grid edges on boards at least 20 cells wide or tall.
 - Completed clues are struck through in the grid and the clues popup. Tap a clue gutter or hold a cell to open the full list. Set the visible clue limit in **Nonogram → Game settings → Clues to show**. Each gutter fits as many clues as its space allows, with an ellipsis when more are available. Completing a row or column crosses its remaining blank cells. **Undo** removes those automatic crosses as a separate step. A black bar beside a row or column marks a conflict between its clues and the current marks.
 - Before trying a guess, choose **Checkpoint → Save checkpoint**. Each puzzle has one local checkpoint. Choose **Restore checkpoint** to return to those marks. If you restore by mistake, **Undo** brings back the marks you had before restoring.
 - Tap **Check** to compare filled and crossed cells with the known solution, when available. It reports how many marks disagree without revealing their locations. For a puzzle downloaded before solution support was added, the first check needs the updated home server and network access to look for the solution. Subsequent checks work offline once the solution is cached.
@@ -47,7 +47,7 @@ The updater verifies GitHub’s TLS certificate using the bundled Mozilla CA sto
 
 ## Play Fill-a-Pix
 
-- Fill cells so every clue matches the number of filled cells in its surrounding 3×3 area, including the numbered cell itself. The grid is solved when all counts match. A clue is struck through when all of its cells are marked and the count matches. A border around a number marks a conflict.
+- Fill cells so every clue matches the number of filled cells in its surrounding 3×3 area, including the numbered cell itself. The grid is solved when all counts match. When all cells around a clue are marked and the count matches, the clue disappears on a black cell and is struck through on other cells. A border around a number marks a conflict.
 - Tap or drag with **Fill**, **Cross**, **Clear**, or **Cycle**. Numbered cells turn gray when crossed. Hold a numbered cell or select it and tap **Clue** to inspect its counts. **Check** compares your marks with the source solution when available and checks clue conflicts otherwise.
 - Use **Pan**, two-finger panning, **Overview**, and **−** or **+** to navigate large grids. **Undo**, **Redo**, **Checkpoint**, and **Restart** work offline. Your marks and position save as you play.
 - The catalog and library show the puzzle’s source and any author credit supplied by the server. Fill-a-Pix has its own offline queue and width and height filters, including dimensions above 100.
@@ -70,7 +70,7 @@ The updater verifies GitHub’s TLS certificate using the bundled Mozilla CA sto
 Open either game under **Object placement**. In **Cycle**, tap an editable cell to cycle between occupied, empty, and undecided. Use **Tent** or **Ship** and **Grass** or **Water** to set a mark directly. Tap a clue gutter or hold a cell to read its totals. Shaded clues are fixed.
 
 - In **Tents and Trees**, match every tree to its own tent through a shared side. Tents cannot touch, including diagonally.
-- In **Battleships**, place the indicated fleet as straight ships. Different ships cannot touch, including diagonally. The footer and **Fleet** show ships remaining. Mark water at both ends of a ship to count it before the puzzle is solved.
+- In **Battleships**, place the indicated fleet as straight ships. Different ships cannot touch, including diagonally. The footer and **Fleet** show miniature ships with counts by length. Mark water at both ends of a ship to count it before the puzzle is solved.
 
 Use **Pan**, zoom, or **Overview** to move across larger grids. **Check** compares your marks with the verified solution. Both games save progress and view automatically and support undo, redo, checkpoints, restart, and server recovery.
 
