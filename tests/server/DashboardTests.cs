@@ -13,9 +13,11 @@ public sealed class DashboardTests
     public async Task SnapshotReportsCatalogCountsAndGeneratorsWithoutPuzzleDefinitions()
     {
         using var database = new TestDatabase();
-        database.SeedCatalog([TestData.Summary(12), TestData.Summary(13)]);
+        database.SeedCatalog([TestData.Summary(12), TestData.Summary(13), TestData.Summary(14)]);
         database.Store.CachePuzzle(TestData.Puzzle(12));
-        database.Store.SaveProgress([new ProgressUpdate(12, "#.....", false)], DateTimeOffset.UtcNow);
+        database.Store.CachePuzzle(TestData.Puzzle(13));
+        database.Store.SaveProgress([new ProgressUpdate(12, "#.....", false), new ProgressUpdate(13, "#x#x##", true)],
+            DateTimeOffset.UtcNow);
         Assert.True(database.Store.SaveHashiPuzzle(TestData.VerifyHashi(TestData.HashiPair())));
         var puzzle = NativeLoopBoard.Square([[4]]).ToDefinition(1, 1, new("square", "example", "Example collection", 0))
             with
@@ -32,10 +34,12 @@ public sealed class DashboardTests
         var snapshot = await response.Content.ReadFromJsonAsync<JsonElement>();
         var catalog = snapshot.GetProperty("catalog").EnumerateArray().ToArray();
         var nonogram = Assert.Single(catalog, row => row.GetProperty("game").GetString() == "nonogram");
-        Assert.Equal(2, nonogram.GetProperty("total").GetInt32());
+        Assert.Equal(3, nonogram.GetProperty("total").GetInt32());
         Assert.Equal(1, nonogram.GetProperty("unstarted").GetInt32());
+        Assert.Equal(1, nonogram.GetProperty("solved").GetInt32());
         var hashi = Assert.Single(catalog, row => row.GetProperty("game").GetString() == "hashi");
         Assert.Equal(1, hashi.GetProperty("unstarted").GetInt32());
+        Assert.Equal(0, hashi.GetProperty("solved").GetInt32());
         Assert.Equal("generated", hashi.GetProperty("sourceKind").GetString());
         var slitherlink = Assert.Single(catalog, row => row.GetProperty("game").GetString() == "slitherlink");
         Assert.Equal("Example collection", slitherlink.GetProperty("sourceName").GetString());

@@ -2,7 +2,7 @@ using KoboLogicPuzzles.Server.Slitherlink;
 
 namespace KoboLogicPuzzles.Server;
 
-internal sealed record DashboardCatalogCount(string Game, string Source, string SourceName, int Total, int Unstarted, string SourceKind);
+internal sealed record DashboardCatalogCount(string Game, string Source, string SourceName, int Total, int Unstarted, int Solved, string SourceKind);
 
 public sealed partial class PuzzleStore
 {
@@ -12,22 +12,26 @@ public sealed partial class PuzzleStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             WITH fill_played AS (
-                SELECT DISTINCT coalesce(p.content_key, p.id) AS content_id
+                SELECT coalesce(p.content_key, p.id) AS content_id, max(s.completed) AS completed
                 FROM fill_a_pix_progress s JOIN fill_a_pix_puzzles p ON p.id = s.puzzle_id
+                GROUP BY coalesce(p.content_key, p.id)
             ), loop_played AS (
-                SELECT DISTINCT p.content_key FROM slitherlink_progress s JOIN slitherlink_puzzles p ON p.id = s.puzzle_id
+                SELECT p.content_key, max(s.completed) AS completed
+                FROM slitherlink_progress s JOIN slitherlink_puzzles p ON p.id = s.puzzle_id
+                GROUP BY p.content_key
             )
-            SELECT 'nonogram', 'webpbn', 'WebPBN', count(*), count(*) - count(s.puzzle_id), 'collection'
+            SELECT 'nonogram', 'webpbn', 'WebPBN', count(*), count(*) - count(s.puzzle_id),
+                count(*) FILTER (WHERE s.completed = 1), 'collection'
                 FROM catalog p LEFT JOIN progress s ON s.puzzle_id = p.id
             UNION ALL
             SELECT 'nonogram', p.source, min(json_extract(p.definition, '$.metadata.sourceName')),
-                count(*), count(*) - count(s.puzzle_id), 'collection'
+                count(*), count(*) - count(s.puzzle_id), count(*) FILTER (WHERE s.completed = 1), 'collection'
                 FROM nonogram_collection_puzzles p LEFT JOIN nonogram_collection_progress s ON s.puzzle_id = p.id
                 GROUP BY p.source
             UNION ALL
             SELECT 'hashi', coalesce(json_extract(p.metadata, '$.attribution.source'), 'bridges'),
                 coalesce(min(json_extract(p.metadata, '$.attribution.sourceName')), 'Bridges'),
-                count(*), count(*) - count(s.content_hash),
+                count(*), count(*) - count(s.content_hash), count(*) FILTER (WHERE s.completed = 1),
                 coalesce(json_extract(p.metadata, '$.attribution.sourceKind'),
                     CASE WHEN json_extract(p.metadata, '$.attribution') IS NULL THEN 'generated' ELSE 'collection' END)
                 FROM hashi_puzzles p LEFT JOIN hashi_progress s USING (content_hash)
@@ -37,30 +41,36 @@ public sealed partial class PuzzleStore
                 CASE p.source WHEN 'janko' THEN 'Janko' WHEN 'grandgames' THEN 'GrandGames'
                     WHEN 'fillapixnet' THEN 'Fill-a-Pix.net' WHEN 'graycell' THEN 'GrayCell' ELSE p.source END,
                 count(DISTINCT coalesce(p.content_key, p.id)),
-                count(DISTINCT CASE WHEN s.content_id IS NULL THEN coalesce(p.content_key, p.id) END), 'collection'
+                count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.content_id IS NULL),
+                count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.completed = 1), 'collection'
                 FROM fill_a_pix_puzzles p LEFT JOIN fill_played s ON s.content_id = coalesce(p.content_key, p.id)
                 WHERE p.active = 1 GROUP BY p.source
             UNION ALL
             SELECT 'slitherlink', p.source, min(p.source_name), count(DISTINCT p.content_key),
-                count(DISTINCT CASE WHEN s.content_key IS NULL THEN p.content_key END),
+                count(DISTINCT p.content_key) FILTER (WHERE s.content_key IS NULL),
+                count(DISTINCT p.content_key) FILTER (WHERE s.completed = 1),
                 CASE WHEN p.source = $loopy THEN 'generated' ELSE 'collection' END
                 FROM slitherlink_puzzles p LEFT JOIN loop_played s ON s.content_key = p.content_key
                 GROUP BY p.source
             UNION ALL
-            SELECT 'nurikabe', p.source, min(p.source_name), count(*), count(*) - count(s.puzzle_id), p.source_kind
+            SELECT 'nurikabe', p.source, min(p.source_name), count(*), count(*) - count(s.puzzle_id),
+                count(*) FILTER (WHERE s.completed = 1), p.source_kind
                 FROM nurikabe_puzzles p LEFT JOIN nurikabe_progress s ON s.puzzle_id = p.id
                 GROUP BY p.source, p.source_kind
             UNION ALL
-            SELECT 'galaxies', p.source, min(p.source_name), count(*), count(*) - count(s.puzzle_id), p.source_kind
+            SELECT 'galaxies', p.source, min(p.source_name), count(*), count(*) - count(s.puzzle_id),
+                count(*) FILTER (WHERE s.completed = 1), p.source_kind
                 FROM galaxies_puzzles p LEFT JOIN galaxies_progress s ON s.puzzle_id = p.id
                 GROUP BY p.source, p.source_kind
             UNION ALL
-            SELECT p.game, p.source, min(p.source_name), count(*), count(*) - count(s.puzzle_id), p.source_kind
+            SELECT p.game, p.source, min(p.source_name), count(*), count(*) - count(s.puzzle_id),
+                count(*) FILTER (WHERE s.completed = 1), p.source_kind
                 FROM placement_puzzles p LEFT JOIN placement_progress s ON s.puzzle_id = p.id
                 GROUP BY p.game, p.source, p.source_kind
             UNION ALL
             SELECT 'link-a-pix', json_extract(a.value, '$.source'), min(json_extract(a.value, '$.sourceName')),
-                count(DISTINCT p.id), count(DISTINCT CASE WHEN s.puzzle_id IS NULL THEN p.id END), 'collection'
+                count(DISTINCT p.id), count(DISTINCT p.id) FILTER (WHERE s.puzzle_id IS NULL),
+                count(DISTINCT p.id) FILTER (WHERE s.completed = 1), 'collection'
                 FROM link_a_pix_puzzles p LEFT JOIN link_a_pix_progress s ON s.puzzle_id = p.id,
                     json_each(p.metadata, '$.attributions') AS a
                 GROUP BY json_extract(a.value, '$.source')
@@ -70,7 +80,8 @@ public sealed partial class PuzzleStore
         using var reader = command.ExecuteReader();
         var catalog = new List<DashboardCatalogCount>();
         while (reader.Read())
-            catalog.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetString(5)));
+            catalog.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5), reader.GetString(6)));
         return catalog;
     }
 }

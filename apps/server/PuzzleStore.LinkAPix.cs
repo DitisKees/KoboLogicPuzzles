@@ -130,17 +130,17 @@ public sealed partial class PuzzleStore
                 DateTimeOffset.Parse(reader.GetString(3), CultureInfo.InvariantCulture)));
     }
 
-    internal (int Total, int Unstarted) CountLinkAPix()
+    internal (int Total, int Unstarted, int Solved) CountLinkAPix()
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT count(*), count(*) - count(s.puzzle_id)
+            SELECT count(*), count(*) - count(s.puzzle_id), count(*) FILTER (WHERE s.completed = 1)
             FROM link_a_pix_puzzles p LEFT JOIN link_a_pix_progress s ON s.puzzle_id = p.id
             """;
         using var reader = command.ExecuteReader();
         reader.Read();
-        return (reader.GetInt32(0), reader.GetInt32(1));
+        return (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2));
     }
 
     internal LinkRefreshState GetLinkRefresh(string source)

@@ -24,7 +24,7 @@ internal static class DashboardApi
                 Nurikabe = nurikabe.GetStatus(),
                 Tents = placement.GetStatus(PuzzleGame.Tents),
                 Battleships = placement.GetStatus(PuzzleGame.Battleships),
-                LinkAPix = new { linksCount.Total, linksCount.Unstarted, Sources = links.Status() },
+                LinkAPix = new { linksCount.Total, linksCount.Unstarted, linksCount.Solved, Sources = links.Status() },
                 SampledAt = time.GetUtcNow(),
             };
         });

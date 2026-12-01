@@ -51,6 +51,14 @@ public sealed class CatalogDeduplicationTests
         progress.EnsureSuccessStatusCode();
         var grayCatalog = (await http.GetFromJsonAsync<GameCatalogPage>(catalog + $"&source={graycell}"))!;
         Assert.Equal("solved", Assert.Single(grayCatalog.Puzzles, puzzle => puzzle.Id == duplicate).Status);
+        var dashboard = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
+        var dashboardSources = dashboard.GetProperty("catalog").EnumerateArray()
+            .Where(row => row.GetProperty("game").GetString() == game)
+            .ToDictionary(row => row.GetProperty("source").GetString()!);
+        Assert.Equal(1, dashboardSources[janko].GetProperty("total").GetInt32());
+        Assert.Equal(1, dashboardSources[janko].GetProperty("solved").GetInt32());
+        Assert.Equal(2, dashboardSources[graycell].GetProperty("total").GetInt32());
+        Assert.Equal(1, dashboardSources[graycell].GetProperty("solved").GetInt32());
         var afterProgress = await Queue(new { game, targetCount = 2, source = graycell });
         Assert.Equal(unique, Assert.Single(afterProgress.Puzzles).Id);
         Assert.Equal(1, afterProgress.Remaining);

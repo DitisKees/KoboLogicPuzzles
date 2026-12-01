@@ -125,6 +125,20 @@ public sealed class LinkAPixTests
         var dashboard = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
         Assert.Equal(1, dashboard.GetProperty("linkAPix").GetProperty("total").GetInt32());
         Assert.Equal(0, dashboard.GetProperty("linkAPix").GetProperty("unstarted").GetInt32());
+        Assert.Equal(0, dashboard.GetProperty("linkAPix").GetProperty("solved").GetInt32());
+
+        using var complete = await Upload("44.39.", true);
+        complete.EnsureSuccessStatusCode();
+        dashboard = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
+        Assert.Equal(1, dashboard.GetProperty("linkAPix").GetProperty("solved").GetInt32());
+        var sources = dashboard.GetProperty("catalog").EnumerateArray()
+            .Where(row => row.GetProperty("game").GetString() == "link-a-pix").ToArray();
+        Assert.Equal(5, sources.Length);
+        Assert.All(sources, row =>
+        {
+            Assert.Equal(1, row.GetProperty("total").GetInt32());
+            Assert.Equal(1, row.GetProperty("solved").GetInt32());
+        });
 
         Task<HttpResponseMessage> Upload(string marks, bool completed) => http.PostAsJsonAsync("/api/v2/progress",
             new { schemaVersion = 1, boards = new[] { new { puzzleId = summary.Id, marks, completed } } });
