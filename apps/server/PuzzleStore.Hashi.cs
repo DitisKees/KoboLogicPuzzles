@@ -110,6 +110,8 @@ public sealed partial class PuzzleStore
             marks.Value = JsonSerializer.Serialize(validatedMarks, Json);
             completed.Value = board.Completed;
             command.ExecuteNonQuery();
+            var id = PuzzleId.FromHashi(board.ContentHash).Value;
+            SetProgressRevision(connection, transaction, id, id, board.Completed);
         }
 
     }
@@ -172,7 +174,7 @@ public sealed partial class PuzzleStore
         JsonSerializer.Deserialize<HashiPuzzleMetadata>(json, Json)
         ?? throw new InvalidOperationException("Missing stored Hashi metadata.");
 
-    private static HashiEdgeMark[] ValidateHashiProgress(HashiPuzzle puzzle, HashiProgressUpdate board)
+    internal static HashiEdgeMark[] ValidateHashiProgress(HashiPuzzle puzzle, HashiProgressUpdate board)
     {
         if (board.Marks is null || board.Marks.Count > puzzle.Edges.Count)
             throw new ArgumentException("Supply at most one mark per Hashi edge.");

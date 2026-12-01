@@ -71,6 +71,10 @@ local function request(server, method, path, payload)
     if (path == "/restore" or path:match("^/restore%?")) and not JSON.util.IsArray(reply) then
         return nil, "The server did not return an array."
     end
+    if (path == "/progress" or path == "/progress/read") and reply.boards ~= nil
+        and (type(reply.boards) ~= "table" or not JSON.util.IsArray(reply.boards)) then
+        return nil, "The server did not return a progress list."
+    end
     if (path == "/offline-queue" or path:match("^/puzzles%?")) and
         (type(reply.puzzles) ~= "table" or not JSON.util.IsArray(reply.puzzles)) then
         return nil, "The server did not return a puzzle list."
@@ -85,7 +89,8 @@ function API.capabilities(request)
     if not reply or reply.apiVersion ~= 2 or reply.schemaVersion ~= 1 or type(reply.games) ~= "table" then
         return nil, unsupportedServer
     end
-    local games = { advancedFilters = reply.advancedFilters == true, extraCollections = reply.extraCollections == true }
+    local games = { advancedFilters = reply.advancedFilters == true, extraCollections = reply.extraCollections == true,
+        progressSync = reply.progressSync == true }
     for _, game in ipairs(reply.games) do
         if Puzzle.gameNames[game] then games[game] = true end
     end

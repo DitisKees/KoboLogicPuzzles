@@ -59,24 +59,32 @@ public sealed partial class PuzzleStore
 
     internal Dictionary<string, string> ReadCatalogContentKeys(PuzzleGame game, IEnumerable<PuzzleId> ids)
     {
-        var table = game switch
+        var query = game switch
         {
-            PuzzleGame.Slitherlink => "slitherlink_puzzles",
-            PuzzleGame.FillAPix => "fill_a_pix_puzzles",
+            PuzzleGame.Nonogram => """
+                SELECT requested.value, p.progress_key FROM json_each($ids) requested
+                JOIN puzzles p ON p.id = substr(requested.value, length('nonogram-webpbn-') + 1)
+                WHERE requested.value GLOB 'nonogram-webpbn-*'
+                """,
+            PuzzleGame.Slitherlink => """
+                SELECT p.id, 'slitherlink:' || p.content_key FROM json_each($ids) requested
+                JOIN slitherlink_puzzles p ON p.id = requested.value WHERE p.content_key IS NOT NULL
+                """,
+            PuzzleGame.FillAPix => """
+                SELECT p.id, 'fill-a-pix:' || p.content_key FROM json_each($ids) requested
+                JOIN fill_a_pix_puzzles p ON p.id = requested.value WHERE p.content_key IS NOT NULL
+                """,
             _ => null,
         };
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (table is null)
+        if (query is null)
             return result;
         var requested = ids.Select(id => id.Value).Distinct(StringComparer.Ordinal).ToArray();
         if (requested.Length == 0)
             return result;
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT p.id, p.content_key FROM json_each($ids) requested
-            JOIN {table} p ON p.id = requested.value WHERE p.content_key IS NOT NULL
-            """;
+        command.CommandText = query;
         command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(requested, Json));
         using var reader = command.ExecuteReader();
         while (reader.Read())

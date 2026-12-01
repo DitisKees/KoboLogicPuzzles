@@ -84,6 +84,11 @@ function PuzzleMenu:onMenuSelect(item)
     return true
 end
 
+function PuzzleMenu:onMenuHold(item)
+    if item.hold_callback then item.hold_callback() end
+    return true
+end
+
 local function puzzleContent(row, previewSize, padding)
     local item = row.entry
     local height = row.dimen.h

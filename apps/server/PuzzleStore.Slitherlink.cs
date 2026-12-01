@@ -80,11 +80,7 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            WITH played AS (
-                SELECT p.content_key, max(s.completed) AS completed
-                FROM slitherlink_progress s JOIN slitherlink_puzzles p ON p.id = s.puzzle_id
-                GROUP BY p.content_key
-            ), representatives AS (
+            WITH representatives AS (
                 SELECT max(p.id) AS id FROM slitherlink_puzzles p
                 WHERE ($width IS NULL OR p.width IN (SELECT value FROM json_each($width)))
                     AND ($height IS NULL OR p.height IN (SELECT value FROM json_each($height)))
@@ -95,7 +91,7 @@ public sealed partial class PuzzleStore
             )
             SELECT p.id, p.width, p.height, p.title, p.author, p.metadata, s.completed
             FROM representatives r JOIN slitherlink_puzzles p ON p.id = r.id
-            LEFT JOIN played s ON s.content_key = p.content_key
+            LEFT JOIN progress_revisions s ON s.progress_key = 'slitherlink:' || coalesce(p.content_key, p.id)
             WHERE ($before IS NULL OR p.id < $before) AND ($unstarted = 0 OR s.completed IS NULL)
             ORDER BY p.id DESC LIMIT $limit
             """;

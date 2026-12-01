@@ -128,9 +128,9 @@ public sealed class PuzzleLibraryTests
     {
         using var database = new TestDatabase();
         database.SeedCatalog(Enumerable.Range(1, 7).Select(id => TestData.Summary(id)));
-        database.Store.CachePuzzle(TestData.Puzzle(7));
+        database.Store.CachePuzzle(TestData.Puzzle(7) with { RowClues = [[1], [1]], ColumnClues = [[1], [], [1]] });
         database.Store.CachePuzzle(TestData.Puzzle(6));
-        database.Store.CachePuzzle(TestData.Puzzle(5));
+        database.Store.CachePuzzle(TestData.Puzzle(5) with { RowClues = [[2], [1]], ColumnClues = [[1], [1], [1]] });
         database.Store.SaveProgress([
             new ProgressUpdate(7, "#x....", false), new ProgressUpdate(6, "#x#x##", true),
         ], DateTimeOffset.UtcNow);
@@ -143,7 +143,12 @@ public sealed class PuzzleLibraryTests
             {
                 4 => new HttpResponseMessage(HttpStatusCode.Gone),
                 3 => TestData.Ok(TestData.Export(id).Replace("000000", "FF0000")),
-                _ => TestData.Ok(TestData.Export(id)),
+                2 => TestData.Ok(TestData.Export(id).Replace(
+                    "<clues type=\"columns\"><line><count>1</count></line><line><count>1</count></line><line><count>2</count></line>",
+                    "<clues type=\"columns\"><line><count>2</count></line><line><count>1</count></line><line><count>1</count></line>")),
+                _ => TestData.Ok(TestData.Export(id).Replace(
+                    "<line><count>1</count><count>1</count></line><line><count>2</count></line>",
+                    "<line><count>2</count></line><line><count>1</count><count>1</count></line>")),
             };
         });
         await using var app = ApiTests.CreateApp(database, source);

@@ -79,6 +79,7 @@ function Store.open(root)
     end
     local settings = read(root .. "/settings.json") or { format = 1 }
     if type(settings.server) ~= "string" then settings.server = "" end
+    if type(settings.removedPuzzles) ~= "table" then settings.removedPuzzles = {} end
     if not Store.validAutosaveMinutes(settings.autosaveMinutes) then
         settings.autosaveMinutes = Store.defaultAutosaveMinutes
     end
@@ -100,7 +101,7 @@ function Store.open(root)
     local ids = {}
     for name in lfs.dir(root) do
         local id = Puzzle.fileId(name:match("^(.*)%.bak$") or name:match("^(.*)%.tmp$") or name)
-        if id then ids[id] = true end
+        if id and not settings.removedPuzzles[Puzzle.wireId(id)] then ids[id] = true end
     end
     for id in pairs(ids) do
         local path = root .. "/" .. id .. ".json"
@@ -164,7 +165,54 @@ end
 function Store:download(puzzle)
     if not Puzzle.valid(puzzle) then return nil, "The server returned an invalid puzzle definition." end
     if self.records[puzzle.id] then return true end
-    return self:save({ format = 1, puzzle = puzzle })
+    local ok, err = self:save({ format = 1, puzzle = puzzle })
+    if not ok then return nil, err end
+    return self:allowDownload(puzzle.id)
+end
+
+function Store.progressKey(record)
+    return record.progressKey or record.puzzle.progressKey
+end
+
+function Store:delete(id)
+    local record = self.records[id]
+    if not record then return true end
+    local removed = copy(self.settings.removedPuzzles)
+    removed[Puzzle.wireId(id)] = Store.progressKey(record) or true
+    local patch = { removedPuzzles = removed }
+    if self.settings.lastPlayedId == id then patch.lastPlayedId = false end
+    local ok, err = self:updateSettings(patch)
+    if not ok then return nil, err end
+    self.records[id], self.fallbacks[id], self.unreadable[id] = nil, nil, nil
+    local problem
+    for _, suffix in ipairs({ ".bak", ".tmp", "" }) do
+        local path = self.root .. "/" .. id .. ".json" .. suffix
+        if lfs.attributes(path, "mode") then
+            ok, err = os.remove(path)
+            if not ok then problem = err end
+        end
+    end
+    if problem then return nil, problem end
+    return true
+end
+
+function Store:allowDownload(id)
+    local wireId = Puzzle.wireId(id)
+    if not self.settings.removedPuzzles[wireId] then return true end
+    local removed = copy(self.settings.removedPuzzles)
+    removed[wireId] = nil
+    return self:updateSettings({ removedPuzzles = removed })
+end
+
+function Store:removedOutsideFilter(puzzle, key)
+    local wireId = Puzzle.wireId(puzzle.id)
+    for id, removedKey in pairs(self.settings.removedPuzzles) do
+        if id == wireId or key == removedKey then
+            local game = Puzzle.game(puzzle.id)
+            return not Puzzle.filterMatcher(game, self.settings.filters[game])(puzzle)
+        end
+    end
+    return false
 end
 
 function Store:restore(puzzle, progress)
@@ -173,6 +221,56 @@ function Store:restore(puzzle, progress)
     local record = existing and copy(existing) or { format = 1 }
     record.puzzle, record.marks, record.completed = puzzle, progress.marks, progress.completed
     if record.checkpoint and not Puzzle.rules(puzzle.id).validMarks(puzzle, record.checkpoint) then record.checkpoint = nil end
+    local ok, err = self:save(record)
+    if not ok then return nil, err end
+    return self:allowDownload(puzzle.id)
+end
+
+function Store:applyProgress(id, key, progress, puzzle)
+    local existing = self.records[id]
+    if not existing and not progress then return true end
+    local record = existing and copy(existing) or { format = 1, puzzle = puzzle }
+    local puzzleKey = record.puzzle.progressKey
+    if progress and (puzzleKey and puzzleKey ~= key
+        or not Puzzle.rules(id).validMarks(record.puzzle, progress.marks, progress.completed)) then
+        return nil, "The server returned progress for a different puzzle layout."
+    end
+    record.progressKey = key
+    local revision = progress and progress.revision
+    if record.dirty and record.revision ~= revision
+        and (not progress or record.marks ~= progress.marks or record.completed ~= progress.completed) then
+        if existing.syncConflict and existing.syncConflict.revision == revision and existing.progressKey == key then
+            return true
+        end
+        record.syncConflict = progress or { missing = true }
+    elseif progress and (not record.dirty or record.marks == progress.marks and record.completed == progress.completed) then
+        if existing and existing.progressKey == key and existing.revision == revision
+            and not existing.dirty and not existing.syncConflict then return true end
+        record.revision, record.marks, record.completed = revision, progress.marks, progress.completed
+        record.dirty, record.syncConflict = nil, nil
+    else
+        record.syncConflict = nil
+        if existing.progressKey == key and not existing.syncConflict then return true end
+    end
+    local ok, err = self:save(record)
+    if not ok then return nil, err end
+    ok, err = self:allowDownload(id)
+    if not ok then return nil, err end
+    if record.syncConflict then return true end
+    if not existing or not existing.marks then return progress and "restored" or true end
+    if existing.marks ~= record.marks or existing.completed ~= record.completed then return "updated" end
+    return true
+end
+
+function Store:resolveProgress(id, keepLocal)
+    local existing = self.records[id]
+    if not existing or not existing.syncConflict then return true end
+    local record = copy(existing)
+    local server = record.syncConflict
+    record.revision, record.syncConflict = server.revision, nil
+    if not keepLocal then
+        record.marks, record.completed, record.dirty = server.marks, server.completed, nil
+    end
     return self:save(record)
 end
 
@@ -228,11 +326,16 @@ function Store:saveGame(board, view, changed)
     return self:save(record)
 end
 
-function Store:acknowledge(upload)
+function Store:acknowledge(upload, key, revision)
     local record = self.records[upload.puzzleId]
-    if not record or not record.dirty or record.marks ~= upload.marks or record.completed ~= upload.completed then return true end
+    if not record or not record.dirty then return true end
     local saved = copy(record)
-    saved.dirty = nil
+    if key then saved.progressKey, saved.revision, saved.syncConflict = key, revision, nil end
+    if record.marks == upload.marks and record.completed == upload.completed then
+        saved.dirty = nil
+    elseif not key then
+        return true
+    end
     return self:save(saved)
 end
 

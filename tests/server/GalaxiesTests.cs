@@ -180,7 +180,8 @@ public sealed class GalaxiesTests
         Assert.False(restored.Progress.Completed);
         Assert.Equal(partial, restored.Progress.Marks.GetString());
         Assert.Equal(puzzle.Solution, Assert.IsType<GalaxiesDefinition>(restored.Puzzle).Solution);
-        using var solved = await Save(puzzle.Solution, true);
+        var revision = Assert.Single((await saved.Content.ReadFromJsonAsync<ProgressReceipt>())!.Boards!).Revision;
+        using var solved = await Save(puzzle.Solution, true, revision);
         solved.EnsureSuccessStatusCode();
         Assert.True(Assert.Single(new PuzzleStore(database.Path).RestoreGameProgress(PuzzleGame.Galaxies)).Progress.Completed);
         using var keptOut = await http.PostAsJsonAsync("/api/v2/offline-queue", new
@@ -192,8 +193,8 @@ public sealed class GalaxiesTests
         Assert.Contains(dashboard.GetProperty("catalog").EnumerateArray(), row =>
             row.GetProperty("game").GetString() == "galaxies" && row.GetProperty("source").GetString() == "galaxies-pictures");
 
-        Task<HttpResponseMessage> Save(string marks, bool completed) => http.PostAsJsonAsync("/api/v2/progress",
-            new { SchemaVersion = 1, Boards = new[] { new { PuzzleId = id, Marks = marks, Completed = completed } } });
+        Task<HttpResponseMessage> Save(string marks, bool completed, string? baseRevision = null) => http.PostAsJsonAsync("/api/v2/progress",
+            new { SchemaVersion = 1, Boards = new[] { new { PuzzleId = id, Marks = marks, Completed = completed, baseRevision } } });
     }
 
     private sealed class LocalClientFactory(JankoHandler handler) : IHttpClientFactory

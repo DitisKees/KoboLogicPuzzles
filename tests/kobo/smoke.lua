@@ -548,6 +548,132 @@ local function testSaveRecovery()
     assert(store.records[1].marks == "#xx..." and not store.records[1].dirty and not store.skipped)
 end
 
+local function testVersionedSync()
+    local key = "nonogram-collection-" .. string.rep("a", 64)
+    local first, alias = wireNonogram(70), wireNonogram(71)
+    first.progressKey, alias.progressKey = key, key
+    local definitions = { [first.id] = first, [alias.id] = alias }
+    local server, revision, race = nil, 0, false
+    local requests = 0
+    local timestamp = "2026-12-01T10:00:00Z"
+    local function save(marks, completed)
+        revision = revision + 1
+        server = { marks = marks, completed = completed, revision = string.format("%032x", revision) }
+    end
+    local function request(method, path, payload)
+        requests = requests + 1
+        if path == "/progress" and method == "GET" then
+            return { boards = server and {{ puzzleId = first.id, progressKey = key, revision = server.revision }} or {} }
+        elseif path == "/progress/read" then
+            local entries = {}
+            for _, item in ipairs(payload.boards) do
+                local progress = server and { schemaVersion = 1, puzzleId = item.puzzleId, backedUpAt = timestamp,
+                    marks = server.marks, completed = server.completed, revision = server.revision }
+                entries[#entries + 1] = { puzzleId = item.puzzleId, progressKey = key, progress = progress,
+                    puzzle = item.includePuzzle and definitions[item.puzzleId] or nil }
+            end
+            return { boards = entries }
+        end
+        assert(method == "POST" and path == "/progress" and #payload.boards == 1, path)
+        local upload = payload.boards[1]
+        if race then
+            race = false
+            save("#.....", false)
+        end
+        local status
+        if server and server.marks == upload.marks and server.completed == upload.completed then
+            status = "unchanged"
+        elseif upload.baseRevision == (server and server.revision) then
+            save(upload.marks, upload.completed)
+            status = "saved"
+        else
+            status = "conflict"
+        end
+        return { savedCount = status == "conflict" and 0 or 1, backedUpAt = timestamp,
+            boards = {{ puzzleId = upload.puzzleId, progressKey = key, revision = server.revision, status = status }} }
+    end
+    local function profile(name, puzzle)
+        local store = assert(Store.open(home .. "/" .. name))
+        assert(store:updateSettings({ server = "http://example.test:8080", target = 0 }))
+        assert(store:download(assert(Puzzle.fromWire(puzzle))))
+        return store
+    end
+    local function moves(store, id, marks)
+        assert(store:saveGame(Board:new(store.records[id].puzzle, marks), { row = 1, column = 1, zoom = 1 }, true))
+    end
+    local function sync(store)
+        local result, err = Sync.run(store, request, { nonogram = true, progressSync = true })
+        assert(not err, err)
+        return result
+    end
+    local a, b = profile("revision-a", first), profile("revision-b", alias)
+    assert(sync(b).restored == 0)
+    moves(a, 70, "#x....")
+    assert(sync(a).backedUp == 1)
+    assert(sync(b).restored == 1 and b.records[71].marks == "#x...." and not b.records[70])
+    moves(a, 70, "#x#x##")
+    local _, lostReply = Sync.run(a, function(method, path, payload)
+        local reply = request(method, path, payload)
+        if method == "POST" and path == "/progress" then
+            assert(reply.savedCount == 1)
+            return nil, "Connection lost after upload"
+        end
+        return reply
+    end, { nonogram = true, progressSync = true })
+    assert(lostReply == "Connection lost after upload" and server.completed and a.records[70].dirty)
+    local completedRevision = server.revision
+    a = assert(Store.open(a.root))
+    assert(sync(a).backedUp == 0 and not a.records[70].dirty and a.records[70].revision == completedRevision)
+    assert(server.revision == completedRevision)
+    assert(sync(b).updated == 1 and b.records[71].completed and not b.records[71].dirty)
+
+    moves(b, 71, "#xx...")
+    race = true
+    assert(sync(b).backedUp == 0 and b.records[71].syncConflict.marks == "#.....")
+    b = assert(Store.open(b.root))
+    assert(b.records[71].dirty and b.records[71].marks == "#xx...")
+    assert(b:resolveProgress(71, true))
+    assert(sync(b).backedUp == 1 and server.marks == "#xx..." and not b.records[71].syncConflict)
+
+    moves(b, 71, "xx....")
+    moves(a, 70, "x.....")
+    assert(sync(a).backedUp == 0 and a.records[70].syncConflict)
+    assert(a:resolveProgress(70, true))
+    assert(sync(a).backedUp == 1)
+    assert(sync(b).backedUp == 0 and b.records[71].syncConflict.marks == "x.....")
+    assert(b:resolveProgress(71, false) and b.records[71].marks == "x....." and not b.records[71].dirty)
+
+    local plugin = dofile(pluginRoot .. "/main.lua"):new{
+        ui = { menu = { registerToMainMenu = function() end } }, store = b,
+        online = function(_, operation) operation(request, { nonogram = true, progressSync = true }) end,
+    }
+    plugin:showLibrary("nonogram")
+    plugin:downloadAndPlay(70, nil, true)
+    assert(plugin.game.board.puzzle.id == 71 and not b.records[70])
+    plugin.game:onClose()
+    assert(b:setFilters("nonogram", { width = 4 }))
+    moves(b, 71, "#xx...")
+    local beforeDelete = requests
+    local savedRevision = server.revision
+    assert(plugin.library:onMenuHold(plugin.library.item_table[3]))
+    local dialog = UI:getTopmostVisibleWidget()
+    assert(dialog.ok_text == "Delete local puzzle")
+    assert(dialog.text:find("Any server backup is kept.", 1, true))
+    assert(dialog.text:find("Unsynced moves on this Kobo will be lost.", 1, true))
+    UI:close(dialog)
+    dialog.ok_callback()
+    assert(requests == beforeDelete and server.revision == savedRevision and server.marks == "x.....")
+    assert(not b.records[71] and not io.open(b.root .. "/71.json.bak", "rb"))
+    plugin.library:onClose()
+    plugin.home:onClose()
+    b = assert(Store.open(b.root))
+    local result = sync(b)
+    assert(result.restored == 0 and result.backedUp == 0 and not b.records[70] and not b.records[71])
+    assert(server.revision == savedRevision and server.marks == "x.....")
+    assert(b:setFilters("nonogram", { width = 3 }))
+    assert(sync(b).restored == 1 and b.records[70].marks == "x.....")
+end
+
 local function testSync()
     local root = home .. "/sync"
     local store = assert(Store.open(root))
@@ -2274,6 +2400,7 @@ end
 testBoard()
 testSaveRecovery()
 testSync()
+testVersionedSync()
 testHashiRules()
 testHashiSync()
 testFillAPixRulesAndSync()

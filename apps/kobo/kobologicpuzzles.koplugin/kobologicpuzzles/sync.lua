@@ -1,6 +1,7 @@
 local Puzzle = require("kobologicpuzzles/puzzle")
 
 local Sync = {}
+local Store = require("kobologicpuzzles/store")
 
 local function serverSupports(record, games)
     local puzzle = record.puzzle
@@ -62,9 +63,11 @@ function Sync.restore(store, request, extraCollections, retry)
     local restored, latest = 0, store.settings.lastBackup
     for _, entry in ipairs(records) do
         local previous = store.records[entry.puzzle.id]
-        local ok, restoreError = store:restore(entry.puzzle, entry.progress)
-        if not ok then return nil, restoreError end
-        if not previous or not previous.marks then restored = restored + 1 end
+        if previous or not store:removedOutsideFilter(entry.puzzle, entry.puzzle.progressKey) then
+            local ok, restoreError = store:restore(entry.puzzle, entry.progress)
+            if not ok then return nil, restoreError end
+            if not previous or not previous.marks then restored = restored + 1 end
+        end
         local timestamp = entry.progress.backedUpAt
         if type(timestamp) == "string" and (type(latest) ~= "string" or timestamp > latest) then
             latest = timestamp
@@ -74,6 +77,138 @@ function Sync.restore(store, request, extraCollections, retry)
         restoredV2Games = supportedGames, lastBackup = latest })
     if not ok then return nil, saveError end
     return restored
+end
+
+local function validRevision(value)
+    return type(value) == "string" and #value == 32 and not value:find("[^0-9a-f]")
+end
+
+local function validKey(value)
+    return type(value) == "string" and #value > 0 and #value <= 120
+end
+
+local function readProgress(request, ids, includePuzzle)
+    local boards, remaining = {}, {}
+    for _, id in ipairs(ids) do
+        local wireId = Puzzle.wireId(id)
+        remaining[wireId] = true
+        boards[#boards + 1] = { puzzleId = wireId, includePuzzle = includePuzzle }
+    end
+    local reply, err = request("POST", "/progress/read", { boards = boards }, "Downloading puzzle progress…")
+    if not reply then return nil, err end
+    if type(reply.boards) ~= "table" or #reply.boards ~= #boards then
+        return nil, "The server returned an invalid progress list."
+    end
+    for _, entry in ipairs(reply.boards) do
+        if type(entry) ~= "table" or not remaining[entry.puzzleId] or not validKey(entry.progressKey)
+            or entry.progress ~= nil and (type(entry.progress) ~= "table" or not validRevision(entry.progress.revision)) then
+            return nil, "The server returned invalid puzzle progress."
+        end
+        remaining[entry.puzzleId] = nil
+    end
+    return reply.boards
+end
+
+function Sync.findProgress(request, id)
+    local entries, err = readProgress(request, { id }, true)
+    if not entries then return nil, err end
+    local entry = entries[1]
+    local puzzle = Puzzle.fromWire(entry.puzzle)
+    if not puzzle or puzzle.id ~= id then return nil, "This puzzle is unavailable on the server." end
+    local progress = entry.progress and Puzzle.decodeProgress(puzzle, entry.progress)
+    if entry.progress and not progress then return nil, "The server returned invalid puzzle progress." end
+    return { puzzle = puzzle, progress = progress, progressKey = entry.progressKey }
+end
+
+local function applyEntries(store, entries, result)
+    local latest = store.settings.lastBackup
+    for _, entry in ipairs(entries) do
+        local id = Puzzle.localId(entry.puzzleId)
+        local existing = store.records[id]
+        local puzzle = existing and existing.puzzle or Puzzle.fromWire(entry.puzzle)
+        if entry.progress and (not puzzle or puzzle.id ~= id) then
+            return nil, "The server returned progress without its puzzle definition."
+        end
+        if existing or entry.progress and not store:removedOutsideFilter(puzzle, entry.progressKey) then
+            local progress = entry.progress and Puzzle.decodeProgress(puzzle, entry.progress)
+            if entry.progress and not progress then return nil, "The server returned invalid puzzle progress." end
+            local applied, err = store:applyProgress(id, entry.progressKey, progress, puzzle)
+            if not applied then return nil, err end
+            if applied == "restored" or applied == "updated" then result[applied] = result[applied] + 1 end
+            if progress and type(progress.backedUpAt) == "string" and
+                (type(latest) ~= "string" or latest < progress.backedUpAt) then
+                latest = progress.backedUpAt
+            end
+        end
+    end
+    return store:updateSettings({ lastBackup = latest })
+end
+
+local function readBatches(request, ids, includePuzzle, apply)
+    local size = includePuzzle and 5 or 100
+    for first = 1, #ids, size do
+        local batch = {}
+        for i = first, math.min(first + size - 1, #ids) do batch[#batch + 1] = ids[i] end
+        local entries, err = readProgress(request, batch, includePuzzle)
+        if not entries then return nil, err end
+        local ok, applyError = apply(entries)
+        if not ok then return nil, applyError end
+    end
+    return true
+end
+
+local function pullProgress(store, request, result)
+    local reply, err = request("GET", "/progress", nil, "Checking progress across devices…")
+    if not reply then return nil, err end
+    if type(reply.boards) ~= "table" then return nil, "The server returned an invalid progress list." end
+    local byKey, byId = {}, {}
+    for _, entry in ipairs(reply.boards) do
+        if type(entry) ~= "table" or type(entry.puzzleId) ~= "string" or not validRevision(entry.revision)
+            or not validKey(entry.progressKey) or byKey[entry.progressKey] or byId[entry.puzzleId] then
+            return nil, "The server returned an invalid progress list."
+        end
+        byId[entry.puzzleId], byKey[entry.progressKey] = entry, entry
+    end
+
+    local removed = {}
+    for wireId, key in pairs(store.settings.removedPuzzles) do
+        local id = key == true and Puzzle.localId(wireId)
+        if id then removed[#removed + 1] = id end
+    end
+    local ok, readError = readBatches(request, removed, false, function(entries)
+        local updated = {}
+        for id, key in pairs(store.settings.removedPuzzles) do updated[id] = key end
+        for _, entry in ipairs(entries) do updated[entry.puzzleId] = entry.progressKey end
+        return store:updateSettings({ removedPuzzles = updated })
+    end)
+    if not ok then return nil, readError end
+
+    local localIds = {}
+    for _, record in ipairs(store:list()) do
+        local id = record.puzzle.id
+        local key = Store.progressKey(record)
+        local remote = byKey[key] or byId[Puzzle.wireId(id)]
+        if not key or remote and record.revision ~= remote.revision
+            or not remote and record.dirty and record.revision or record.syncConflict then
+            localIds[#localIds + 1] = id
+        end
+    end
+    local function apply(entries) return applyEntries(store, entries, result) end
+    ok, readError = readBatches(request, localIds, false, apply)
+    if not ok then return nil, readError end
+
+    local present = {}
+    for _, record in ipairs(store:list()) do
+        present[Store.progressKey(record) or Puzzle.wireId(record.puzzle.id)] = true
+    end
+    local missing = {}
+    for _, entry in ipairs(reply.boards) do
+        local id = Puzzle.localId(entry.puzzleId)
+        if id and not store.records[id] and not present[entry.progressKey] then
+            missing[#missing + 1] = id
+        end
+    end
+    return readBatches(request, missing, true, apply)
 end
 
 local function topUp(store, request, game, result, games)
@@ -86,7 +221,7 @@ local function topUp(store, request, game, result, games)
     local parameters, advanced = Puzzle.filterParameters(filters)
     if advanced and not games.advancedFilters then return nil, Puzzle.advancedFilterMessage end
 
-    local cached, excluded, matching = {}, {}, 0
+    local cached, excluded, matching, known = {}, {}, 0, {}
     local records = store:list(game)
     if game == "nonogram" and (filters.difficulty or filters.solvability) then
         -- WebPBN ratings can change between downloads.
@@ -99,15 +234,26 @@ local function topUp(store, request, game, result, games)
         records = store:list(game)
     end
     local matches = Puzzle.filterMatcher(game, filters)
+    local played, included = {}, {}
+    for _, record in ipairs(records) do
+        if record.marks then played[Store.progressKey(record) or Puzzle.wireId(record.puzzle.id)] = true end
+    end
     for _, record in ipairs(records) do
         local puzzle = record.puzzle
         if serverSupports(record, games) then
-            if not record.marks and matches(puzzle) then
+            local key = Store.progressKey(record) or Puzzle.wireId(puzzle.id)
+            if not played[key] and not included[key] and matches(puzzle) then
                 matching = matching + 1
                 if #cached < 100 then cached[#cached + 1] = Puzzle.wireId(puzzle.id) end
-            elseif #excluded < 1000 then
-                excluded[#excluded + 1] = Puzzle.wireId(puzzle.id)
+                included[key] = true
             end
+            known[key] = true
+        end
+    end
+    for _, record in ipairs(records) do
+        local key = Store.progressKey(record) or Puzzle.wireId(record.puzzle.id)
+        if #excluded < 1000 and not included[key] and serverSupports(record, games) then
+            excluded[#excluded + 1] = Puzzle.wireId(record.puzzle.id)
         end
     end
 
@@ -137,9 +283,11 @@ local function topUp(store, request, game, result, games)
 
         local added = 0
         for _, puzzle in ipairs(entries) do
-            if matching + added < target and not store.records[puzzle.id] then
+            local key = puzzle.progressKey or Puzzle.wireId(puzzle.id)
+            if matching + added < target and not store.records[puzzle.id] and not known[key] then
                 local ok, downloadError = store:download(puzzle)
                 if not ok then return nil, downloadError end
+                known[key] = true
                 added = added + 1
                 result.added = result.added + 1
                 cached[#cached + 1] = Puzzle.wireId(puzzle.id)
@@ -152,17 +300,70 @@ local function topUp(store, request, game, result, games)
     return true
 end
 
+local function acknowledgeBatch(store, request, batch, receipt, result)
+    if type(receipt.boards) ~= "table" or #receipt.boards ~= #batch then
+        return nil, "The server did not acknowledge each progress upload."
+    end
+    local byId, latest = {}, {}
+    for _, upload in ipairs(batch) do byId[Puzzle.wireId(upload.puzzleId)] = upload end
+    local accepted = 0
+    for _, item in ipairs(receipt.boards) do
+        local upload = type(item) == "table" and byId[item.puzzleId]
+        if not upload or not validKey(item.progressKey)
+            or item.status ~= "saved" and item.status ~= "unchanged" and item.status ~= "conflict"
+            or (item.status ~= "conflict" or item.revision ~= nil) and not validRevision(item.revision) then
+            return nil, "The server returned an invalid progress receipt."
+        end
+        byId[item.puzzleId] = nil
+        latest[item.progressKey] = item.revision or false
+        if item.status ~= "conflict" then accepted = accepted + 1 end
+    end
+    if receipt.savedCount ~= accepted or accepted > 0 and type(receipt.backedUpAt) ~= "string" then
+        return nil, "The server returned an invalid progress receipt."
+    end
+    for _, upload in ipairs(batch) do byId[Puzzle.wireId(upload.puzzleId)] = upload end
+    local needsRead = {}
+    for _, item in ipairs(receipt.boards) do
+        local upload = byId[item.puzzleId]
+        if item.status == "conflict" then
+            needsRead[upload.puzzleId] = true
+        else
+            local ok, err = store:acknowledge(upload, item.progressKey, item.revision)
+            if not ok then return nil, err end
+            result.backedUp = result.backedUp + 1
+        end
+    end
+    local followup = {}
+    for _, record in ipairs(store:list()) do
+        local revision = latest[Store.progressKey(record)]
+        if needsRead[record.puzzle.id] or revision and revision ~= record.revision then
+            followup[#followup + 1] = record.puzzle.id
+        end
+    end
+    if accepted > 0 then
+        local ok, err = store:updateSettings({ lastBackup = receipt.backedUpAt })
+        if not ok then return nil, err end
+    end
+    return readBatches(request, followup, false, function(entries) return applyEntries(store, entries, result) end)
+end
+
 function Sync.run(store, request, games)
-    local result = { restored = 0, backedUp = 0, added = 0, pending = 0, shortfalls = {} }
-    local restored, restoreError = Sync.restore(store, request, games.extraCollections, next(store.unreadable) ~= nil)
-    if not restored then return result, restoreError end
-    result.restored = restored
+    local result = { restored = 0, updated = 0, backedUp = 0, added = 0, pending = 0, shortfalls = {} }
+    if games.progressSync then
+        local ok, err = pullProgress(store, request, result)
+        if not ok then return result, err end
+    else
+        local restored, restoreError = Sync.restore(store, request, games.extraCollections, next(store.unreadable) ~= nil)
+        if not restored then return result, restoreError end
+        result.restored = restored
+    end
 
     local dirty = {}
     for _, record in ipairs(store:list()) do
-        if record.marks and record.dirty then
+        if record.marks and record.dirty and not record.syncConflict then
             if serverSupports(record, games) then
-                dirty[#dirty + 1] = { puzzleId = record.puzzle.id, marks = record.marks, completed = record.completed }
+                dirty[#dirty + 1] = { puzzleId = record.puzzle.id, marks = record.marks, completed = record.completed,
+                    baseRevision = games.progressSync and record.revision or nil }
             else
                 result.pending = result.pending + 1
             end
@@ -177,15 +378,20 @@ function Sync.run(store, request, games)
         end
         local receipt, err = request("POST", "/progress", { schemaVersion = 1, boards = encoded })
         if not receipt then return result, err end
-        if receipt.savedCount ~= #batch or type(receipt.backedUpAt) ~= "string" then
-            return result, "The server did not acknowledge the progress backup."
-        end
-        local ok, saveError = store:updateSettings({ lastBackup = receipt.backedUpAt })
-        if not ok then return result, saveError end
-        result.backedUp = result.backedUp + #batch
-        for _, upload in ipairs(batch) do
-            ok, saveError = store:acknowledge(upload)
+        if games.progressSync then
+            local ok, saveError = acknowledgeBatch(store, request, batch, receipt, result)
             if not ok then return result, saveError end
+        else
+            if receipt.savedCount ~= #batch or type(receipt.backedUpAt) ~= "string" then
+                return result, "The server did not acknowledge the progress backup."
+            end
+            local ok, saveError = store:updateSettings({ lastBackup = receipt.backedUpAt })
+            if not ok then return result, saveError end
+            result.backedUp = result.backedUp + #batch
+            for _, upload in ipairs(batch) do
+                ok, saveError = store:acknowledge(upload)
+                if not ok then return result, saveError end
+            end
         end
     end
 

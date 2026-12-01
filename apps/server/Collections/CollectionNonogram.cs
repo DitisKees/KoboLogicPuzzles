@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text.Json;
 
 namespace KoboLogicPuzzles.Server;
 
@@ -48,11 +46,10 @@ internal static class CollectionNonogram
         if (proof is null || solution is not null && proof != solution)
             throw new InvalidDataException("The Nonogram could not be uniquely proved by line deductions.");
 
-        var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<object[]>(
-            ["nonogram", 1, width, height, rows, columns])));
+        var id = ProgressIdentity.Nonogram(width, height, rows, columns);
         var metadata = new PuzzleMetadata(null, null, 2, attribution.Source, attribution.SourceName, "collection",
             attribution.SourceId, attribution.SourceUrl, attribution.License);
-        return new(PuzzleId.FromNonogramCollection(hash).Value, width, height, attribution.Title,
+        return new(id, width, height, attribution.Title,
             attribution.Author, rows, columns, proof, metadata);
 
         static bool ValidLine(int[]? runs, int length) => runs is not null && runs.Length <= length &&

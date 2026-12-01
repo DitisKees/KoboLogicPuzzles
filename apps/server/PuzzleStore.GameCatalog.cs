@@ -14,7 +14,7 @@ public sealed partial class PuzzleStore
             FROM catalog c
             LEFT JOIN puzzle_metadata m ON m.id = c.id
             LEFT JOIN puzzles p ON p.id = c.id
-            LEFT JOIN progress s ON s.puzzle_id = c.id
+            LEFT JOIN progress_revisions s ON s.progress_key = p.progress_key
             WHERE ($before IS NULL OR c.id < $before)
                 AND ($width IS NULL OR c.width IN (SELECT value FROM json_each($width)))
                 AND ($height IS NULL OR c.height IN (SELECT value FROM json_each($height)))
@@ -52,7 +52,7 @@ public sealed partial class PuzzleStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT definition, metadata FROM puzzles LEFT JOIN puzzle_metadata USING (id)
-            WHERE id = $id AND NOT EXISTS (SELECT 1 FROM progress WHERE puzzle_id = $id)
+            WHERE id = $id AND NOT EXISTS (SELECT 1 FROM progress_revisions WHERE progress_revisions.progress_key = puzzles.progress_key)
             """;
         command.Parameters.AddWithValue("$id", id);
         using var reader = command.ExecuteReader();

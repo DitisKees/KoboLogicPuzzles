@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 10;
+    private const int SchemaVersion = 11;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -342,7 +342,9 @@ public sealed partial class PuzzleStore(string databasePath)
             command.ExecuteNonQuery();
         }
 
-        AddCatalogContentKeys(connection, transaction);
+        if (version < 10)
+            AddCatalogContentKeys(connection, transaction);
+        AddProgressSync(connection, transaction);
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -492,10 +494,11 @@ public sealed partial class PuzzleStore(string databasePath)
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO puzzles (id, definition) VALUES ($id, $definition) ON CONFLICT(id) DO NOTHING
+            INSERT INTO puzzles (id, definition, progress_key) VALUES ($id, $definition, $key) ON CONFLICT(id) DO NOTHING
             """;
         command.Parameters.AddWithValue("$id", puzzle.Id);
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(puzzle, Json));
+        command.Parameters.AddWithValue("$key", ProgressIdentity.Nonogram(puzzle.Width, puzzle.Height, puzzle.RowClues, puzzle.ColumnClues));
         command.ExecuteNonQuery();
         return FindPuzzle(connection, puzzle.Id)!;
     }
@@ -543,6 +546,8 @@ public sealed partial class PuzzleStore(string databasePath)
             marks.Value = board.Marks;
             completed.Value = board.Completed;
             command.ExecuteNonQuery();
+            var puzzleId = PuzzleId.FromWebPbn(board.PuzzleId);
+            SetProgressRevision(connection, transaction, ReadProgressKey(connection, transaction, puzzleId), puzzleId.Value, board.Completed);
         }
 
     }

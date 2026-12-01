@@ -37,18 +37,6 @@ public sealed partial class PuzzleStore
         return command.ExecuteScalar() is not null;
     }
 
-    internal bool HasFillAPixContentProgress(string key)
-    {
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT 1 FROM fill_a_pix_puzzles p JOIN fill_a_pix_progress s ON s.puzzle_id = p.id
-            WHERE p.content_key = $key LIMIT 1
-            """;
-        command.Parameters.AddWithValue("$key", key);
-        return command.ExecuteScalar() is not null;
-    }
-
     internal CatalogRefreshState GetFillAPixRefreshState(FillAPixSource source)
     {
         using var connection = Open();
@@ -241,11 +229,7 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = $"""
-            WITH played AS (
-                SELECT coalesce(p.content_key, p.id) AS content_id, max(s.completed) AS completed
-                FROM fill_a_pix_progress s JOIN fill_a_pix_puzzles p ON p.id = s.puzzle_id
-                GROUP BY coalesce(p.content_key, p.id)
-            ), representatives AS (
+            WITH representatives AS (
                 SELECT max(p.id) AS id FROM fill_a_pix_puzzles p
                 WHERE p.active = 1 AND ($id IS NULL OR p.id = $id)
                     AND ($source IS NULL OR p.source IN (SELECT value FROM json_each($source)))
@@ -255,7 +239,7 @@ public sealed partial class PuzzleStore
             )
             SELECT {FillAPixColumns}, s.completed
             FROM representatives r JOIN fill_a_pix_puzzles p ON p.id = r.id
-            LEFT JOIN played s ON s.content_id = coalesce(p.content_key, p.id)
+            LEFT JOIN progress_revisions s ON s.progress_key = 'fill-a-pix:' || coalesce(p.content_key, p.id)
             WHERE ($before IS NULL OR p.id < $before) AND ($unstarted = 0 OR s.completed IS NULL)
             ORDER BY p.id DESC LIMIT $limit
             """;
@@ -308,29 +292,6 @@ public sealed partial class PuzzleStore
     private static FillAPixPuzzleDefinition ReadFillAPixDefinition(SqliteDataReader reader, FillAPixCatalogEntry entry) =>
         JsonSerializer.Deserialize<FillAPixPuzzleDefinition>(reader.GetString(6), Json)! with
         { Title = entry.Title, Author = entry.Author, Metadata = entry.Metadata };
-
-    private static void WriteFillAPixProgress(SqliteConnection connection, SqliteTransaction transaction,
-        IReadOnlyList<FillAPixProgressUpdate> boards, DateTimeOffset backedUpAt)
-    {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            INSERT INTO fill_a_pix_progress (puzzle_id, marks, completed, backed_up_at)
-            VALUES ($id, $marks, $completed, $backedUpAt)
-            ON CONFLICT(puzzle_id) DO UPDATE SET marks = excluded.marks, completed = excluded.completed, backed_up_at = excluded.backed_up_at
-            """;
-        var id = command.Parameters.Add("$id", SqliteType.Text);
-        var marks = command.Parameters.Add("$marks", SqliteType.Text);
-        var completed = command.Parameters.Add("$completed", SqliteType.Integer);
-        command.Parameters.AddWithValue("$backedUpAt", backedUpAt.ToString("O", CultureInfo.InvariantCulture));
-        foreach (var board in boards)
-        {
-            id.Value = board.Id.Value;
-            marks.Value = board.Marks;
-            completed.Value = board.Completed;
-            command.ExecuteNonQuery();
-        }
-    }
 
     private static void RestoreFillAPixProgress(SqliteConnection connection, SqliteTransaction transaction, List<GameSavedBoard> boards)
     {

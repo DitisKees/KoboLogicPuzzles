@@ -16,9 +16,11 @@ public sealed class ProgressTests
         using var source = TestData.Source(_ => throw new InvalidOperationException("Unexpected upstream call."));
         var backup = CreateBackup(database.Store, source, new FixedClock(timestamp));
 
-        Assert.Equal(new ProgressReceipt(1, timestamp),
-            await backup.SaveAsync(Upload(Board(12, "#x....", false)), CancellationToken.None));
-        await backup.SaveAsync(Upload(Board(12, "#x#x##", true)), CancellationToken.None);
+        var first = await backup.SaveAsync(Upload(Board(12, "#x....", false)), CancellationToken.None);
+        Assert.Equal((1, timestamp), (first.SavedCount, first.BackedUpAt));
+        var revision = Assert.Single(first.Boards!).Revision;
+        var second = await backup.SaveAsync(Upload(Board(12, "#x#x##", true) with { BaseRevision = revision }), CancellationToken.None);
+        Assert.NotEqual(revision, Assert.Single(second.Boards!).Revision);
         Assert.Equal(new ProgressReceipt(0, null), await backup.SaveAsync(Upload(), CancellationToken.None));
 
         SqliteConnection.ClearPool(new SqliteConnection(new SqliteConnectionStringBuilder

@@ -108,12 +108,12 @@ function Puzzle.decodeProgress(puzzle, progress)
         if not Puzzle.rules(puzzle.id).validMarks(puzzle, progress.marks, progress.completed) then return end
         marks = progress.marks
     end
-    return { marks = marks, completed = progress.completed, backedUpAt = progress.backedUpAt }
+    return { marks = marks, completed = progress.completed, backedUpAt = progress.backedUpAt, revision = progress.revision }
 end
 
 function Puzzle.encodeProgress(progress)
     local id = progress.puzzleId
-    return { puzzleId = Puzzle.wireId(id), completed = progress.completed,
+    return { puzzleId = Puzzle.wireId(id), completed = progress.completed, baseRevision = progress.baseRevision,
         marks = Puzzle.game(id) == "hashi" and Hashi.encodeMarks(progress.marks) or progress.marks }
 end
 

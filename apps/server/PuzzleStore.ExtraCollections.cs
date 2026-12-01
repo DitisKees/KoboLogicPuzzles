@@ -28,7 +28,7 @@ public sealed partial class PuzzleStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT definition FROM nonogram_collection_puzzles WHERE id = $id
-                AND ($unstarted = 0 OR NOT EXISTS (SELECT 1 FROM nonogram_collection_progress WHERE puzzle_id = $id))
+                AND ($unstarted = 0 OR NOT EXISTS (SELECT 1 FROM progress_revisions WHERE progress_key = $id))
             """;
         command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
@@ -42,7 +42,7 @@ public sealed partial class PuzzleStore
         command.CommandText = """
             SELECT p.id, p.width, p.height, json_extract(p.definition, '$.title'),
                 json_extract(p.definition, '$.author'), json_extract(p.definition, '$.metadata'), s.completed
-            FROM nonogram_collection_puzzles p LEFT JOIN nonogram_collection_progress s ON s.puzzle_id = p.id
+            FROM nonogram_collection_puzzles p LEFT JOIN progress_revisions s ON s.progress_key = p.id
             WHERE ($before IS NULL OR p.id < $before)
                 AND ($unstarted = 0 OR s.puzzle_id IS NULL)
                 AND ($width IS NULL OR p.width IN (SELECT value FROM json_each($width)))

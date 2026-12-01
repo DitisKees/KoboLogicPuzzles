@@ -160,7 +160,7 @@ public sealed class GameApiTests
         database.Store.SaveHashiProgress([new HashiProgressUpdate(started.ContentHash!, [], false)], DateTimeOffset.UtcNow);
         database.SeedCatalog([TestData.Summary(12), TestData.Summary(13)]);
         database.Store.CachePuzzle(TestData.Puzzle(12) with { Solution = "#.#.##" });
-        database.Store.CachePuzzle(TestData.Puzzle(13));
+        database.Store.CachePuzzle(TestData.Puzzle(13) with { RowClues = [[2], [1]], ColumnClues = [[1], [1], [1]] });
         using var source = UnavailableSource();
         await using var app = ApiTests.CreateApp(database, source);
         await app.StartAsync();

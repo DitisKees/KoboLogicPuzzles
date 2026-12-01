@@ -14,7 +14,7 @@ public sealed class DashboardTests
     {
         using var database = new TestDatabase();
         database.SeedCatalog([TestData.Summary(12), TestData.Summary(13), TestData.Summary(14)]);
-        database.Store.CachePuzzle(TestData.Puzzle(12));
+        database.Store.CachePuzzle(TestData.Puzzle(12) with { RowClues = [[2], [1]], ColumnClues = [[1], [1], [1]] });
         database.Store.CachePuzzle(TestData.Puzzle(13));
         database.Store.SaveProgress([new ProgressUpdate(12, "#.....", false), new ProgressUpdate(13, "#x#x##", true)],
             DateTimeOffset.UtcNow);

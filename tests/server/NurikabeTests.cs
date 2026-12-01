@@ -180,7 +180,8 @@ public sealed class NurikabeTests
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         using var incomplete = await SaveAsync("x#..", false);
         incomplete.EnsureSuccessStatusCode();
-        using var complete = await SaveAsync("x###", true);
+        var revision = Assert.Single((await incomplete.Content.ReadFromJsonAsync<ProgressReceipt>())!.Boards!).Revision;
+        using var complete = await SaveAsync("x###", true, revision);
         complete.EnsureSuccessStatusCode();
         var restore = Assert.Single((await http.GetFromJsonAsync<GameSavedBoard[]>("/api/v2/restore?game=nurikabe"))!);
         Assert.True(restore.Progress.Completed);
@@ -193,8 +194,8 @@ public sealed class NurikabeTests
         Assert.Equal("collection", row.GetProperty("sourceKind").GetString());
         Assert.Equal(0, row.GetProperty("unstarted").GetInt32());
 
-        Task<HttpResponseMessage> SaveAsync(string marks, bool completed) =>
-            http.PostAsJsonAsync("/api/v2/progress", new { SchemaVersion = 1, Boards = new[] { new { PuzzleId = id, Marks = marks, Completed = completed } } });
+        Task<HttpResponseMessage> SaveAsync(string marks, bool completed, string? baseRevision = null) =>
+            http.PostAsJsonAsync("/api/v2/progress", new { SchemaVersion = 1, Boards = new[] { new { PuzzleId = id, Marks = marks, Completed = completed, baseRevision } } });
     }
 
     private static NurikabeProof Prove(NurikabeBoard board) =>

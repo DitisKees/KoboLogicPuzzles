@@ -90,7 +90,13 @@ Library progress shows the percentage of cells in valid closed regions, includin
 
 Set **Settings → Autosave interval** to choose how often changed marks and views save locally in every game. The default is 2 minutes. Returning to the library also saves pending changes. On a device with a frontlight, tap the lightbulb next to **Library** to open KOReader’s frontlight controls.
 
-**Sync now** backs up changed boards and tops up each available game. Set each game's target under **Game settings → Offline queue size** in its library. **Catalog and queue filters** apply to browsing and downloads. Sync reports open queue slots when the server has fewer matching puzzles available. Downloaded boards remain playable offline. The home screen shows the last successful progress backup. Run a sync before a factory reset to back up recent edits.
+**Sync now** pulls changes from your other devices, uploads local moves, and tops up each available game. Use the same server on both Kobos and sync before switching devices. If both Kobos edited the same board offline, open the puzzle marked **Sync conflict** in its library to choose a copy.
+
+For cross-device sync, update the home server and install plugin version **1.11.0** or later on each Kobo. Replacing an existing backup on the updated server requires a revision supplied by the updated plugin.
+
+Hold any puzzle in its offline library and choose **Delete local puzzle** to remove its download, unsynced moves, and checkpoint from this Kobo. Its last server backup is kept. You can download the puzzle and its saved progress again from the server catalog. Sync may also download it again when it matches the active filter.
+
+Set each game's target under **Game settings → Offline queue size** in its library. **Catalog and queue filters** apply to browsing and downloads. Sync reports open queue slots when the server has fewer matching puzzles available. Downloaded boards remain playable offline. The home screen shows the last successful progress backup.
 
 For Nonogram width, height, and difficulty, Hashi grid size, or Fill-a-Pix width and height, type one value, an inclusive range such as `20-30`, or comma-separated values such as `20,30,50`. You can combine ranges and values in one field, for example `20-30,50`. Hashi sizes use steps of 5 and Nonogram difficulty uses quarter-star steps. For Nonogram or Hashi solvability and Hashi difficulty, select the entries you want and tap **Save**. A puzzle must match one choice in every configured field. Use **Any** or leave a numeric field blank to clear it. Ranges and multiple selections require a home server that supports them.
 

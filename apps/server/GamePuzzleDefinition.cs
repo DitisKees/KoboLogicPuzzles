@@ -21,6 +21,7 @@ namespace KoboLogicPuzzles.Server;
 public abstract record GamePuzzleDefinition(string Id, int Width, int Height)
 {
     public int SchemaVersion => 1;
+    public string ProgressKey => ProgressIdentity.For(this);
 }
 
 public sealed record NonogramPuzzleDefinition(string Id, int Width, int Height, string Title, string Author,

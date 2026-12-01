@@ -39,6 +39,7 @@ internal static class GameApi
                 SchemaVersion = 1,
                 AdvancedFilters = true,
                 ExtraCollections = true,
+                ProgressSync = true,
                 Games = games,
                 SlitherlinkSources = sources,
                 PuzzleSources = new Dictionary<string, Dictionary<string, PuzzleSource>>
@@ -124,6 +125,23 @@ internal static class GameApi
                 return Server.BadRequest(exception.Message);
             }
         }).WithMetadata(new RequestSizeLimitAttribute(16 * 1024 * 1024));
+
+        api.MapGet("/progress", (PuzzleStore store, HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new { Boards = store.ReadProgressIndex() });
+        });
+        api.MapPost("/progress/read", async (ProgressSyncRead request, GameProgressBackup backup, CancellationToken token) =>
+        {
+            try
+            {
+                return Results.Ok(new { Boards = await backup.ReadAsync(request, token) });
+            }
+            catch (ArgumentException exception)
+            {
+                return Server.BadRequest(exception.Message);
+            }
+        });
 
         api.MapGet("/restore", (PuzzleStore store, string? game, bool includeCollections = false) =>
         {

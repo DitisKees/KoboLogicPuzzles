@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using KoboLogicPuzzles.Server.Hashi;
 using KoboLogicPuzzles.Server.Placement;
-using KoboLogicPuzzles.Server.Slitherlink;
 
 namespace KoboLogicPuzzles.Server;
 
@@ -124,13 +123,9 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
                 var puzzle = await provider.GetOfflineDefinitionAsync(before, cancellationToken);
                 if (puzzle is null || !filter.Matches(puzzle))
                     continue;
-                var key = puzzle switch
-                {
-                    SlitherlinkDefinition loop => loop.ContentKey(),
-                    FillAPixPuzzleDefinition mosaic => mosaic.ContentKey(),
-                    _ => puzzle.Id,
-                };
-                if (!seenKeys.Add(key) || puzzle is FillAPixPuzzleDefinition && store.HasFillAPixContentProgress(key))
+                var key = puzzle.ProgressKey;
+                if (!seenKeys.Add(key) ||
+                    (puzzle is NonogramPuzzleDefinition or FillAPixPuzzleDefinition && store.HasProgress(key)))
                     continue;
                 puzzles.Add(puzzle);
                 if (puzzles.Count == needed)

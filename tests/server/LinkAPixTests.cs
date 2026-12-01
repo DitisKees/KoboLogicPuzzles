@@ -127,7 +127,8 @@ public sealed class LinkAPixTests
         Assert.Equal(0, dashboard.GetProperty("linkAPix").GetProperty("unstarted").GetInt32());
         Assert.Equal(0, dashboard.GetProperty("linkAPix").GetProperty("solved").GetInt32());
 
-        using var complete = await Upload("44.39.", true);
+        var revision = Assert.Single((await valid.Content.ReadFromJsonAsync<ProgressReceipt>())!.Boards!).Revision;
+        using var complete = await Upload("44.39.", true, revision);
         complete.EnsureSuccessStatusCode();
         dashboard = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
         Assert.Equal(1, dashboard.GetProperty("linkAPix").GetProperty("solved").GetInt32());
@@ -140,8 +141,8 @@ public sealed class LinkAPixTests
             Assert.Equal(1, row.GetProperty("solved").GetInt32());
         });
 
-        Task<HttpResponseMessage> Upload(string marks, bool completed) => http.PostAsJsonAsync("/api/v2/progress",
-            new { schemaVersion = 1, boards = new[] { new { puzzleId = summary.Id, marks, completed } } });
+        Task<HttpResponseMessage> Upload(string marks, bool completed, string? baseRevision = null) => http.PostAsJsonAsync("/api/v2/progress",
+            new { schemaVersion = 1, boards = new[] { new { puzzleId = summary.Id, marks, completed, baseRevision } } });
     }
 
     private static LinkAttribution Attribution(string source) =>

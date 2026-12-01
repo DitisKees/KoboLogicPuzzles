@@ -11,22 +11,14 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            WITH fill_played AS (
-                SELECT coalesce(p.content_key, p.id) AS content_id, max(s.completed) AS completed
-                FROM fill_a_pix_progress s JOIN fill_a_pix_puzzles p ON p.id = s.puzzle_id
-                GROUP BY coalesce(p.content_key, p.id)
-            ), loop_played AS (
-                SELECT p.content_key, max(s.completed) AS completed
-                FROM slitherlink_progress s JOIN slitherlink_puzzles p ON p.id = s.puzzle_id
-                GROUP BY p.content_key
-            )
             SELECT 'nonogram', 'webpbn', 'WebPBN', count(*), count(*) - count(s.puzzle_id),
                 count(*) FILTER (WHERE s.completed = 1), 'collection'
-                FROM catalog p LEFT JOIN progress s ON s.puzzle_id = p.id
+                FROM catalog p LEFT JOIN puzzles d ON d.id = p.id
+                LEFT JOIN progress_revisions s ON s.progress_key = d.progress_key
             UNION ALL
             SELECT 'nonogram', p.source, min(json_extract(p.definition, '$.metadata.sourceName')),
                 count(*), count(*) - count(s.puzzle_id), count(*) FILTER (WHERE s.completed = 1), 'collection'
-                FROM nonogram_collection_puzzles p LEFT JOIN nonogram_collection_progress s ON s.puzzle_id = p.id
+                FROM nonogram_collection_puzzles p LEFT JOIN progress_revisions s ON s.progress_key = p.id
                 GROUP BY p.source
             UNION ALL
             SELECT 'hashi', coalesce(json_extract(p.metadata, '$.attribution.source'), 'bridges'),
@@ -41,16 +33,16 @@ public sealed partial class PuzzleStore
                 CASE p.source WHEN 'janko' THEN 'Janko' WHEN 'grandgames' THEN 'GrandGames'
                     WHEN 'fillapixnet' THEN 'Fill-a-Pix.net' WHEN 'graycell' THEN 'GrayCell' ELSE p.source END,
                 count(DISTINCT coalesce(p.content_key, p.id)),
-                count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.content_id IS NULL),
+                count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.puzzle_id IS NULL),
                 count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.completed = 1), 'collection'
-                FROM fill_a_pix_puzzles p LEFT JOIN fill_played s ON s.content_id = coalesce(p.content_key, p.id)
+                FROM fill_a_pix_puzzles p LEFT JOIN progress_revisions s ON s.progress_key = 'fill-a-pix:' || coalesce(p.content_key, p.id)
                 WHERE p.active = 1 GROUP BY p.source
             UNION ALL
             SELECT 'slitherlink', p.source, min(p.source_name), count(DISTINCT p.content_key),
-                count(DISTINCT p.content_key) FILTER (WHERE s.content_key IS NULL),
+                count(DISTINCT p.content_key) FILTER (WHERE s.puzzle_id IS NULL),
                 count(DISTINCT p.content_key) FILTER (WHERE s.completed = 1),
                 CASE WHEN p.source = $loopy THEN 'generated' ELSE 'collection' END
-                FROM slitherlink_puzzles p LEFT JOIN loop_played s ON s.content_key = p.content_key
+                FROM slitherlink_puzzles p LEFT JOIN progress_revisions s ON s.progress_key = 'slitherlink:' || coalesce(p.content_key, p.id)
                 GROUP BY p.source
             UNION ALL
             SELECT 'nurikabe', p.source, min(p.source_name), count(*), count(*) - count(s.puzzle_id),

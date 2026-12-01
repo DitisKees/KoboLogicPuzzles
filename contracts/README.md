@@ -11,7 +11,9 @@ Kobo Logic Puzzles uses `/api/v2`. Nonogram definitions and saves use their WebP
 | `GET /api/v2/puzzles/{id}` | Retrieve a puzzle definition. Set `includeSolution=true` to request its solution. |
 | `GET /api/v2/puzzles/metadata` | Look up source metadata or ratings for up to 100 typed IDs supplied as repeated `id` parameters. Returns an object keyed by puzzle ID. |
 | `POST /api/v2/offline-queue` | Top up one game’s unstarted cache. Returns `{ puzzles, remaining }`. |
-| `POST /api/v2/progress` | Back up up to 100 changed boards in one transaction. Returns `{ savedCount, backedUpAt }` after commit. |
+| `GET /api/v2/progress` | Return `{ boards }` with one `{ puzzleId, progressKey, revision }` per saved layout. |
+| `POST /api/v2/progress/read` | Read progress for up to 100 puzzle IDs. Include `includePuzzle: true` on entries that need a definition. |
+| `POST /api/v2/progress` | Back up up to 100 changed boards with revision checks in one transaction. Returns `{ savedCount, backedUpAt, boards }` after commit. |
 | `GET /api/v2/restore` | Return `{ puzzle, progress }` records for all games. Supply `game` to restore one game. |
 | `GET /api/v2/hashi/status` | Show Hashi stock, unstarted counts and targets by size, difficulty, and solvability, and generation outcomes for the running server. |
 | `GET /api/v2/slitherlink/status` | Show available sources, generation timeout, and unstarted counts and targets by size, tiling, and difficulty. |
@@ -87,9 +89,11 @@ Slitherlink queue results include the verified solution. The marks string uses `
 
 Galaxies marks contain `width * (height - 1) + height * (width - 1)` characters. Horizontal interior edges come first in row-major order, followed by vertical interior edges in row-major order. `#` is a wall, `x` is an explicitly open edge, and `.` is unmarked. Open and unmarked edges both connect cells. A completed board tiles the grid with connected rotationally symmetric regions. Each region contains all cells incident to its one center and has no internal wall. Queue and restore include the verified solution, which uses only `#` and `x`.
 
-Each restored progress object carries `puzzleId`, `schemaVersion`, `marks`, `completed`, and `backedUpAt`. Restore uses one consistent database snapshot. Restore before the first upload, and keep local edits pending until the server acknowledges the batch. Top up after sending changes so the server can exclude played boards.
+When capabilities include `progressSync: true`, check the progress index on each sync. Send `{ boards: [{ puzzleId, includePuzzle }] }` to `/progress/read` for changed, missing, or unresolved entries. Each result includes the requested `puzzleId`, the shared `progressKey`, and a `progress` object when saved. Progress includes `puzzleId`, `schemaVersion`, `marks`, `completed`, `backedUpAt`, and an opaque `revision`. Publisher IDs for equivalent layouts share a `progressKey`. Definitions include that key and retain their original puzzle ID and publisher metadata.
 
-The KOReader plugin checks v2 capabilities before catalog browsing or sync. It restores games supported by the installed plugin from the combined response. Retriable upstream fetch failures return `502` or `504`.
+Include each local edit's starting revision as `baseRevision` when uploading. An omitted or null revision can create progress for a layout that has no backup. The server checks existing revisions in the same transaction as the write. Each result has `puzzleId`, `progressKey`, `revision`, and `status` of `saved`, `unchanged`, or `conflict`. An identical retry is acknowledged as `unchanged`. A conflict preserves the server copy and lets other valid changes in the batch commit. Keep edits pending until acknowledged and top up after sending changes.
+
+`/restore` still provides a consistent recovery snapshot with puzzle definitions. Use the progress endpoints to resolve aliases and obtain revisions. Retriable upstream fetch failures return `502` or `504`.
 
 Nurikabe uses a row-major marks and solution string with `.` for undecided, `#` for sea, and `x` for white. Clues always have the mark `x`. Complete boards have one connected sea, no 2×2 pool, and correctly sized islands with exactly one clue each. Queue and restore responses include the verified solution. Hashi metadata identifies `bridges` as generated, and Slitherlink metadata identifies `loopy` as generated.
 

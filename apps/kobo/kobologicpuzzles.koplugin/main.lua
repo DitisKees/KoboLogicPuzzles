@@ -142,8 +142,14 @@ function LogicPuzzles:libraryItems(game)
             mandatory = game == "slitherlink" and string.format("%d cells  %s", puzzle.metadata.faceCount, progressLabel)
                 or string.format("%d×%d  %s", puzzle.width, puzzle.height, progressLabel),
             preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game)) and record,
-            callback = function() self:showGame(puzzle.id) end,
+            callback = function()
+                local current = self.store.records[puzzle.id]
+                if current and current.syncConflict then self:reviewConflict(puzzle.id)
+                else self:showGame(puzzle.id) end
+            end,
+            hold_callback = function() self:deleteLocalPuzzle(puzzle.id) end,
         }
+        if record.syncConflict then items[#items].mandatory = "Sync conflict" end
     end
     if #items == 2 then items[#items + 1] = { text = "No offline puzzles yet", select_enabled = false } end
     return items
@@ -178,6 +184,49 @@ function LogicPuzzles:updateLibrary()
     if self.library then
         self.library:switchItemTable(nil, self:libraryItems(), self.library:getFirstVisibleItemIndex())
     end
+end
+
+function LogicPuzzles:deleteLocalPuzzle(id)
+    local record = self.store.records[id]
+    if not record then return end
+    local detail = "\n\nAny server backup is kept."
+    if record.dirty then detail = detail .. " Unsynced moves on this Kobo will be lost." end
+    UIManager:show(ConfirmBox:new{
+        text = 'Delete "' .. Puzzle.title(record.puzzle) .. '" from this Kobo?' .. detail,
+        ok_text = "Delete local puzzle",
+        ok_callback = function()
+            local ok, err = self.store:delete(id)
+            self:updateLibrary()
+            self:updateHome()
+            if not ok then notice(tostring(err)) end
+        end,
+    })
+end
+
+function LogicPuzzles:reviewConflict(id)
+    local record = self.store.records[id]
+    if not record or not record.syncConflict then return end
+    local dialog
+    local function choose(keepLocal)
+        UIManager:close(dialog)
+        local ok, err = self.store:resolveProgress(id, keepLocal)
+        if not ok then return notice(tostring(err)) end
+        self:updateLibrary()
+        self:updateHome()
+        if keepLocal then self:sync() end
+    end
+    dialog = ButtonDialog:new{
+        title = Puzzle.title(record.puzzle) .. "\n" .. (record.syncConflict.missing
+            and "There is no longer a saved copy on the server."
+            or "This Kobo and the server have different progress."),
+        buttons = {
+            {{ text = "Keep this Kobo’s copy", callback = function() choose(true) end }},
+            {{ text = record.syncConflict.missing and "Discard local progress" or "Use server copy",
+                callback = function() choose(false) end }},
+            {{ text = "Decide later", callback = function() UIManager:close(dialog) end }},
+        },
+    }
+    UIManager:show(dialog)
 end
 
 function LogicPuzzles:showGame(id)
@@ -582,6 +631,7 @@ function LogicPuzzles:sync()
         self:updateHome()
         local summary = string.format("%d backed up · %d restored · %d downloaded",
             result.backedUp, result.restored, result.added)
+        if result.updated > 0 then summary = summary .. string.format("\n%d updated from the server", result.updated) end
         for _, game in ipairs(Puzzle.games) do
             local missing = result.shortfalls[game]
             if missing and missing > 0 then
@@ -590,6 +640,14 @@ function LogicPuzzles:sync()
         end
         if result.pending > 0 then
             summary = summary .. string.format("\n%d changed boards are waiting for server support.", result.pending)
+        end
+        local conflicts = 0
+        for _, record in ipairs(self.store:list()) do
+            if record.syncConflict then conflicts = conflicts + 1 end
+        end
+        if conflicts > 0 then
+            summary = summary .. string.format("\n%d sync conflict%s. Open a puzzle marked Sync conflict in its library to choose a copy.",
+                conflicts, conflicts == 1 and "" or "s")
         end
         notice(err and ("Sync incomplete\n" .. summary .. "\n\n" .. tostring(err)) or summary)
     end)
@@ -605,9 +663,11 @@ function LogicPuzzles:browse(beforeId)
         if games.extraCollections and (game == "nonogram" or game == "hashi") then
             query = query .. "&includeCollections=true"
         end
-        local restored, restoreError = Sync.restore(self.store, request, games.extraCollections)
-        if not restored then return notice(restoreError) end
-        if restored > 0 then self:updateLibrary() end
+        if not games.progressSync then
+            local restored, restoreError = Sync.restore(self.store, request, games.extraCollections)
+            if not restored then return notice(restoreError) end
+            if restored > 0 then self:updateLibrary() end
+        end
         local matches = Puzzle.filterMatcher(game, filters)
         local page, err = request("GET", "/puzzles?limit=25&" .. query .. (beforeId and "&beforeId=" .. beforeId or ""),
             nil, "Loading the puzzle catalog…")
@@ -668,8 +728,12 @@ function LogicPuzzles:downloadAndPlay(id, matches, hasBackup)
     local record = self.store.records[id]
     if record and (record.marks or not hasBackup) then return self:showGame(id) end
     self:online(function(request, games)
-        local puzzle, progress
-        if hasBackup then
+        local puzzle, progress, key
+        if games.progressSync then
+            local backup, err = Sync.findProgress(request, id)
+            if not backup then return notice(err) end
+            puzzle, progress, key = backup.puzzle, backup.progress, backup.progressKey
+        elseif hasBackup then
             local backup, err = Sync.findBackup(request, id, games.extraCollections)
             if not backup then return notice(err) end
             puzzle, progress = backup.puzzle, backup.progress
@@ -684,14 +748,26 @@ function LogicPuzzles:downloadAndPlay(id, matches, hasBackup)
             if not puzzle or puzzle.id ~= id then return notice("The server returned an invalid puzzle definition.") end
         end
         if not record and matches and not matches(puzzle) then return notice("This puzzle no longer matches your filters.") end
+        local localId = id
+        if key and not record then
+            for _, candidate in ipairs(self.store:list(Puzzle.game(id))) do
+                if Store.progressKey(candidate) == key then
+                    localId, puzzle = candidate.puzzle.id, candidate.puzzle
+                    break
+                end
+            end
+        end
         local ok, saveError
-        if progress then
+        if progress and key then
+            ok, saveError = self.store:applyProgress(localId, key, progress, puzzle)
+        elseif progress then
             ok, saveError = self.store:restore(puzzle, progress)
         else
             ok, saveError = self.store:download(puzzle)
         end
         if not ok then return notice(saveError) end
-        self:showGame(id)
+        if self.store.records[localId].syncConflict then self:reviewConflict(localId)
+        else self:showGame(localId) end
     end)
 end
 

@@ -64,7 +64,8 @@ public sealed record PuzzleDefinition(
 
 public sealed record ProgressUpdate(int PuzzleId, string Marks, bool Completed);
 
-public sealed record ProgressReceipt(int SavedCount, DateTimeOffset? BackedUpAt);
+public sealed record ProgressReceipt(int SavedCount, DateTimeOffset? BackedUpAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProgressWriteResult[]? Boards = null);
 
 public sealed record SavedProgress(int PuzzleId, string Marks, bool Completed, DateTimeOffset BackedUpAt);
 

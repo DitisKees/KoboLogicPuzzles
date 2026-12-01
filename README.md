@@ -120,7 +120,7 @@ Run `dotnet run --project apps/server -- refresh-fill-a-pix` to refresh manually
 
 The Kobo keeps a configurable number of unstarted puzzles downloaded and retains every in-progress board independently of that limit. The game saves moves locally, including filled cells, crosses, and blanks. It can open and resume downloaded puzzles without a network connection.
 
-**Sync now** uploads changed progress to the home server and tops up the offline queue. The Kobo displays the time of the last successful progress backup and keeps local progress available if the server is unreachable. The weekly catalog refresh runs on the home server independently of Kobo sync.
+**Sync now** pulls changed progress from the home server, backs up local moves, and tops up the offline queue. If two devices edited the same version of a puzzle, the library lets you choose which copy to keep. Hold a library entry to delete its local download. The weekly catalog refresh runs on the home server independently of Kobo sync.
 
 ## Backup and recovery
 
