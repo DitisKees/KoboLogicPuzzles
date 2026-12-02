@@ -1943,7 +1943,15 @@ local function testFillAPixUI()
         return canvas:getPixel(l.gridX + l.cell + x, l.gridY + y)
     end
     UI:forceRePaint()
-    assert(crossedCluePixel(3, 3) == BB.COLOR_DARK_GRAY and crossedCluePixel(l.cell - 3, 3) == BB.COLOR_WHITE)
+    assert(game.frame.clueStates[2] == "open")
+    assert(crossedCluePixel(3, 3) == BB.COLOR_LIGHT_GRAY and crossedCluePixel(l.cell - 3, 3) == BB.COLOR_LIGHT_GRAY)
+    local hasBlackNumber = false
+    for r = 2, l.cell - 2 do
+        for c = 2, l.cell - 2 do
+            if crossedCluePixel(c, r) == BB.COLOR_BLACK then hasBlackNumber = true end
+        end
+    end
+    assert(hasBlackNumber, "An open crossed clue should show a black number")
     local function hasCluePixels()
         for r = 2, l.cell - 2 do
             for c = 2, l.cell - 2 do
@@ -1978,8 +1986,12 @@ local function testFillAPixUI()
     game:changed(game.board:restoreCheckpoint("#xx#x#"))
     UI:forceRePaint()
     assert(game.frame.clueStates[2] == "satisfied")
-    assert(crossedCluePixel(3, 3) == BB.COLOR_DARK_GRAY and crossedCluePixel(l.cell - 3, 3) == BB.COLOR_DARK_GRAY)
-    assert(crossedCluePixel(4, 3) == BB.COLOR_WHITE)
+    for r = 2, l.cell - 2 do
+        for c = 2, l.cell - 2 do
+            assert(crossedCluePixel(c, r) == game.buffers.cross:getPixel(c, r),
+                "A satisfied crossed clue should look like a regular crossed cell")
+        end
+    end
     game:onClose()
     UI:forceRePaint()
     local last = #plugin.library.item_table
