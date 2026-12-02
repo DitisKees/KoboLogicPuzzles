@@ -55,4 +55,29 @@ public sealed class DashboardTests
         Assert.Equal(JsonValueKind.Null, snapshot.GetProperty("hashi").GetProperty("activity").GetProperty("current").ValueKind);
         Assert.True(snapshot.GetProperty("sampledAt").TryGetDateTimeOffset(out _));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SnapshotReportsPuzzleTeamFeedsWhenAutomaticRefreshIsOff(bool enabled)
+    {
+        using var database = new TestDatabase();
+        var next = DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeSeconds();
+        database.Store.SavePuzzleTeamRefresh("nurikabe-daily", next, "proof timed out");
+        using var source = TestData.Source(_ => throw new InvalidOperationException("Unexpected upstream call."));
+        await using var app = ApiTests.CreateApp(database, source,
+            builder => builder.Configuration["PuzzleTeamCollections:Enabled"] = enabled.ToString());
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        var snapshot = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
+        var puzzleTeam = snapshot.GetProperty("puzzleTeam");
+        Assert.Equal(enabled, puzzleTeam.GetProperty("enabled").GetBoolean());
+        Assert.False(puzzleTeam.GetProperty("automaticRefresh").GetBoolean());
+        var slots = puzzleTeam.GetProperty("slots");
+        Assert.Equal(10, slots.EnumerateObject().Select(slot => slot.Value.GetProperty("game").GetString()).Distinct().Count());
+        Assert.Equal("picture", slots.GetProperty("nonogram-picture-daily").GetProperty("series").GetString());
+        var nurikabe = slots.GetProperty("nurikabe-daily");
+        Assert.Equal("proof timed out", nurikabe.GetProperty("result").GetString());
+        Assert.Equal(next, nurikabe.GetProperty("nextCheck").GetDateTimeOffset().ToUnixTimeSeconds());
+    }
 }

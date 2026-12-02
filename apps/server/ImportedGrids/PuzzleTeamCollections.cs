@@ -48,10 +48,12 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
 
     private const string RequestBudget = "puzzle-team";
     internal bool Enabled => configuration.GetValue("PuzzleTeamCollections:Enabled", false);
+    private bool AutomaticRefresh => Enabled && configuration.GetValue("CatalogRefresh:Enabled", true);
 
     internal object Status() => new
     {
         Enabled,
+        AutomaticRefresh,
         Slots = Slots.ToDictionary(slot => slot.Key, slot =>
         {
             var state = store.ReadPuzzleTeamRefresh(slot.Key);
@@ -62,7 +64,7 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!Enabled || !configuration.GetValue("CatalogRefresh:Enabled", true))
+        if (!AutomaticRefresh)
             return;
         while (!stoppingToken.IsCancellationRequested)
         {

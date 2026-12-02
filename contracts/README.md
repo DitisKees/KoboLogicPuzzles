@@ -20,7 +20,7 @@ Kobo Logic Puzzles uses `/api/v2`. Nonogram definitions and saves use their WebP
 | `GET /api/v2/nurikabe/status` | Show available sources, stock by size and difficulty, proof and generation outcomes, and Janko refresh progress. |
 | `GET /api/v2/tents/status`, `GET /api/v2/battleships/status` | Show generator availability, targets and unstarted stock by size and difficulty, generation activity, and Janko refresh progress. |
 | `GET /api/v2/link-a-pix/status` | Show opt-in Link-a-Pix refresh state and proof outcomes for each web collection. |
-| `GET /api/v2/puzzle-team/status` | Show whether Puzzle Team imports are enabled, with the game, cadence, next check, and last outcome for each publisher feed. |
+| `GET /api/v2/puzzle-team/status` | Show whether Puzzle Team imports and automatic refresh are enabled, with the game, cadence, next eligible check, and last outcome for each publisher feed. |
 | `GET /api/v2/dashboard` | Read total, solved, and unstarted puzzle counts by source, source kinds, generation statuses, and the server's sampling time. The read-only web dashboard at `/` uses this endpoint. |
 
 Catalog order is descending WebPBN ID for Nonogram and descending content hash for Hashi. Summaries carry `id`, `game`, dimensions, available metadata, and a `status` of `unstarted`, `started`, or `solved`. Nonogram filters use difficulty on a 1–5 scale in quarter-star increments and numeric WebPBN solvability levels 1–6. Metadata may also include quality on the same star scale. Hashi filters use `easy`, `medium`, `hard`, or `expert` and `basic_logic`, `advanced_logic`, `bounded_lookahead`, `requires_search`, or `unknown`. Malformed filters and cursors from the other game return `400`.

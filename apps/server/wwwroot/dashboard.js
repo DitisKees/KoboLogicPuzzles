@@ -334,6 +334,16 @@ function updateElapsedTime() {
 }
 
 function renderCatalog(catalog, linkAPix, puzzleTeam) {
+    const teamStatus = byId("puzzle-team-status");
+    const automatic = puzzleTeam?.automaticRefresh ?? puzzleTeam?.enabled;
+    if (teamStatus && puzzleTeam) {
+        teamStatus.hidden = false;
+        teamStatus.textContent = !puzzleTeam.enabled
+            ? "Puzzle Team imports are off. Set PuzzleTeamCollections__Enabled=true on the server to enable them."
+            : automatic ? "Puzzle Team refreshes automatically." : "Puzzle Team uses manual refresh.";
+    }
+
+    const teamFeeds = Object.values(puzzleTeam?.slots ?? {});
     const cards = games.map(({ id, name }) => {
         const sources = catalog.filter(row => row.game === id && row.total > 0);
         const card = element("article", "catalog-card");
@@ -361,13 +371,12 @@ function renderCatalog(catalog, linkAPix, puzzleTeam) {
                 card.append(element("p", "catalog-card-detail", `${labels[source]} · ${activity}${unresolved}`));
             }
         }
-        if (puzzleTeam?.enabled) {
-            for (const status of Object.values(puzzleTeam.slots).filter(slot => slot.game === id)) {
-                const next = status.nextCheck ? ` · Next ${new Date(status.nextCheck).toLocaleDateString()}` : "";
-                const label = status.cadence[0].toUpperCase() + status.cadence.slice(1);
-                const series = status.series === "picture" ? " picture" : "";
-                card.append(element("p", "catalog-card-detail", `Puzzle Team · ${label}${series} · ${status.result || "Refresh pending"}${next}`));
-            }
+        for (const feed of teamFeeds.filter(slot => slot.game === id && (puzzleTeam.enabled || slot.result))) {
+            const cadence = label(feed.cadence) + (feed.series === "picture" ? " picture" : "");
+            const next = puzzleTeam.enabled && feed.nextCheck
+                ? ` · ${automatic ? "Next" : "Eligible from"} ${new Date(feed.nextCheck).toLocaleDateString()}` : "";
+            const result = feed.result ? label(feed.result) : automatic ? "Refresh pending" : "Awaiting manual refresh";
+            card.append(element("p", "catalog-card-detail", `Puzzle Team · ${cadence} · ${result}${next}`));
         }
         return card;
     });
