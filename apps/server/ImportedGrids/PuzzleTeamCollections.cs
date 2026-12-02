@@ -116,6 +116,7 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
             var prior = store.ReadPuzzleTeamRefresh(slot.Key);
             activity?.Begin(slot.Slug, "puzzle-team", edition, prior.Result == "verified" && prior.CheckedAt > 0
                 ? DateTimeOffset.FromUnixTimeSeconds(prior.CheckedAt) : null);
+            activity?.Plan(slot.Slug, "puzzle-team", 1, edition);
             try
             {
                 using var response = await http.GetAsync(slot.Url, token);

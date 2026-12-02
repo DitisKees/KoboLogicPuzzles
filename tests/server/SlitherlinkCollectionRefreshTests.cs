@@ -197,7 +197,7 @@ public sealed class SlitherlinkCollectionRefreshTests
 
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while (database.Store.GetSlitherlinkCollectionRefreshState("mindgames") is null ||
-               enabled && database.Store.ReadRefreshAttempt("slitherlink/krazydad/")?.State != "retry scheduled")
+               enabled && app.Services.GetRequiredService<RefreshActivity>().Read("slitherlink", "krazydad")?.State != "retry scheduled")
             await Task.Delay(20, deadline.Token);
         using var http = app.GetTestClient();
         var snapshot = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");

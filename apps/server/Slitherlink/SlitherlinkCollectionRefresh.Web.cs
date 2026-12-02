@@ -25,12 +25,13 @@ internal sealed partial class SlitherlinkCollectionRefresh
             .Where(link => JankoPuzzleLink().IsMatch(link)).Distinct().ToArray();
         if (boards.Length == 0)
             throw new InvalidDataException("The Janko index has no Slitherlink puzzles.");
-        foreach (var path in boards)
+        var remaining = boards.Select(path => new Uri(JankoIndex, path))
+            .Where(url => store.GetSlitherlinkCollectionRefreshState($"{Janko}/{Path.GetFileName(url.AbsolutePath)}") is null)
+            .ToArray();
+        activity?.Plan("slitherlink", Janko, remaining.Length);
+        foreach (var url in remaining)
         {
-            var url = new Uri(JankoIndex, path);
             var resource = $"{Janko}/{Path.GetFileName(url.AbsolutePath)}";
-            if (store.GetSlitherlinkCollectionRefreshState(resource) is not null)
-                continue;
             try
             {
                 var document = await ReadHtmlAsync(url, PuzzlePageDelay, token);

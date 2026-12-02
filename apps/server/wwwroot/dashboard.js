@@ -380,8 +380,12 @@ function renderRefreshes(refreshes) {
         const modes = new Set(feeds.map(feed => feed.mode));
         const issues = feeds.filter(feed => refreshProblems.has(feed.operationalStatus ?? feed.result)).length;
         const latest = Math.max(0, ...feeds.filter(feed => feed.lastSuccess).map(feed => Date.parse(feed.lastSuccess)));
-        const activity = issues > 0 ? `${number.format(issues)} ${issues === 1 ? "issue" : "issues"}`
-            : latest > 0 ? `Checked ${refreshDate.format(latest)}` : "";
+        const active = feeds.filter(feed => ["importing", "refreshing"].includes(feed.operationalStatus)).length;
+        const singleStatus = feeds.length === 1 && feeds[0].operationalStatus !== feeds[0].mode
+            ? label(feeds[0].operationalStatus ?? feeds[0].result ?? "pending") : "";
+        const activity = singleStatus || (issues > 0 ? `${number.format(issues)} ${issues === 1 ? "issue" : "issues"}`
+            : active > 0 ? `${number.format(active)} active`
+            : latest > 0 ? `Checked ${refreshDate.format(latest)}` : "");
         const note = pause ? `Paused until ${refreshDate.format(new Date(pause))}`
             : [modes.size === 1 ? label(feeds[0].mode) : "", activity].filter(Boolean).join(" · ");
         summary.append(element("strong", "", feeds[0].sourceName));
@@ -422,7 +426,10 @@ function refreshTable(feeds) {
         const result = feed.operationalStatus ? label(feed.operationalStatus) : feed.result ? label(feed.result) : feed.progress && !feed.nextCheck ? "Checkpoint saved"
             : feed.checkedAt ? "Checked" : feed.mode === "automatic" || feed.mode === "bundled" ? "Pending" : label(feed.mode);
         status.append(element("span", "", result));
-        const details = [feed.progress, feed.processed > 0 ? `${number.format(feed.processed)} processed · ${number.format(feed.added)} added · ${number.format(feed.duplicates)} duplicates` : "", feed.rejected > 0 ? `${number.format(feed.rejected)} rejected` : "",
+        const attemptProgress = feed.attemptTotal > 0
+            ? `${number.format(feed.processed)} of ${number.format(feed.attemptTotal)} processed (${Math.min(100, Math.floor(feed.processed / feed.attemptTotal * 100))}%)`
+            : feed.processed > 0 ? `${number.format(feed.processed)} processed` : "";
+        const details = [feed.progress, attemptProgress ? `${attemptProgress} · ${number.format(feed.added)} added · ${number.format(feed.duplicates)} duplicates` : "", feed.rejected > 0 ? `${number.format(feed.rejected)} rejected` : "",
             feed.inconclusive > 0 ? `${number.format(feed.inconclusive)} inconclusive` : ""].filter(Boolean);
         if (feed.mode === "disabled" && result !== "Disabled") details.push("Refresh disabled");
         if (details.length) status.append(element("small", "", details.join(" · ")));

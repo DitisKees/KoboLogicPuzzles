@@ -84,6 +84,7 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
         data.Position = 0;
         var entries = await JsonSerializer.DeserializeAsync<GalaxiesEntry[]>(data, JsonSerializerOptions.Web, token)
             ?? throw new InvalidDataException("Missing Galaxies collection entries.");
+        activity?.Plan("galaxies", source.Source, entries.Length);
         var added = 0;
         foreach (var entry in entries.OrderByDescending(entry => entry.Width * entry.Height))
         {
@@ -161,8 +162,10 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
             .Where(href => JankoPuzzleLink().IsMatch(href)).Distinct().OrderBy(href => href, StringComparer.Ordinal).ToArray();
         if (links.Length == 0)
             throw new InvalidDataException("The Janko Galaxies catalog contains no numbered pages.");
+        var remaining = links.Where(link => string.CompareOrdinal(link, cursor) > 0).ToArray();
+        tracker?.Plan("galaxies", "janko", remaining.Length);
         var added = 0;
-        foreach (var link in links.Where(link => string.CompareOrdinal(link, cursor) > 0))
+        foreach (var link in remaining)
         {
             token.ThrowIfCancellationRequested();
             var url = new Uri(Janko, link);

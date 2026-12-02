@@ -63,6 +63,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             if (refresh is null || store.ReadExtraCollectionRefresh(resource).CompletedAt != 0)
                 continue;
             activity?.Begin(RefreshActivity.Game(group.Key.Game), group.Key.Source);
+            activity?.Plan(RefreshActivity.Game(group.Key.Game), group.Key.Source, group.Count());
             foreach (var board in group)
                 if (ImportedGrid.Store(store, board.Game, board.Width, board.Height, board.Clues,
                     board.Title, board.Attribution, token, board.Solution))
@@ -89,6 +90,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             ?? throw new InvalidOperationException($"Missing bundled puzzle pack {pack.Name}.");
         var boards = await JsonSerializer.DeserializeAsync<BundledPuzzle[]>(stream, JsonSerializerOptions.Web, token)
             ?? throw new InvalidDataException($"Missing entries in puzzle pack {pack.Name}.");
+        activity?.Plan(RefreshActivity.Game(pack.Game), pack.Source, boards.Length);
         var added = 0;
         foreach (var board in boards)
         {

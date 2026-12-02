@@ -5,7 +5,7 @@ namespace KoboLogicPuzzles.Server;
 
 internal sealed record RefreshAttempt(DateTimeOffset AttemptedAt, string State, DateTimeOffset? RetryAt = null,
     string? Error = null, DateTimeOffset? SuccessfulAt = null, int Processed = 0, int Added = 0,
-    int Duplicates = 0, int Rejected = 0, int Inconclusive = 0, string? Position = null, DateTimeOffset? NextEligibleAt = null);
+    int Duplicates = 0, int Rejected = 0, int Inconclusive = 0, string? Position = null, DateTimeOffset? NextEligibleAt = null, int? Total = null);
 
 // Keep attempt telemetry separate from the importer's authoritative catalog/checkpoint state.
 public sealed class RefreshActivity(PuzzleStore store, IConfiguration config, TimeProvider time)
@@ -23,7 +23,7 @@ public sealed class RefreshActivity(PuzzleStore store, IConfiguration config, Ti
         config.GetValue($"CatalogRefresh:Sources:{(source == "wikimedia-tentaisho" ? "wikimedia-commons" : source)}", true);
 
     internal bool Allowed(string source) => Allowed(config, source);
-    private static string Key(string game, string source, string? edition) => $"{game}/{source}/{edition}";
+    internal static string Key(string game, string source, string? edition) => $"{game}/{source}/{edition}";
 
     internal RefreshAttempt? Read(string game, string source, string? edition = null)
     {
@@ -32,6 +32,27 @@ public sealed class RefreshActivity(PuzzleStore store, IConfiguration config, Ti
             return current;
         var saved = store.ReadRefreshAttempt(key);
         return saved?.State == "running" ? saved with { State = "interrupted" } : saved;
+    }
+
+    internal IReadOnlyDictionary<string, RefreshAttempt> Snapshot()
+    {
+        var result = store.ReadRefreshAttempts();
+        foreach (var (key, attempt) in result.ToArray())
+            if (attempt.State == "running")
+                result[key] = attempt with { State = "interrupted" };
+        foreach (var (key, attempt) in running)
+            result[key] = attempt;
+        return result;
+    }
+
+    internal void Plan(string game, string source, int total, string? edition = null)
+    {
+        var key = Key(game, source, edition);
+        if (!running.TryGetValue(key, out var attempt))
+            return;
+        var next = attempt with { Total = total };
+        store.SaveRefreshAttempt(key, next);
+        running[key] = next;
     }
 
     internal void Begin(string game, string source, string? edition = null, DateTimeOffset? previousSuccess = null)
@@ -104,6 +125,19 @@ public sealed partial class PuzzleStore
         command.CommandText = "SELECT state FROM refresh_activity WHERE feed = $feed";
         command.Parameters.AddWithValue("$feed", key);
         return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<RefreshAttempt>(json, Json) : null;
+    }
+
+    internal Dictionary<string, RefreshAttempt> ReadRefreshAttempts()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT feed, state FROM refresh_activity";
+        using var reader = command.ExecuteReader();
+        var result = new Dictionary<string, RefreshAttempt>(StringComparer.Ordinal);
+        while (reader.Read())
+            if (JsonSerializer.Deserialize<RefreshAttempt>(reader.GetString(1), Json) is { } state)
+                result[reader.GetString(0)] = state;
+        return result;
     }
 
     internal void SaveRefreshAttempt(string key, RefreshAttempt state)

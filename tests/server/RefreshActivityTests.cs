@@ -14,6 +14,7 @@ public sealed class RefreshActivityTests
         tracker.Finish("slitherlink", "krazydad", successful: true);
         var success = tracker.Read("slitherlink", "krazydad")!.SuccessfulAt;
         tracker.Begin("slitherlink", "krazydad");
+        tracker.Plan("slitherlink", "krazydad", 10);
         tracker.Progress("slitherlink", "krazydad", added: 2, rejected: 1, position: "Altair");
         tracker.Fail("slitherlink", "krazydad", new HttpRequestException("Connection failed."), TimeSpan.FromHours(1));
         var restarted = new RefreshActivity(database.Store, config, TimeProvider.System);
@@ -21,6 +22,8 @@ public sealed class RefreshActivityTests
         Assert.Equal("retry scheduled", state.State);
         Assert.Equal(success, state.SuccessfulAt);
         Assert.Equal(3, state.Processed);
+        Assert.Equal(10, state.Total);
+        Assert.Equal(state, restarted.Snapshot()["slitherlink/krazydad/"]);
         Assert.Equal("Altair", state.Position);
         Assert.Equal("Connection failed.", state.Error);
         Assert.NotNull(state.RetryAt);

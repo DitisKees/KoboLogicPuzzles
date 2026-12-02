@@ -29,6 +29,7 @@ internal sealed partial class NurikabeCollections(PuzzleStore store, NurikabeImp
             return 0;
 
         activity?.Begin("nurikabe", "janko");
+        activity?.Plan("nurikabe", "janko", PalmerMebaneIds.Length - cursor);
         var imported = 0;
         for (var index = cursor; index < PalmerMebaneIds.Length; index++)
         {
