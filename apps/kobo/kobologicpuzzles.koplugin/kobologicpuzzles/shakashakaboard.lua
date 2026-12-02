@@ -142,12 +142,15 @@ end
 
 function Shakashaka:checkSolution()
     local errors, remaining = 0, 0
+    local first
     for index, mark in ipairs(self.cells) do
         local answer = self.solution:sub(index, index)
-        if mark ~= "." and mark ~= answer then errors = errors + 1
+        if mark ~= "." and mark ~= answer then
+            errors = errors + 1
+            first = first or index
         elseif mark == "." and answer ~= "." and answer ~= "x" then remaining = remaining + 1 end
     end
-    return errors, remaining
+    return errors, remaining, first and { index = first }
 end
 
 function Shakashaka.progress(puzzle, marks)

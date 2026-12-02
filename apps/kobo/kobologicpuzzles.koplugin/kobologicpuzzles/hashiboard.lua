@@ -247,11 +247,15 @@ function Board:redoStroke() return self:replay(self.redo, self.undo, false) end
 
 function Board:checkSolution()
     local errors = 0
+    local first
     for i, mark in ipairs(self.states) do
         local required = self.puzzle.solution[i]
-        if self.counts[i] > required or (mark == "x" and required > 0) then errors = errors + 1 end
+        if self.counts[i] > required or (mark == "x" and required > 0) then
+            errors = errors + 1
+            first = first or i
+        end
     end
-    return errors, self.complete
+    return errors, self.complete, first and { edge = first }
 end
 
 return Board

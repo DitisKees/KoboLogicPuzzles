@@ -423,6 +423,7 @@ function Game:paintTo(bb)
     -- KOReader may repaint after dismissing a dialog. Copy the whole background so
     -- cached cells also replace pixels that were covered by an overlay.
     bb:blitFrom(canvas)
+    self:paintCheckTarget(bb)
 end
 
 function Game:showClues(row, column)
@@ -465,15 +466,37 @@ function Game:showCheckpoint()
     UIManager:show(dialog)
 end
 
+function Game:showCheckResult(message, firstError)
+    if not firstError then
+        UIManager:show(InfoMessage:new{ text = message })
+        return
+    end
+    local dialog
+    dialog = ButtonDialog:new{
+        title = message,
+        modal = true,
+        buttons = {{
+            { text = "Close", callback = function() UIManager:close(dialog) end },
+            { text = "Show error", callback = function()
+                UIManager:close(dialog)
+                self.checkTarget = firstError
+                local x1, y1, x2, y2 = self:moveBounds(firstError)
+                self:revealPosition((x1 + x2) / 2, (y1 + y2) / 2)
+            end },
+        }},
+    }
+    UIManager:show(dialog)
+end
+
 function Game:checkSolution()
     if not self.board.solution then return self.fetchSolution(self) end
-    local errors, remaining = self.board:checkSolution()
+    local errors, remaining, firstError = self.board:checkSolution()
     local message
     if errors == 1 then message = "1 marked cell disagrees with the solution."
     elseif errors > 1 then message = string.format("%d marked cells disagree with the solution.", errors)
     elseif remaining > 0 then message = "No mistakes so far."
     else message = "Your grid matches the solution." end
-    UIManager:show(InfoMessage:new{ text = message })
+    self:showCheckResult(message, firstError)
 end
 
 function Game:viewChanged()
@@ -529,6 +552,8 @@ end
 
 function Game:changed(changes, refreshAll)
     if not changes then return end
+    refreshAll = refreshAll or self.checkTarget ~= nil
+    self.checkTarget = nil
     self.pendingSave = true
     local complete = self.board:isComplete()
     if self.suspended then
@@ -580,6 +605,101 @@ function Game:moveViewport(row, column)
     UIManager:setDirty(self, "ui")
 end
 
+function Game:boardView()
+    local l = self.layout
+    return l.gridX - (self.column - 1) * l.cell, l.gridY - (self.row - 1) * l.cell, l.cell,
+        rectangle(l.gridX, l.gridY, l.columns * l.cell, l.rows * l.cell)
+end
+
+function Game:moveBounds(change)
+    -- Cell bounds and edge endpoints use board coordinates before scaling.
+    local row, column = change.row, change.column
+    if change.index then
+        local width = self.board.width
+        row, column = math.floor((change.index - 1) / width) + 1, (change.index - 1) % width + 1
+    end
+    return column - 1, row - 1, change.right or column, change.bottom or row
+end
+
+function Game:revealPosition(x, y)
+    local ox, oy, scale, area = self:boardView()
+    local row, column = self.row, self.column
+    local px, py = ox + x * scale, oy + y * scale
+    if px < area.x or px >= area.x + area.w then
+        column = column + math.floor((px - area.x - area.w / 2) / scale + 0.5)
+    end
+    if py < area.y or py >= area.y + area.h then
+        row = row + math.floor((py - area.y - area.h / 2) / scale + 0.5)
+    end
+    self.overview = false
+    self:moveViewport(row, column)
+end
+
+function Game:paintCheckTarget(bb)
+    if self.overview or not self.checkTarget then return end
+    local x1, y1, x2, y2, segment = self:moveBounds(self.checkTarget)
+    local ox, oy, scale, area = self:boardView()
+    local left, top = ox + math.min(x1, x2) * scale, oy + math.min(y1, y2) * scale
+    local right, bottom = ox + math.max(x1, x2) * scale, oy + math.max(y1, y2) * scale
+    if segment then
+        if x1 ~= x2 and y1 ~= y2 then
+            -- On a diagonal edge, mark the midpoint without covering its line.
+            local x, y = (left + right) / 2, (top + bottom) / 2
+            local radius = math.max(4, math.floor(math.sqrt((right - left)^2 + (bottom - top)^2) / 4))
+            left, right, top, bottom = x - radius, x + radius, y - radius, y + radius
+        else
+            local padding = math.max(3, math.floor(math.min(12, (right - left + bottom - top) / 5)))
+            left, right, top, bottom = left - padding, right + padding, top - padding, bottom + padding
+        end
+    else
+        left, right, top, bottom = left + 2, right - 1, top + 2, bottom - 1
+    end
+    left, top = math.max(area.x, math.floor(left)), math.max(area.y, math.floor(top))
+    right, bottom = math.min(area.x + area.w, math.ceil(right)), math.min(area.y + area.h, math.ceil(bottom))
+    local width, height = right - left, bottom - top
+    if width >= 5 and height >= 5 then
+        local weight = math.min(2, math.floor((math.min(width, height) - 3) / 2))
+        bb:paintBorder(left, top, width, height, weight + 1, BB.COLOR_WHITE)
+        bb:paintBorder(left + 1, top + 1, width - 2, height - 2, weight, BB.COLOR_BLACK)
+    end
+end
+
+local function segmentSpan(a, b, low, high)
+    if a == b then return 0, 1 end
+    local first, last = (low - a) / (b - a), (high - a) / (b - a)
+    return math.min(first, last), math.max(first, last)
+end
+
+function Game:followUndo(changes)
+    if self.overview then return end
+    local ox, oy, scale, area = self:boardView()
+    local left, top = (area.x - ox) / scale, (area.y - oy) / scale
+    local right, bottom = left + area.w / scale, top + area.h / scale
+    local cx, cy = (left + right) / 2, (top + bottom) / 2
+    local nearestX, nearestY, distance
+    for _, change in ipairs(changes) do
+        local x1, y1, x2, y2, segment = self:moveBounds(change)
+        if math.max(x1, x2) >= left and math.min(x1, x2) < right
+            and math.max(y1, y2) >= top and math.min(y1, y2) < bottom then
+            if not segment and x2 > left and y2 > top then return end
+            if segment then
+                local xStart, xEnd = segmentSpan(x1, x2, left, right)
+                local yStart, yEnd = segmentSpan(y1, y2, top, bottom)
+                if math.max(0, xStart, yStart) <= math.min(1, xEnd, yEnd) then return end
+            end
+        end
+        local x, y = (x1 + x2) / 2, (y1 + y2) / 2
+        local offset = (x - cx)^2 + (y - cy)^2
+        if not distance or offset < distance or offset == distance and (y < nearestY or y == nearestY and x < nearestX) then
+            nearestX, nearestY, distance = x, y, offset
+        end
+    end
+    if distance then
+        self:revealPosition(nearestX, nearestY)
+        return true
+    end
+end
+
 function Game:onButton(action)
     self:finishCycleTap()
     if action == "library" then return self:onClose() end
@@ -595,9 +715,11 @@ function Game:onButton(action)
     elseif action == "overview" then
         self.overview = not self.overview
         UIManager:setDirty(self, "ui")
-    elseif action == "undo" or action == "redo" then
-        if action == "undo" then self:changed(self.board:undoStroke())
-        else self:changed(self.board:redoStroke()) end
+    elseif action == "undo" then
+        local changes = self.board:undoStroke()
+        if changes then self:changed(changes, self:followUndo(changes)) end
+    elseif action == "redo" then
+        self:changed(self.board:redoStroke())
     elseif action == "minus" or action == "plus" then
         local zoom = self.zoom + (action == "plus" and 1 or -1)
         if zoom >= Viewport.minZoom and zoom <= Viewport.maxZoom then

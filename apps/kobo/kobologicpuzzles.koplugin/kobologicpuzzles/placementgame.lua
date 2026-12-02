@@ -123,20 +123,29 @@ function PlacementGame:paintCell(bb, mark, row, col, full, index, shape)
     if clue ~= "." then bb:paintRect(x + 2, y + 2, cell - 3, cell - 3, BB.COLOR_GRAY_D) end
 
     if clue == "t" then
-        for dy = 0, 2 * radius - 1 do
-            local half = math.floor(dy / 2)
-            bb:paintRect(cx - half, cy - radius + dy, 2 * half + 1, 1, color)
-        end
-        bb:paintRect(cx - 1, cy + radius - 1, 3, 2, color)
+        local trunk = math.max(1, math.floor(radius / 4))
+        local crown = math.max(1, math.floor(2 * radius / 3))
+        local branch = math.max(1, math.floor(radius / 2))
+        bb:paintRect(cx - trunk, cy, 2 * trunk + 1, radius + 1, color)
+        bb:paintCircle(cx, cy - crown, radius, color)
+        bb:paintCircle(cx - branch, cy, crown, color)
+        bb:paintCircle(cx + branch, cy, crown, color)
     elseif mark == "#" and self.tents then
-        local weight = math.max(1, math.floor(cell / 18))
-        for dy = 0, 2 * radius - 1 do
-            local half = math.floor(dy / 2)
-            bb:paintRect(cx - half, cy - radius + dy, weight, 1, color)
-            bb:paintRect(cx + half, cy - radius + dy, weight, 1, color)
+        local peak = cx - math.floor(radius / 3)
+        local ridge = math.max(1, math.floor(radius * 0.9))
+        for dy = 0, 2 * radius do
+            local yLine = cy - radius + dy
+            local wall = math.floor(0.65 * dy)
+            local right = peak + ridge + math.floor(dy / 2)
+            bb:paintRect(peak - wall, yLine, right - peak + wall + 1, 1, color)
+            if dy > 0 and dy < 2 * radius and right > peak + wall + 1 then
+                bb:paintRect(peak + wall + 1, yLine, right - peak - wall - 1, 1, BB.COLOR_DARK_GRAY)
+            end
+            if dy >= radius then
+                local door = math.floor((dy - radius) / 3)
+                bb:paintRect(peak - door, yLine, 2 * door + 1, 1, BB.COLOR_WHITE)
+            end
         end
-        bb:paintRect(cx - radius, cy + radius, 2 * radius + 1, weight, color)
-        bb:paintRect(cx, cy + 1, weight, radius, color)
     elseif mark == "x" then
         bb:paintRect(cx - radius, cy, 2 * radius + 1, 1, BB.COLOR_GRAY_5)
         if not self.tents then bb:paintRect(cx - radius + 1, cy + 2, 2 * radius - 1, 1, BB.COLOR_GRAY_5) end

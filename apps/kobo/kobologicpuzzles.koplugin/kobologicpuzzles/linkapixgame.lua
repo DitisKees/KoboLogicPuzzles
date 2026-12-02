@@ -187,7 +187,7 @@ function LinkGame:onHold(_, gesture)
 end
 
 function LinkGame:checkSolution()
-    local errors, remaining = self.board:checkSolution()
+    local errors, remaining, firstError = self.board:checkSolution()
     if not errors and self.fetchSolution then return self.fetchSolution(self) end
     local text
     if not errors then text = "No saved solution is available."
@@ -195,7 +195,7 @@ function LinkGame:checkSolution()
     elseif errors > 1 then text = string.format("%d marked cells disagree with the solution.", errors)
     elseif remaining > 0 then text = "No mistakes so far."
     else text = "Your paths match the solution." end
-    UIManager:show(InfoMessage:new{ text = text })
+    self:showCheckResult(text, firstError)
 end
 
 function LinkGame:onButton(action)

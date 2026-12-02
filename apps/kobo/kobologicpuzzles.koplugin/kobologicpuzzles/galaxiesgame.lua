@@ -1,6 +1,5 @@
 local Device = require("device")
 local Geom = require("ui/geometry")
-local InfoMessage = require("ui/widget/infomessage")
 local LoopGame = require("kobologicpuzzles/slitherlinkgame")
 local Render = require("kobologicpuzzles/galaxiesrender")
 local UIManager = require("ui/uimanager")
@@ -20,6 +19,16 @@ function GalaxiesGame:graphLabel()
     end
     return string.format("%d×%d  ·  %s", puzzle.width, puzzle.height,
         puzzle.metadata.picture and "Close symmetric regions to reveal the picture" or "Close one symmetric region per center")
+end
+
+function GalaxiesGame:moveBounds(change)
+    local board = self.board
+    local first = board:edgeCells(change.edge)
+    local x, y = (first - 1) % board.width, math.floor((first - 1) / board.width)
+    if change.edge <= board.width * (board.height - 1) then
+        return x, y + 1, x + 1, y + 1, true
+    end
+    return x + 1, y, x + 1, y + 1, true
 end
 
 function GalaxiesGame:paintGraph(graph, x, y, scale, _, full)
@@ -153,14 +162,15 @@ function GalaxiesGame:cancelSingleTouch()
 end
 
 function GalaxiesGame:checkSolution()
-    local message = "No saved solution is available."
+    local message, firstError = "No saved solution is available."
     if self.board.solution then
-        local errors, remaining = self.board:checkSolution()
+        local errors, remaining, location = self.board:checkSolution()
+        firstError = location
         message = errors == 1 and "1 marked edge disagrees with the solution."
             or errors > 1 and string.format("%d marked edges disagree with the solution.", errors)
             or remaining > 0 and "No mistakes in the edges marked so far." or "Your regions match the solution."
     end
-    UIManager:show(InfoMessage:new{ text = message })
+    self:showCheckResult(message, firstError)
 end
 
 return GalaxiesGame

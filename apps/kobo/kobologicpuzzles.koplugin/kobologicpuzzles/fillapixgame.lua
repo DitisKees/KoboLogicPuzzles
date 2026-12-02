@@ -25,13 +25,17 @@ function FillAPixGame:paintCell(bb, mark, row, column, full, index, clueState)
     local layout = self.layout
     local cell = layout.cell
     local x, y = layout.gridX + column * cell, layout.gridY + row * cell
-    -- A gray numbered cell is crossed out, leaving room for the clue itself.
-    if mark == "x" then bb:paintRect(x + 2, y + 2, cell - 3, cell - 3, BB.COLOR_LIGHT_GRAY) end
     local satisfied = clueState == "satisfied"
+    if mark == "x" then
+        for offset = 2, cell - 2 do
+            bb:paintRect(x + offset, y + offset, 1, 1, BB.COLOR_DARK_GRAY)
+            if satisfied then bb:paintRect(x + cell - offset, y + offset, 1, 1, BB.COLOR_DARK_GRAY) end
+        end
+    end
     local color = mark == "#" and BB.COLOR_WHITE or satisfied and BB.COLOR_GRAY_5 or BB.COLOR_BLACK
     if clueState == "conflict" then bb:paintBorder(x + 2, y + 2, cell - 3, cell - 3, 2, color) end
     Game.paintText(bb, tostring(self.board.puzzle.clues[index]), self.gridClueFace,
-        Geom:new{ x = x + 2, y = y + 2, w = cell - 3, h = cell - 3 }, color, false, satisfied)
+        Geom:new{ x = x + 2, y = y + 2, w = cell - 3, h = cell - 3 }, color, false, satisfied and mark ~= "x")
 end
 
 function FillAPixGame:showClues(row, column)
@@ -54,7 +58,16 @@ function FillAPixGame:checkSolution()
         or board.conflicts == 1 and "1 clue conflicts with your marks."
         or board.conflicts > 1 and string.format("%d clues conflict with your marks.", board.conflicts)
         or string.format("No conflicts so far. Clues still open: %d.", board.unfinished)
-    UIManager:show(InfoMessage:new{ text = message })
+    local firstError
+    if board.conflicts > 0 then
+        for index = 1, #board.cells do
+            if board.clueStates[index] == "conflict" then
+                firstError = { index = index }
+                break
+            end
+        end
+    end
+    self:showCheckResult(message, firstError)
 end
 
 function FillAPixGame:onButton(action)

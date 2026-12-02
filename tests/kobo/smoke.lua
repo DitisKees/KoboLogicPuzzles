@@ -1707,9 +1707,19 @@ local function testHashiUI()
     tap(0, 3)
     assert(game.board.states[1] == "x")
     verifyPatch("Explicit no bridge")
+    game:changed(game.board:edit(1, 18, "noBridge"))
+    UI:forceRePaint()
+    local beforeCheck = BB.tostring(device.screen.bb)
+    game:moveViewport(30, 30)
     game:onButton("check")
-    assert(UI:getTopmostVisibleWidget().text == "1 marked edge disagrees with the solution.")
-    UI:close(UI:getTopmostVisibleWidget())
+    local check = UI:getTopmostVisibleWidget()
+    assert(check.title == "2 marked edges disagree with the solution.")
+    assert(check.buttons[1][2].text == "Show error")
+    check.buttons[1][2].callback()
+    assert(game.checkTarget.edge == 1 and game.row == 1 and game.column == 1)
+    UI:forceRePaint()
+    assert(BB.tostring(device.screen.bb) ~= beforeCheck)
+    game:onButton("undo")
     game:onButton("checkpoint")
     UI:getTopmostVisibleWidget().buttons[1][1].callback()
     UI:close(UI:getTopmostVisibleWidget())
@@ -1762,6 +1772,7 @@ local function testHashiUI()
     game:onGesture{ ges = "tap", pos = offset(firstIsland, short, 0) }
     assert(game.board.states[1] == "x" and game.board.states[2] == "1")
     game:moveViewport(1, 4)
+    UI:forceRePaint()
     local westSource = point(3, 0)
     local westEnd = offset(westSource, -cell, 0)
     game:onGesture{ ges = "touch", pos = westSource }
@@ -1769,9 +1780,14 @@ local function testHashiUI()
     game:onGesture{ ges = "hold_pan", start_pos = westSource, pos = westEnd }
     game:onGesture{ ges = "hold_release", pos = westEnd }
     assert(game.column == 4 and game.board.states[2] == "2")
+    verifyPatch("Bridge to an island outside the view")
+    assert(game.frame.bridgeClues[3].id == 1 and game.frame.bridgeClues[3].status == 0)
     game:onButton("undo")
+    verifyPatch("Off-screen clue status after undo")
+    assert(game.frame.bridgeClues[3].status == -1)
+    game:moveViewport(30, 30)
     game:onButton("undo")
-    assert(game.board:marks() == marks)
+    assert(game.board:marks() == marks and game.row == 1 and game.column == 1)
     game:moveViewport(1, 1)
 
     local emptyStart, emptyEnd = point(13, 13), point(7, 7)
@@ -1923,6 +1939,11 @@ local function testFillAPixUI()
     game:onButton("redo")
     assert(game.board:marks() == "#x.#..")
     local l, canvas = game.layout, game.buffers.screen
+    local function crossedCluePixel(x, y)
+        return canvas:getPixel(l.gridX + l.cell + x, l.gridY + y)
+    end
+    UI:forceRePaint()
+    assert(crossedCluePixel(3, 3) == BB.COLOR_DARK_GRAY and crossedCluePixel(l.cell - 3, 3) == BB.COLOR_WHITE)
     local function hasCluePixels()
         for r = 2, l.cell - 2 do
             for c = 2, l.cell - 2 do
@@ -1954,6 +1975,11 @@ local function testFillAPixUI()
     game:onButton("undo")
     assert(game.board:isComplete())
     UI:close(UI:getTopmostVisibleWidget())
+    game:changed(game.board:restoreCheckpoint("#xx#x#"))
+    UI:forceRePaint()
+    assert(game.frame.clueStates[2] == "satisfied")
+    assert(crossedCluePixel(3, 3) == BB.COLOR_DARK_GRAY and crossedCluePixel(l.cell - 3, 3) == BB.COLOR_DARK_GRAY)
+    assert(crossedCluePixel(4, 3) == BB.COLOR_WHITE)
     game:onClose()
     UI:forceRePaint()
     local last = #plugin.library.item_table
@@ -2066,23 +2092,35 @@ local function testSlitherlinkUI()
     assert(fresh.records[puzzle.id].completed)
 end
 
-local function assertCheck(game, expected)
+local function assertCheck(game, expected, show)
     game:onButton("check")
     local popup = UI:getTopmostVisibleWidget()
-    assert(popup.text == expected, tostring(popup.text))
-    UI:close(popup)
+    local message = popup.title or popup.text
+    assert(message == expected, tostring(message))
+    if show then
+        assert(popup.buttons[1][2].text == "Show error")
+        popup.buttons[1][2].callback()
+    else
+        UI:close(popup)
+    end
 end
 
 local function testNurikabe()
     local prefix = "nurikabe-"
     local puzzle = { id = prefix .. string.rep("a", 64), game = "nurikabe", schemaVersion = 1,
-        title = "Island fixture", width = 2, height = 2, clues = { 1, 0, 0, 0 }, solution = "x###",
+        title = "Island fixture", width = 2, height = 2, clues = { 2, 0, 0, 0 }, solution = "xx##",
         metadata = { source = "local", sourceName = "KoboLogicPuzzles", sourceKind = "generated",
             difficulty = "easy", solvability = "basic_logic" } }
     assert(Puzzle.fromWire(puzzle))
     assert(not Nurikabe.validMarks(puzzle, ".###", true))
     assert(not Nurikabe.validMarks(puzzle, "xxxx", true))
-    assert(Nurikabe.validMarks(puzzle, "x###", true))
+    assert(not Nurikabe.validMarks(puzzle, "x###", true))
+    assert(Nurikabe.validMarks(puzzle, "xx##", true))
+    local white = Nurikabe:new({ width = 2, height = 2, clues = puzzle.clues })
+    white:beginStroke(1, 2, "x")
+    assert(white:finishStroke() and white:marks() == "xx##" and white:isComplete())
+    assert(white:undoStroke() and white:marks() == "x..." and not white:isComplete())
+    assert(white:redoStroke() and white:marks() == "xx##" and white:isComplete())
     local island = Nurikabe:new({ width = 3, height = 1, clues = { 2, 0, 0 }, solution = "xx#" }, "x.#")
     local errors, remaining = island:checkSolution()
     assert(errors == 0 and remaining == 1)
@@ -2097,8 +2135,8 @@ local function testNurikabe()
         for col = 1, 50 do
             local index = (row - 1) * 50 + col
             local island = row % 2 == 1 and col % 2 == 1
-            large.clues[index] = island and 1 or 0
-            solution[index] = island and "x" or "#"
+            large.clues[index] = island and (row == 49 and col == 49 and 2 or 1) or 0
+            solution[index] = (island or row == 50 and col == 49) and "x" or "#"
         end
     end
     large.solution = table.concat(solution)
@@ -2144,6 +2182,10 @@ local function testNurikabe()
     game:onButton("plus")
     game:moveViewport(17, 17)
     assert(game.row > 1 and game.column > 1)
+    game:onButton("undo")
+    assert(game.row == 1 and game.column == 1 and game.board.cells[2] == ".")
+    game:onButton("redo")
+    game:moveViewport(17, 17)
     game:onClose()
     local reopened = assert(Store.open(home .. "/nurikabe-ui"))
     assert(reopened.records[large.id].marks:sub(1, 2) == "x#")
@@ -2152,7 +2194,7 @@ local function testNurikabe()
     plugin:showGame(puzzle.id)
     game = assert(plugin.game)
     UI:forceRePaint()
-    tap(game, 1, 2)
+    tap(game, 2, 1)
     assert(not game.board.solution)
     plugin.online = function(_, operation)
         operation(function(method, path)
@@ -2163,18 +2205,22 @@ local function testNurikabe()
     assertCheck(game, "No mistakes so far.")
     plugin.online = offline
     local cached = assert(Store.open(store.root)).records[puzzle.id]
-    assert(cached.puzzle.solution == puzzle.solution and game.board:marks() == "x#..")
+    assert(cached.puzzle.solution == puzzle.solution and game.board:marks() == "x.#.")
     game:onButton("cross")
     tap(game, 2, 2)
-    assert(game.board.conflicts == 0 and game.board:marks() == "x#.x")
-    assertCheck(game, "1 marked cell disagrees with the solution.")
+    assert(game.board.conflicts == 0 and game.board:marks() == "x.#x")
+    assertCheck(game, "1 marked cell disagrees with the solution.", true)
+    assert(game.checkTarget.index == 4)
     game:onButton("undo")
     game:onButton("fill")
     assert(store:saveCheckpoint(game.board))
-    tap(game, 2, 1)
     tap(game, 2, 2)
     UI:close(UI:getTopmostVisibleWidget())
-    assert(game.board:isComplete())
+    assert(game.board:marks() == "xx##" and game.board:isComplete())
+    game:onButton("undo")
+    assert(game.board:marks() == "x.#." and not game.board:isComplete())
+    game:onButton("redo")
+    UI:close(UI:getTopmostVisibleWidget())
     assertCheck(game, "Your grid matches the solution.")
     game:onButton("restart")
     local confirm = UI:getTopmostVisibleWidget()
@@ -2192,7 +2238,7 @@ local function testNurikabe()
     assert(Sync.restore(fresh, function(method, path)
         assert(method == "GET" and path == "/restore")
         return { { puzzle = puzzle, progress = {
-            puzzleId = puzzle.id, schemaVersion = 1, marks = "x###", completed = true,
+            puzzleId = puzzle.id, schemaVersion = 1, marks = "xx##", completed = true,
         } } }
     end) == 1)
     assert(fresh.records[puzzle.id].completed)
@@ -2335,8 +2381,11 @@ local function testGalaxies()
     verifyRedraw("Galaxies drag preview after panning")
     game:onPanRelease(nil, { pos = dragEnd })
     verifyRedraw("Galaxies drag commit")
+    game:moveViewport(65, 65)
     game:onButton("undo")
+    assert(game.row <= 21 and game.column <= 24)
     verifyRedraw("Galaxies undo")
+    game:moveViewport(19, 23)
     game:onClose()
     local reopened = assert(Store.open(root))
     assert(reopened.records[large.id].marks == initial and reopened.records[large.id].zoom == 3)
@@ -2743,6 +2792,39 @@ do
     board:beginStroke(1, 1)
     board:extendStroke(2, 2)
     assert(board.feedback:find("row or column", 1, true) and not board:finishStroke())
+    board:beginStroke(1, 1)
+    board:extendStroke(2, 1)
+    assert(board:finishStroke())
+    board:beginStroke(1, 2)
+    board:extendStroke(2, 2)
+    assert(board:finishStroke())
+    local separate = board:marks()
+    board:beginStroke(2, 1)
+    board:extendStroke(2, 2)
+    assert(board:isComplete())
+    board:cancelStroke()
+    assert(board:marks() == separate and not board:isComplete())
+    board:beginStroke(2, 2)
+    board:extendStroke(2, 1)
+    board:extendStroke(2, 1) -- Release at the joint after the paths have merged.
+    assert(board:finishStroke() and board:isComplete())
+    assert(Link.validMarks(small, board:marks(), true))
+    assert(board:undoStroke() and board:marks() == separate and not board:isComplete())
+    assert(board:redoStroke() and board:isComplete())
+
+    local different = Link:new({ width = 3, height = 3, clues = {
+        { cell = 0, length = 4 }, { cell = 1, length = 3 }, { cell = 5, length = 3 }, { cell = 7, length = 4 },
+    } })
+    for column = 1, 2 do
+        different:beginStroke(1, column)
+        different:extendStroke(2, column)
+        assert(different:finishStroke())
+    end
+    separate = different:marks()
+    different:beginStroke(2, 1)
+    different:extendStroke(2, 2)
+    assert(different.feedback == "That path belongs to a different clue number")
+    assert(not different:finishStroke() and different:marks() == separate)
 
     local routes = { width = 3, height = 3, clues = { { cell = 0, length = 9 }, { cell = 8, length = 9 } },
         solution = { { 0, 1, 2, 5, 4, 3, 6, 7, 8 } } }
@@ -2770,12 +2852,6 @@ do
     plugin:showGame(large.id)
 
     local game = assert(plugin.game)
-    local function checkMessage(expected)
-        game:onButton("check")
-        local popup = UI:getTopmostVisibleWidget()
-        assert(popup.text == expected, tostring(popup.text))
-        UI:close(popup)
-    end
     local function pos(row, col)
         local l = game.layout
         return Geom:new{ x = l.gridX + l.cell * (col - game.column + 0.5), y = l.gridY + l.cell * (row - game.row + 0.5) }
@@ -2844,7 +2920,7 @@ do
     assert(not game.board:isComplete() and Link.validMarks(large, game.board:marks(), false))
     game:changed(game.board:restoreCheckpoint(store.records[large.id].checkpoint), true)
     if UI:getTopmostVisibleWidget() ~= game then UI:close(UI:getTopmostVisibleWidget()) end
-    checkMessage("Your paths match the solution.")
+    assertCheck(game, "Your paths match the solution.")
     game:onButton("overview")
     UI:forceRePaint()
     assert(game:statusText() == "Finished picture")
@@ -2866,7 +2942,7 @@ do
             return smallWithSolution
         end)
     end
-    checkMessage("No mistakes so far.")
+    assertCheck(game, "No mistakes so far.")
     plugin.online = offline
     local cached = assert(Store.open(root)).records[small.id]
     assert(Link.validSolution(cached.puzzle, cached.puzzle.solution) and game.board:marks() == "4..1..")
@@ -2874,11 +2950,12 @@ do
     plugin:showGame(small.id)
     game = assert(plugin.game)
     game:changed(game.board:restoreCheckpoint("4.x1.."))
-    checkMessage("No mistakes so far.")
+    assertCheck(game, "No mistakes so far.")
     game:changed(game.board:restoreCheckpoint("4..1x."))
-    checkMessage("1 marked cell disagrees with the solution.")
+    assertCheck(game, "1 marked cell disagrees with the solution.")
     game:changed(game.board:restoreCheckpoint(".28..."))
-    checkMessage("2 marked cells disagree with the solution.")
+    assertCheck(game, "2 marked cells disagree with the solution.", true)
+    assert(game.checkTarget.index == 2)
     game:changed(game.board:restoreCheckpoint("4..1.."))
     game:onClose()
     plugin.library:onClose()

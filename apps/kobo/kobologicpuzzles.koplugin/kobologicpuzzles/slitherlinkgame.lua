@@ -4,7 +4,6 @@ local Device = require("device")
 local Font = require("ui/font")
 local Game = require("kobologicpuzzles/game")
 local Geom = require("ui/geometry")
-local InfoMessage = require("ui/widget/infomessage")
 local Render = require("kobologicpuzzles/slitherlinkrender")
 local Slitherlink = require("kobologicpuzzles/slitherlinkboard")
 local UIManager = require("ui/uimanager")
@@ -54,6 +53,18 @@ function LoopGame:graphOrigin(overview)
         return self.margin - (offset - 1) * scale
     end
     return origin(grid.w, board.width, self.column), origin(grid.h, board.height, self.row), scale
+end
+
+function LoopGame:boardView()
+    local x, y, scale = self:graphOrigin(false)
+    return x + self.grid.x, y + self.grid.y, scale, self.grid
+end
+
+function LoopGame:moveBounds(change)
+    local puzzle = self.board.puzzle
+    local edge = puzzle.edges[change.edge]
+    local a, b = puzzle.vertices[edge.first + 1], puzzle.vertices[edge.second + 1]
+    return a.x, a.y, b.x, b.y, true
 end
 
 function LoopGame:graphLabel()
@@ -106,6 +117,7 @@ function LoopGame:paintTo(bb)
     end
     self:paintButtons(canvas, frame, full)
     bb:blitFrom(canvas)
+    self:paintCheckTarget(bb)
 end
 
 function LoopGame:refreshStroke()
@@ -194,13 +206,15 @@ function LoopGame:onPan(_, gesture)
 end
 
 function LoopGame:checkSolution()
-    local message = "No saved solution is available."
+    local message, firstError = "No saved solution is available."
     if self.board.solution then
-        local errors, remaining = self.board:checkSolution()
-        message = errors > 0 and string.format("%d marked edges disagree with the solution.", errors)
+        local errors, remaining, location = self.board:checkSolution()
+        firstError = location
+        message = errors == 1 and "1 marked edge disagrees with the solution."
+            or errors > 1 and string.format("%d marked edges disagree with the solution.", errors)
             or remaining > 0 and "No mistakes so far." or "Your loop matches the solution."
     end
-    UIManager:show(InfoMessage:new{ text = message })
+    self:showCheckResult(message, firstError)
 end
 
 function LoopGame:onButton(action)

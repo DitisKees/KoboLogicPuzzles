@@ -39,6 +39,8 @@ function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers)
         and math.max(12, math.floor(22 * scale)) or 0
     local availableW = width - 2 * sidePad - 1 - numberGutter
     local availableH = footerY - status - headerY - 1 - numberGutter
+    local bridgeGutter = puzzle.game == "hashi" and puzzle.height * cell > availableH and 2 * pad or 0
+    availableH = availableH - 2 * bridgeGutter
     -- Preserve room for at least four grid cells where the screen allows it.
     local maxLeft = math.max(1, math.floor((availableW - math.min(4, puzzle.width) * cell) / step))
     local maxTop = math.max(1, math.floor((availableH - math.min(4, puzzle.height) * cell) / step))
@@ -49,7 +51,7 @@ function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers)
         leftSlots, leftEllipsis = clueSlots(puzzle.rowClues, clueLimit, maxLeft)
         topSlots, topEllipsis = clueSlots(puzzle.columnClues, clueLimit, maxTop)
     end
-    local gridX, gridY = sidePad + leftSlots * step, headerY + topSlots * step
+    local gridX, gridY = sidePad + leftSlots * step, headerY + bridgeGutter + topSlots * step
     local columns = clamp(math.floor((availableW - leftSlots * step) / cell), 1, puzzle.width)
     local rows = clamp(math.floor((availableH - topSlots * step) / cell), 1, puzzle.height)
 

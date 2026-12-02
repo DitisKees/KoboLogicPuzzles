@@ -161,14 +161,17 @@ function Shikaku:redoStroke() return replay(self, self.redo, self.undo) end
 
 function Shikaku:checkSolution()
     local errors = 0
+    local first
     local _, solution = decode(self.puzzle, self.solution)
     for _, rect in ipairs(self.rectangles) do
         local expected = solution[(rect.top - 1) * self.width + rect.left]
         if rect.top ~= expected.top or rect.left ~= expected.left or rect.bottom ~= expected.bottom or rect.right ~= expected.right then
             errors = errors + 1
+            first = first or rect
         end
     end
-    return errors, self.width * self.height - self.covered
+    return errors, self.width * self.height - self.covered,
+        first and { row = first.top, column = first.left, bottom = first.bottom, right = first.right }
 end
 
 function Shikaku.progress(puzzle, marks)

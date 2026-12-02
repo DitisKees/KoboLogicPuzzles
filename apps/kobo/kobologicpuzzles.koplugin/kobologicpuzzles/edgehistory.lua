@@ -47,15 +47,17 @@ end
 
 function EdgeHistory:checkSolution()
     local errors, remaining = 0, 0
+    local first
     for i, actual in ipairs(self.state) do
         local expected = self.solution:sub(i, i)
         if actual == "#" and expected ~= "#" or actual == "x" and expected == "#" then
             errors = errors + 1
+            first = first or i
         elseif actual == "." and expected == "#" then
             remaining = remaining + 1
         end
     end
-    return errors, remaining
+    return errors, remaining, first and { edge = first }
 end
 
 return EdgeHistory

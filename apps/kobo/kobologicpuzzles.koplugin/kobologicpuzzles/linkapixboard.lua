@@ -187,17 +187,19 @@ function Link:checkSolution()
     local expected = solutionCells(self.puzzle, self.solution)
     if not expected then return end
     local errors, remaining = 0, 0
+    local first
     for i, mark in ipairs(self.cells) do
         local drawn = tonumber(mark, 16) or 0
         local answer = tonumber(expected[i], 16) or 0
         -- A correct partial path can omit directions at its open end.
         if bit.band(drawn, answer) ~= drawn or (mark == "x" and answer ~= 0) then
             errors = errors + 1
+            first = first or i
         elseif drawn ~= answer then
             remaining = remaining + 1
         end
     end
-    return errors, remaining
+    return errors, remaining, first and { index = first }
 end
 
 function Link:getOverviewMark(row, col)
@@ -237,9 +239,39 @@ function Link:replacePath(old, new)
     if new and #new > 1 then self.confirmed = self.confirmed + self:applyPath(new) end
 end
 
+function Link:extendPath(stroke, nextCell, required)
+    local path, owner, clue = stroke.path, self.paths[nextCell], self.clues[nextCell]
+    local length = stroke.replace and 2 or #path + 1
+    if owner and owner ~= stroke.working then
+        if self.clues[owner[1]] ~= required then
+            return nil, "That path belongs to a different clue number"
+        elseif self.clues[owner[#owner]] then
+            return nil, "That clue pair is already connected"
+        elseif owner[#owner] ~= nextCell then
+            return nil, "Connect to the open end of the matching path"
+        elseif length - 1 + #owner ~= required then
+            return nil, "The joined path must use exactly " .. required .. " cells"
+        end
+        local joined = stroke.replace and { path[1] } or copyPath(path)
+        for i = #owner, 1, -1 do joined[#joined + 1] = owner[i] end
+        return joined, nil, owner
+    elseif self.cells[nextCell] == "x" then
+        return nil, "That cell is marked white"
+    elseif clue and clue ~= required then
+        return nil, "Choose a matching clue"
+    elseif clue and length ~= required then
+        return nil, "The path must use exactly " .. required .. " cells"
+    elseif not clue and length >= required then
+        return nil, "End on a matching clue"
+    end
+    local extended = stroke.replace and { path[1] } or copyPath(path)
+    extended[#extended + 1] = nextCell
+    return extended
+end
+
 function Link:extendStroke(row, col)
     local stroke = self.stroke
-    if not stroke then return end
+    if not stroke or stroke.joined then return end
     local path = stroke.path
     local endCell = stroke.replace and path[1] or path[#path]
     local endRow, endCol = math.floor((endCell - 1) / self.width) + 1, (endCell - 1) % self.width + 1
@@ -250,32 +282,28 @@ function Link:extendStroke(row, col)
     local required = self.clues[path[1]]
     while endCell ~= target do
         local nextCell = endCell + step
-        local clue, owner = self.clues[nextCell], self.paths[nextCell]
         local offset = not stroke.replace and self.pathOffset(path, nextCell)
+        local joined
         self.feedback = nil
         if offset then
             path = copyPath(path)
             for i = #path, offset + 1, -1 do path[i] = nil end
         else
-            local length = stroke.replace and 2 or #path + 1
-            if owner and owner ~= stroke.working then self.feedback = "That cell belongs to another path"
-            elseif self.cells[nextCell] == "x" then self.feedback = "That cell is marked white"
-            elseif clue and clue ~= required then self.feedback = "Choose a matching clue"
-            elseif clue and length ~= required then self.feedback = "The path must use exactly " .. required .. " cells"
-            elseif not clue and length >= required then self.feedback = "End on a matching clue"
-            else
-                path = stroke.replace and { path[1] } or copyPath(path)
-                path[#path + 1] = nextCell
-            end
+            path, self.feedback, joined = self:extendPath(stroke, nextCell, required)
             if self.feedback then break end
         end
         stroke.replace = false
         if stroke.working then for _, i in ipairs(stroke.working) do stroke.touched[i] = true end end
         for _, i in ipairs(path) do stroke.touched[i] = true end
+        if joined then self:replacePath(joined) end
         self:replacePath(stroke.working, path)
         stroke.working = #path > 1 and path or nil
         stroke.path, endCell, changed = path, nextCell, true
-        if clue and #path > 1 then break end
+        if #path > 1 and self.clues[path[#path]] then
+            -- The gesture ends at the joint, even though the joined path ends at a clue.
+            stroke.joined = joined ~= nil
+            break
+        end
     end
     if changed then
         local r1, c1, r2, c2 = self.height, self.width, 1, 1

@@ -52,7 +52,7 @@ end
 function Nurikabe:refreshClues()
     local cells, clues, adjacent, width = self.cells, self.puzzle.clues, self.adjacent, self.width
     local status, seen = {}, {}
-    self.undecided, self.conflicts = 0, 0
+    self.undecided, self.conflicts, self.black = 0, 0, 0
     local function color(region, name)
         for _, cell in ipairs(region) do status[cell] = name end
     end
@@ -65,6 +65,7 @@ function Nurikabe:refreshClues()
         if mark == "." then
             self.undecided = self.undecided + 1
         elseif mark == "#" then
+            self.black = self.black + 1
             sea = sea or cell
             if (cell - 1) % width < width - 1
                 and cells[cell + 1] == "#" and cells[cell + width] == "#" and cells[cell + width + 1] == "#" then
@@ -132,6 +133,8 @@ end
 function Nurikabe:new(puzzle, marks)
     local board = self:newGrid(puzzle, marks or self.initialMarks(puzzle))
     board.adjacent = neighbors(puzzle.width, puzzle.height)
+    board.islandArea = 0
+    for _, clue in ipairs(puzzle.clues) do board.islandArea = board.islandArea + clue end
     board:refreshClues()
     return board
 end
@@ -141,9 +144,37 @@ function Nurikabe:markCell(row, col, stroke)
     return Board.markCell(self, row, col, stroke)
 end
 
+function Nurikabe:finishStroke()
+    local stroke = self.stroke
+    local changes = Board.finishStroke(self)
+    if not changes or stroke.mark == "." or self.undecided == 0 or self.conflicts > 0 then return changes end
+    local white = #self.cells - self.black - self.undecided
+    local mark = white == self.islandArea and "#" or self.black == #self.cells - self.islandArea and "x"
+    if not mark then return changes end
+
+    local automatic = { mark = mark, changes = {} }
+    for index, cell in ipairs(self.cells) do
+        if cell == "." then
+            Board.markCell(self, math.floor((index - 1) / self.width) + 1, (index - 1) % self.width + 1, automatic)
+        end
+    end
+    self:refreshClues()
+    if not self:isComplete() then
+        for _, change in ipairs(automatic.changes) do self.cells[change.index] = change.mark end
+        self:refreshClues()
+        return changes
+    end
+
+    for _, change in ipairs(automatic.changes) do
+        change.after = mark
+        changes[#changes + 1] = change
+    end
+    return changes
+end
+
 function Nurikabe:checkSolution()
-    local errors = Board.checkSolution(self)
-    return errors, self.undecided
+    local errors, _, firstError = Board.checkSolution(self)
+    return errors, self.undecided, firstError
 end
 
 return Nurikabe

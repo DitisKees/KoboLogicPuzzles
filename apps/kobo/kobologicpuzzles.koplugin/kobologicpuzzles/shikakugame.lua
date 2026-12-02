@@ -101,10 +101,10 @@ end
 
 function ShikakuGame:checkSolution()
     if not self.board.solution then return self.fetchSolution(self) end
-    local errors, remaining = self.board:checkSolution()
+    local errors, remaining, firstError = self.board:checkSolution()
     local message = errors > 0 and string.format("Rectangles that disagree with the solution: %d.", errors)
         or remaining > 0 and "No mistakes in the rectangles placed so far." or "Your rectangles match the solution."
-    UIManager:show(InfoMessage:new{ text = message })
+    self:showCheckResult(message, firstError)
 end
 
 function ShikakuGame:markAt() return nil end

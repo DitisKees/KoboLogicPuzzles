@@ -25,6 +25,8 @@ function HashiGame:resize()
     local l = self.layout
     local fontScale = Device.screen:scaleBySize(100) / 100
     self.islandFace = Font:getFace("cfont", math.max(3, math.floor(l.cell * 0.60 / fontScale)))
+    self.bridgeClueRadius = math.min(l.pad - 2, math.max(3, math.floor(l.cell * 0.36)))
+    self.bridgeClueFace = Font:getFace("cfont", math.max(3, math.floor(self.bridgeClueRadius * 1.65 / fontScale)))
     self.dragRadius = math.max(l.cell * 0.85, Device.screen:scaleByDPI(14))
     self.dragThreshold = Device.screen:scaleByDPI(8)
     self.grid = rect(l.gridX, l.gridY, l.columns * l.cell, l.rows * l.cell)
@@ -38,6 +40,34 @@ end
 
 function HashiGame:gridOrigin()
     return self.grid.x - (self.column - 1) * self.layout.cell, self.grid.y - (self.row - 1) * self.layout.cell
+end
+
+function HashiGame:moveBounds(change)
+    local edge = self.board.graph.edges[change.edge]
+    local islands = self.board.puzzle.islands
+    local a, b = islands[edge.first], islands[edge.second]
+    return a.x + 0.5, a.y + 0.5, b.x + 0.5, b.y + 0.5, true
+end
+
+function HashiGame:paintBridgeClues(canvas, frame, full, x, y)
+    local old = frame.bridgeClues or {}
+    local current = Render.bridgeClues(self.board, x, y, self.layout.cell, self.grid, self.layout.pad)
+    local radius = self.bridgeClueRadius
+    local function clear(marker)
+        local region = rect(marker.x - radius, marker.y - radius, 2 * radius + 1, 2 * radius + 1)
+        canvas:paintRect(region.x, region.y, region.w, region.h, BB.COLOR_WHITE)
+        if not full then UIManager:setDirty(nil, "ui", region) end
+    end
+    for key, marker in pairs(old) do
+        if not current[key] then clear(marker) end
+    end
+    for key, marker in pairs(current) do
+        if not old[key] or old[key].status ~= marker.status then
+            clear(marker)
+            Render.paintIsland(canvas, self.board, marker.id, marker.x, marker.y, radius, self.bridgeClueFace, false, 1)
+        end
+    end
+    frame.bridgeClues = current
 end
 
 function HashiGame:paintTo(bb)
@@ -74,8 +104,10 @@ function HashiGame:paintTo(bb)
             Render.paint(canvas, self.board, x, y, l.cell, region, self.islandFace, self.selectedIsland,
                 self.store.settings.hashiGuides)
         end
+        if full or self.bridgeCluesDirty then self:paintBridgeClues(canvas, frame, full, x, y) end
     end
     self.dirtyGrid = {}
+    self.bridgeCluesDirty = nil
 
     if full or frame.disconnected ~= disconnected then
         local status = self.overview and "Tap the overview to jump to a location" or disconnected and "Connect all islands"
@@ -90,6 +122,7 @@ function HashiGame:paintTo(bb)
 
     self:paintButtons(canvas, frame, full)
     bb:blitFrom(canvas)
+    self:paintCheckTarget(bb)
 end
 
 function HashiGame:invalidate(region)
@@ -106,6 +139,7 @@ function HashiGame:refreshStroke(changes)
         UIManager:setDirty(self, "ui")
         return
     end
+    self.bridgeCluesDirty = true
     local x, y = self:gridOrigin()
     for _, change in ipairs(changes) do
         self:invalidate(Render.edgeRect(self.board, self.board.graph.edges[change.edge], x, y, self.layout.cell))
@@ -277,11 +311,11 @@ function HashiGame:onButton(action)
 end
 
 function HashiGame:checkSolution()
-    local errors, complete = self.board:checkSolution()
+    local errors, complete, firstError = self.board:checkSolution()
     local message = errors == 1 and "1 marked edge disagrees with the solution."
         or errors > 1 and string.format("%d marked edges disagree with the solution.", errors)
         or complete and "Your bridges match the solution." or "No mistakes so far."
-    UIManager:show(InfoMessage:new{ text = message })
+    self:showCheckResult(message, firstError)
 end
 
 return HashiGame
