@@ -21,10 +21,10 @@ internal sealed partial class LinkAPixCollections
         _ => false,
     };
 
-    internal Task<int> Refresh(string source, bool force, CancellationToken token) =>
-        source == "janko" ? RefreshJanko(force, token) : RefreshPublic(source, force, token);
+    internal Task<int> Refresh(string source, bool force, CancellationToken token, RefreshActivity? activity = null) =>
+        source == "janko" ? RefreshJanko(force, token, activity) : RefreshPublic(source, force, token, activity);
 
-    private async Task<int> RefreshPublic(string source, bool force, CancellationToken token)
+    private async Task<int> RefreshPublic(string source, bool force, CancellationToken token, RefreshActivity? activity = null)
     {
         using var lease = store.TryLockLinkRefresh(source);
         if (lease is null)
@@ -32,6 +32,7 @@ internal sealed partial class LinkAPixCollections
         var state = store.GetLinkRefresh(source);
         if (!force && state.Cursor == "" && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(state.CheckedAt) < RefreshInterval)
             return 0;
+        activity?.Begin("link-a-pix", source, RefreshActivity.LinkEdition(source));
         if (state.Cursor == "")
             state = state with { Rejected = 0, Inconclusive = 0 };
         using var http = clients.CreateClient("link-a-pix");

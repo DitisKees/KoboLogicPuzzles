@@ -379,7 +379,7 @@ function renderRefreshes(refreshes) {
         const pause = refreshes.pausedUntil[source];
         const modes = new Set(feeds.map(feed => feed.mode));
         const issues = feeds.filter(feed => refreshProblems.has(feed.operationalStatus ?? feed.result)).length;
-        const latest = Math.max(0, ...feeds.filter(feed => feed.checkedAt).map(feed => Date.parse(feed.checkedAt)));
+        const latest = Math.max(0, ...feeds.filter(feed => feed.lastSuccess).map(feed => Date.parse(feed.lastSuccess)));
         const activity = issues > 0 ? `${number.format(issues)} ${issues === 1 ? "issue" : "issues"}`
             : latest > 0 ? `Checked ${refreshDate.format(latest)}` : "";
         const note = pause ? `Paused until ${refreshDate.format(new Date(pause))}`
@@ -405,7 +405,7 @@ function refreshTable(feeds) {
     const table = element("table", "refresh-table");
     const head = element("thead");
     const headings = element("tr");
-    for (const text of ["Game", "Mode", "Status", "Last attempt", "Last success", "Next eligible check"]) {
+    for (const text of ["Game", "Mode", "Status", "Catalog", "Last attempt", "Last success", "Next eligible check"]) {
         const column = element("th", "", text);
         column.scope = "col";
         headings.append(column);
@@ -432,7 +432,7 @@ function refreshTable(feeds) {
             error.dataset.tone = "attention";
             status.append(error);
         }
-        row.append(title, element("td", "", label(feed.mode)), status, dateCell(feed.lastAttempt ?? feed.checkedAt),
+        row.append(title, element("td", "", label(feed.mode)), status, element("td", "", number.format(feed.catalogTotal ?? 0)), dateCell(feed.lastAttempt ?? feed.checkedAt),
             dateCell(feed.lastSuccess), dateCell(feed.mode === "disabled" ? null : feed.nextCheck));
         body.append(row);
     }

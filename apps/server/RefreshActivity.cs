@@ -5,7 +5,7 @@ namespace KoboLogicPuzzles.Server;
 
 internal sealed record RefreshAttempt(DateTimeOffset AttemptedAt, string State, DateTimeOffset? RetryAt = null,
     string? Error = null, DateTimeOffset? SuccessfulAt = null, int Processed = 0, int Added = 0,
-    int Duplicates = 0, int Rejected = 0, int Inconclusive = 0, string? Position = null);
+    int Duplicates = 0, int Rejected = 0, int Inconclusive = 0, string? Position = null, DateTimeOffset? NextEligibleAt = null);
 
 // Keep attempt telemetry separate from the importer's authoritative catalog/checkpoint state.
 public sealed class RefreshActivity(PuzzleStore store, IConfiguration config, TimeProvider time)
@@ -34,19 +34,19 @@ public sealed class RefreshActivity(PuzzleStore store, IConfiguration config, Ti
         return saved?.State == "running" ? saved with { State = "interrupted" } : saved;
     }
 
-    internal void Begin(string game, string source, string? edition = null)
+    internal void Begin(string game, string source, string? edition = null, DateTimeOffset? previousSuccess = null)
     {
         var key = Key(game, source, edition);
         var previous = store.ReadRefreshAttempt(key);
-        var attempt = new RefreshAttempt(time.GetUtcNow(), "running", SuccessfulAt: previous?.SuccessfulAt);
+        var attempt = new RefreshAttempt(time.GetUtcNow(), "running", SuccessfulAt: previous?.SuccessfulAt ?? previousSuccess);
         store.SaveRefreshAttempt(key, attempt);
         running[key] = attempt;
     }
 
     internal void Progress(string game, string source, int added = 0, int duplicates = 0, int rejected = 0,
-        int inconclusive = 0, string? position = null)
+        int inconclusive = 0, string? position = null, string? edition = null)
     {
-        var key = Key(game, source, null);
+        var key = Key(game, source, edition);
         if (!running.TryGetValue(key, out var current))
             return;
         var next = current with { Processed = current.Processed + added + duplicates + rejected + inconclusive,
@@ -57,22 +57,38 @@ public sealed class RefreshActivity(PuzzleStore store, IConfiguration config, Ti
         running[key] = next;
     }
 
-    internal void Finish(string game, string source, string? edition = null, bool successful = false)
-        => End(game, source, edition, "idle", null, null, successful);
+    internal void Finish(string game, string source, string? edition = null, bool successful = false, TimeSpan? next = null)
+        => End(game, source, edition, "idle", null, null, successful, next);
 
     internal void Fail(string game, string source, Exception error, TimeSpan? retry, string? edition = null, bool rateLimited = false)
-        => End(game, source, edition, rateLimited ? "rate limited" : retry is null ? "failed" : "retry scheduled",
+    {
+        if (!running.ContainsKey(Key(game, source, edition)))
+            Begin(game, source, edition);
+        End(game, source, edition, rateLimited ? "rate limited" : retry is null ? "failed" : "retry scheduled",
             retry is { } delay ? time.GetUtcNow() + delay : null, error.Message, false);
+    }
+
+    // A worker with multiple feeds may wake early for another feed. Do not retry
+    // this feed earlier than its own persisted retry/eligibility time.
+    internal bool Eligible(string game, string source, string? edition = null)
+    {
+        var attempt = Read(game, source, edition);
+        var next = attempt?.RetryAt ?? attempt?.NextEligibleAt;
+        return next is null || next <= time.GetUtcNow();
+    }
+
+    internal static string? LinkEdition(string source) => source == "graycell" ? "Public archive" : null;
 
     internal void Backoff(string game, string source, string edition, DateTimeOffset until)
         => End(game, source, edition, "rate limited", until, "Upstream requested a pause.", false);
 
-    private void End(string game, string source, string? edition, string state, DateTimeOffset? retry, string? error, bool successful)
+    private void End(string game, string source, string? edition, string state, DateTimeOffset? retry, string? error, bool successful, TimeSpan? nextEligible = null)
     {
         var key = Key(game, source, edition);
         if (!running.TryGetValue(key, out var attempt))
             return;
         var next = attempt with { State = state, RetryAt = retry, Error = error,
+            NextEligibleAt = nextEligible is { } delay ? time.GetUtcNow() + delay : null,
             SuccessfulAt = successful ? time.GetUtcNow() : attempt.SuccessfulAt };
         store.SaveRefreshAttempt(key, next);
         running.TryRemove(key, out _);

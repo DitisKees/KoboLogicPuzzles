@@ -19,7 +19,7 @@ internal sealed partial class NurikabeCollections(PuzzleStore store, NurikabeImp
     private static readonly int[] PalmerMebaneIds = [690, 689, 756, 755, 687, 686, 685, 684, .. Enumerable.Range(661, 10)];
     private static readonly TimeSpan Interval = TimeSpan.FromDays(7);
 
-    public async Task<int> RefreshAsync(bool force, CancellationToken token)
+    public async Task<int> RefreshAsync(bool force, CancellationToken token, RefreshActivity? activity = null)
     {
         using var refresh = store.TryLockNurikabe("janko");
         if (refresh is null)
@@ -28,6 +28,7 @@ internal sealed partial class NurikabeCollections(PuzzleStore store, NurikabeImp
         if (!force && cursor == 0 && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(checkedAt) < Interval)
             return 0;
 
+        activity?.Begin("nurikabe", "janko");
         var imported = 0;
         for (var index = cursor; index < PalmerMebaneIds.Length; index++)
         {
@@ -37,12 +38,21 @@ internal sealed partial class NurikabeCollections(PuzzleStore store, NurikabeImp
             try
             {
                 var html = await http.GetStringAsync(url, token);
-                if (ParseJanko(html, url) is { } entry && importer.Store(entry, token))
+                if (ParseJanko(html, url) is not { } entry)
+                    activity?.Progress("nurikabe", "janko", rejected: 1, position: $"Puzzle {id}");
+                else if (importer.Store(entry, token))
+                {
                     imported++;
+                    activity?.Progress("nurikabe", "janko", added: 1, position: $"Puzzle {id}");
+                }
+                else
+                    activity?.Progress("nurikabe", "janko", duplicates: 1, position: $"Puzzle {id}");
             }
             catch (Exception exception) when (exception is InvalidDataException or TimeoutException ||
                 exception is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone })
             {
+                activity?.Progress("nurikabe", "janko", rejected: exception is TimeoutException ? 0 : 1,
+                    inconclusive: exception is TimeoutException ? 1 : 0, position: $"Puzzle {id}");
                 logger.LogWarning("Skipped Janko Nurikabe {PuzzleId}: {Reason}", id, exception.Message);
             }
 
@@ -106,9 +116,7 @@ internal sealed class NurikabeCollectionsWorker(NurikabeCollections collections,
         {
             try
             {
-                activity?.Begin("nurikabe", "janko");
-                var added = await collections.RefreshAsync(false, stoppingToken);
-                activity?.Progress("nurikabe", "janko", added: added);
+                var added = await collections.RefreshAsync(false, stoppingToken, activity);
                 activity?.Finish("nurikabe", "janko");
                 if (added > 0)
                     logger.LogInformation("Imported {Count} verified Nurikabe puzzles from Janko.", added);

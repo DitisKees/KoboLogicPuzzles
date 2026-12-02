@@ -99,7 +99,7 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
     private static bool WebUrl(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
         uri.Scheme is "https" or "http" && uri.UserInfo == "";
 
-    internal async Task<int> RefreshJanko(bool force, CancellationToken token)
+    internal async Task<int> RefreshJanko(bool force, CancellationToken token, RefreshActivity? activity = null)
     {
         using var lease = store.TryLockLinkRefresh("janko");
         if (lease is null)
@@ -107,6 +107,7 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
         var state = store.GetLinkRefresh("janko");
         if (!force && state.Cursor == "" && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(state.CheckedAt) < RefreshInterval)
             return 0;
+        activity?.Begin("link-a-pix", "janko");
         if (state.Cursor == "")
             state = state with { Rejected = 0, Inconclusive = 0 };
 
@@ -253,10 +254,10 @@ internal sealed class LinkAPixRefreshWorker(LinkAPixCollections collections, Tim
             var delay = TimeSpan.FromHours(1);
             try
             {
-                activity?.Begin("link-a-pix", source);
-                var added = await collections.Refresh(source, false, stoppingToken);
-                activity?.Progress("link-a-pix", source, added: added);
-                activity?.Finish("link-a-pix", source);
+                var edition = RefreshActivity.LinkEdition(source);
+                var added = await collections.Refresh(source, false, stoppingToken, activity);
+                activity?.Progress("link-a-pix", source, added: added, edition: edition);
+                activity?.Finish("link-a-pix", source, edition, next: collections.HasPendingRefresh(source) ? TimeSpan.FromMinutes(2) : null);
                 if (added > 0)
                     logger.LogInformation("Imported {Count} verified Link-a-Pix boards from {Source}.", added, source);
                 if (collections.HasPendingRefresh(source))
@@ -264,7 +265,7 @@ internal sealed class LinkAPixRefreshWorker(LinkAPixCollections collections, Tim
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
-                activity?.Fail("link-a-pix", source, exception, TimeSpan.FromHours(1));
+                activity?.Fail("link-a-pix", source, exception, TimeSpan.FromHours(1), RefreshActivity.LinkEdition(source));
                 logger.LogWarning(exception, "Link-a-Pix {Source} refresh will retry in one hour.", source);
             }
             await Task.Delay(delay, time, stoppingToken);

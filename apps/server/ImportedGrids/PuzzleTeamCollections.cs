@@ -112,7 +112,9 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
             var nextAllowed = time.GetUtcNow().AddSeconds(20).ToUnixTimeSeconds();
             store.SavePuzzleTeamRefresh(RequestBudget, nextAllowed, "paced");
             var edition = slot.Cadence + (slot.Series == "picture" ? " picture" : "");
-            activity?.Begin(slot.Slug, "puzzle-team", edition);
+            var prior = store.ReadPuzzleTeamRefresh(slot.Key);
+            activity?.Begin(slot.Slug, "puzzle-team", edition, prior.Result == "verified" && prior.CheckedAt > 0
+                ? DateTimeOffset.FromUnixTimeSeconds(prior.CheckedAt) : null);
             try
             {
                 using var response = await http.GetAsync(slot.Url, token);

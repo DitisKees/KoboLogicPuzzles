@@ -48,7 +48,7 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
             if (nonCommercial)
             {
                 await RunSource(ArtistsBlock.Source, () => ImportBundled(ArtistsBlock, stoppingToken), stoppingToken);
-                await RunSource("janko", () => RefreshJankoAsync(stoppingToken), stoppingToken);
+                await RunSource("janko", () => RefreshJankoAsync(stoppingToken, activity), stoppingToken);
             }
 
             await Task.Delay(TimeSpan.FromHours(1), time, stoppingToken);
@@ -61,7 +61,6 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
             return;
         try
         {
-            activity?.Begin("galaxies", source);
             var count = await refresh();
             activity?.Progress("galaxies", source, added: count);
             activity?.Finish("galaxies", source);
@@ -82,6 +81,7 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
         var version = Convert.ToHexStringLower(await SHA256.HashDataAsync(data, token));
         if (store.GetGalaxiesRefresh(source.Source).Cursor == version)
             return 0;
+        activity?.Begin("galaxies", source.Source);
         data.Position = 0;
         var entries = await JsonSerializer.DeserializeAsync<GalaxiesEntry[]>(data, JsonSerializerOptions.Web, token)
             ?? throw new InvalidDataException("Missing Galaxies collection entries.");
@@ -140,7 +140,7 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
         return store.SaveGalaxies(new(id, board.Width, board.Height, board.Centers, title, source.Author, metadata, proof.Solution));
     }
 
-    internal async Task<int> RefreshJankoAsync(CancellationToken token)
+    internal async Task<int> RefreshJankoAsync(CancellationToken token, RefreshActivity? tracker = null)
     {
         using var refresh = store.TryLockGalaxiesRefresh();
         if (refresh is null)
@@ -148,6 +148,7 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
         var (cursor, checkedAt) = store.GetGalaxiesRefresh("janko");
         if (cursor == "" && time.GetUtcNow().ToUnixTimeSeconds() - checkedAt < 7 * 24 * 60 * 60)
             return 0;
+        tracker?.Begin("galaxies", "janko");
         using var http = clients.CreateClient("galaxies");
         var index = new HtmlParser().ParseDocument(await http.GetStringAsync(new Uri(Janko, "index.htm"), token));
         var links = index.QuerySelectorAll("a[href]").Select(link => link.GetAttribute("href")!)
