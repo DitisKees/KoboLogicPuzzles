@@ -28,7 +28,8 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
         return RefreshSources.Append(GrandGamesCollections.Source).ToDictionary(source => source, source =>
         {
             var state = store.GetLinkRefresh(source);
-            return new LinkRefreshStatus(source == GrandGamesCollections.Source ? config.GetValue("GrandGamesCollections:Enabled", false) : Enabled(source),
+            return new LinkRefreshStatus(RefreshActivity.Allowed(config, source) &&
+                (source == GrandGamesCollections.Source ? config.GetValue("GrandGamesCollections:Enabled", false) : Enabled(source)),
                 state.Cursor, state.Rejected, state.Inconclusive,
                 state.CheckedAt == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(state.CheckedAt));
         });
@@ -99,7 +100,7 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
     private static bool WebUrl(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
         uri.Scheme is "https" or "http" && uri.UserInfo == "";
 
-    internal async Task<int> RefreshJanko(bool force, CancellationToken token)
+    internal async Task<int> RefreshJanko(bool force, CancellationToken token, RefreshActivity? activity = null)
     {
         using var lease = store.TryLockLinkRefresh("janko");
         if (lease is null)
@@ -107,6 +108,7 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
         var state = store.GetLinkRefresh("janko");
         if (!force && state.Cursor == "" && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(state.CheckedAt) < RefreshInterval)
             return 0;
+        activity?.Begin("link-a-pix", "janko");
         if (state.Cursor == "")
             state = state with { Rejected = 0, Inconclusive = 0 };
 
@@ -127,6 +129,7 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
                 if (ParseJanko(html, url) is { } entry)
                 {
                     var result = Import(entry, token);
+                    ReportOutcome(activity, "janko", result, link);
                     switch (result)
                     {
                         case LinkImportResult.Added:
@@ -142,11 +145,14 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
                     if (result is not (LinkImportResult.Added or LinkImportResult.Duplicate))
                         logger.LogWarning("Janko Link-a-Pix {Id}: {Result}", entry.Attribution.SourceId, result);
                 }
+                else
+                    ReportOutcome(activity, "janko", LinkImportResult.Invalid, link);
             }
             catch (Exception exception) when (exception is InvalidDataException ||
                 exception is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone })
             {
                 state = state with { Rejected = state.Rejected + 1 };
+                ReportOutcome(activity, "janko", LinkImportResult.Invalid, link);
                 logger.LogWarning("Skipped Janko Link-a-Pix {Link}: {Reason}", link, exception.Message);
             }
             token.ThrowIfCancellationRequested();
@@ -157,6 +163,13 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
         store.SaveLinkRefresh("janko", state with { Cursor = "", CheckedAt = time.GetUtcNow().ToUnixTimeSeconds() });
         return added;
     }
+
+    private static void ReportOutcome(RefreshActivity? activity, string source, LinkImportResult result, string position)
+        => activity?.Progress("link-a-pix", source, added: result == LinkImportResult.Added ? 1 : 0,
+            duplicates: result == LinkImportResult.Duplicate ? 1 : 0,
+            rejected: result is LinkImportResult.Ambiguous or LinkImportResult.Invalid ? 1 : 0,
+            inconclusive: result == LinkImportResult.Inconclusive ? 1 : 0,
+            position: position, edition: RefreshActivity.LinkEdition(source));
 
     internal static LinkImportEntry? ParseJanko(string html, Uri url)
     {
@@ -241,10 +254,10 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
 }
 
 internal sealed class LinkAPixRefreshWorker(LinkAPixCollections collections, TimeProvider time,
-    ILogger<LinkAPixRefreshWorker> logger) : BackgroundService
+    ILogger<LinkAPixRefreshWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(LinkAPixCollections.RefreshSources.Where(collections.Enabled).Select(source => RunAsync(source, stoppingToken)));
+        Task.WhenAll(LinkAPixCollections.RefreshSources.Where(source => collections.Enabled(source) && activity?.Allowed(source) != false).Select(source => RunAsync(source, stoppingToken)));
 
     private async Task RunAsync(string source, CancellationToken stoppingToken)
     {
@@ -253,7 +266,9 @@ internal sealed class LinkAPixRefreshWorker(LinkAPixCollections collections, Tim
             var delay = TimeSpan.FromHours(1);
             try
             {
-                var added = await collections.Refresh(source, false, stoppingToken);
+                var edition = RefreshActivity.LinkEdition(source);
+                var added = await collections.Refresh(source, false, stoppingToken, activity);
+                activity?.Finish("link-a-pix", source, edition, next: collections.HasPendingRefresh(source) ? TimeSpan.FromMinutes(2) : null);
                 if (added > 0)
                     logger.LogInformation("Imported {Count} verified Link-a-Pix boards from {Source}.", added, source);
                 if (collections.HasPendingRefresh(source))
@@ -261,6 +276,7 @@ internal sealed class LinkAPixRefreshWorker(LinkAPixCollections collections, Tim
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
+                activity?.Fail("link-a-pix", source, exception, TimeSpan.FromHours(1), RefreshActivity.LinkEdition(source));
                 logger.LogWarning(exception, "Link-a-Pix {Source} refresh will retry in one hour.", source);
             }
             await Task.Delay(delay, time, stoppingToken);

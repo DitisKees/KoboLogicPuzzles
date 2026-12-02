@@ -17,7 +17,7 @@ internal sealed partial class PlacementCollections(PuzzleStore store, IConfigura
     internal bool Enabled(PuzzleGame game) => config.GetValue($"{game}Collections:JankoEnabled", false) &&
         config.GetValue("PlacementCollections:AllowNonCommercial", false);
 
-    internal async Task<(int Added, bool More)> RefreshAsync(PuzzleGame game, bool force, CancellationToken token)
+    internal async Task<(int Added, bool More)> RefreshAsync(PuzzleGame game, bool force, CancellationToken token, RefreshActivity? activity = null)
     {
         using var refresh = store.TryLockPlacement(game, "janko");
         if (refresh is null)
@@ -26,6 +26,7 @@ internal sealed partial class PlacementCollections(PuzzleStore store, IConfigura
         if (!force && cursor == "" && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(checkedAt) < Interval)
             return (0, false);
 
+        activity?.Begin(RefreshActivity.Game(game), "janko");
         var directory = game == PuzzleGame.Tents ? "Zeltlager" : "Battleships";
         var site = new Uri($"https://www.janko.at/Raetsel/{directory}/");
         using var http = clients.CreateClient("placement-collections");
@@ -45,12 +46,21 @@ internal sealed partial class PlacementCollections(PuzzleStore store, IConfigura
             var url = new Uri(site, link);
             try
             {
-                if (ParseJanko(game, await http.GetStringAsync(url, token), url) is { } entry && VerifyAndStore(entry, token))
+                if (ParseJanko(game, await http.GetStringAsync(url, token), url) is not { } entry)
+                    activity?.Progress(RefreshActivity.Game(game), "janko", rejected: 1, position: link);
+                else if (VerifyAndStore(entry, token))
+                {
                     added++;
+                    activity?.Progress(RefreshActivity.Game(game), "janko", added: 1, position: link);
+                }
+                else
+                    activity?.Progress(RefreshActivity.Game(game), "janko", duplicates: 1, position: link);
             }
             catch (Exception exception) when (exception is InvalidDataException or TimeoutException ||
                 exception is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone })
             {
+                activity?.Progress(RefreshActivity.Game(game), "janko", rejected: exception is TimeoutException ? 0 : 1,
+                    inconclusive: exception is TimeoutException ? 1 : 0, position: link);
                 logger.LogWarning("Skipped Janko {Game} {Id}: {Reason}", game, link, exception.Message);
             }
             store.SavePlacementRefresh(game, link, checkedAt);
@@ -172,10 +182,10 @@ internal sealed partial class PlacementCollections(PuzzleStore store, IConfigura
 }
 
 internal sealed class PlacementCollectionsWorker(PlacementCollections collections, TimeProvider time,
-    ILogger<PlacementCollectionsWorker> logger) : BackgroundService
+    ILogger<PlacementCollectionsWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(PlacementBoard.Games.Where(collections.Enabled).Select(game => RunAsync(game, stoppingToken)));
+        Task.WhenAll(PlacementBoard.Games.Where(game => collections.Enabled(game) && activity?.Allowed("janko") != false).Select(game => RunAsync(game, stoppingToken)));
 
     private async Task RunAsync(PuzzleGame game, CancellationToken token)
     {
@@ -184,7 +194,8 @@ internal sealed class PlacementCollectionsWorker(PlacementCollections collection
             var delay = TimeSpan.FromHours(1);
             try
             {
-                var (added, more) = await collections.RefreshAsync(game, false, token);
+                var (added, more) = await collections.RefreshAsync(game, false, token, activity);
+                activity?.Finish(RefreshActivity.Game(game), "janko", next: more ? TimeSpan.FromMinutes(2) : null);
                 if (added > 0)
                     logger.LogInformation("Imported {Count} verified Janko {Game} boards.", added, game);
                 if (more)
@@ -192,6 +203,7 @@ internal sealed class PlacementCollectionsWorker(PlacementCollections collection
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail(RefreshActivity.Game(game), "janko", exception, TimeSpan.FromHours(1));
                 logger.LogWarning(exception, "Janko {Game} refresh will retry in an hour.", game);
             }
             await Task.Delay(delay, time, token);

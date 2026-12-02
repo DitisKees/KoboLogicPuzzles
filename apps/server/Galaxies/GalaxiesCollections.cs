@@ -14,7 +14,7 @@ internal sealed record GalaxiesAttribution(string Source, string Name, string Au
     bool Picture = true, string Kind = "collection");
 
 internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClientFactory clients, TimeProvider time,
-    IConfiguration configuration, ILogger<GalaxiesCollections> logger) : BackgroundService
+    IConfiguration configuration, ILogger<GalaxiesCollections> logger, RefreshActivity? activity = null) : BackgroundService
 {
     private static readonly Uri Janko = new("https://www.janko.at/Raetsel/Galaxien/");
     private static readonly Uri JankoLicense = new(Janko, "../Creative-Commons.htm");
@@ -48,7 +48,7 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
             if (nonCommercial)
             {
                 await RunSource(ArtistsBlock.Source, () => ImportBundled(ArtistsBlock, stoppingToken), stoppingToken);
-                await RunSource("janko", () => RefreshJankoAsync(stoppingToken), stoppingToken);
+                await RunSource("janko", () => RefreshJankoAsync(stoppingToken, activity), stoppingToken);
             }
 
             await Task.Delay(TimeSpan.FromHours(1), time, stoppingToken);
@@ -57,14 +57,18 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
 
     private async Task RunSource(string source, Func<Task<int>> refresh, CancellationToken token)
     {
+        if (activity?.Allowed(source) == false)
+            return;
         try
         {
             var count = await refresh();
+            activity?.Finish("galaxies", source);
             if (count > 0)
                 logger.LogInformation("Imported {Count} verified Galaxies puzzles from {Source}.", count, source);
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
+            activity?.Fail("galaxies", source, exception, TimeSpan.FromHours(1));
             logger.LogWarning(exception, "Galaxies source {Source} will retry in one hour.", source);
         }
     }
@@ -76,9 +80,11 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
         var version = Convert.ToHexStringLower(await SHA256.HashDataAsync(data, token));
         if (store.GetGalaxiesRefresh(source.Source).Cursor == version)
             return 0;
+        activity?.Begin("galaxies", source.Source);
         data.Position = 0;
         var entries = await JsonSerializer.DeserializeAsync<GalaxiesEntry[]>(data, JsonSerializerOptions.Web, token)
             ?? throw new InvalidDataException("Missing Galaxies collection entries.");
+        activity?.Plan("galaxies", source.Source, entries.Length);
         var added = 0;
         foreach (var entry in entries.OrderByDescending(entry => entry.Width * entry.Height))
         {
@@ -88,10 +94,17 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
                 var centers = entry.Centers.Select(ParseCenter);
                 if (VerifyAndStore(new(entry.Width, entry.Height, centers), source, entry.Id, entry.Title,
                     entry.Version, entry.Url, entry.Solution, token))
+                {
                     added++;
+                    activity?.Progress("galaxies", source.Source, added: 1, position: entry.Title);
+                }
+                else
+                    activity?.Progress("galaxies", source.Source, duplicates: 1, position: entry.Title);
             }
             catch (Exception exception) when (exception is InvalidDataException or TimeoutException)
             {
+                activity?.Progress("galaxies", source.Source, rejected: exception is TimeoutException ? 0 : 1,
+                    inconclusive: exception is TimeoutException ? 1 : 0, position: entry.Title);
                 logger.LogWarning("Rejected {Source} Galaxies {Id}: {Reason}", source.Source, entry.Id, exception.Message);
             }
         }
@@ -134,7 +147,7 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
         return store.SaveGalaxies(new(id, board.Width, board.Height, board.Centers, title, source.Author, metadata, proof.Solution));
     }
 
-    internal async Task<int> RefreshJankoAsync(CancellationToken token)
+    internal async Task<int> RefreshJankoAsync(CancellationToken token, RefreshActivity? tracker = null)
     {
         using var refresh = store.TryLockGalaxiesRefresh();
         if (refresh is null)
@@ -142,28 +155,39 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
         var (cursor, checkedAt) = store.GetGalaxiesRefresh("janko");
         if (cursor == "" && time.GetUtcNow().ToUnixTimeSeconds() - checkedAt < 7 * 24 * 60 * 60)
             return 0;
+        tracker?.Begin("galaxies", "janko");
         using var http = clients.CreateClient("galaxies");
         var index = new HtmlParser().ParseDocument(await http.GetStringAsync(new Uri(Janko, "index.htm"), token));
         var links = index.QuerySelectorAll("a[href]").Select(link => link.GetAttribute("href")!)
             .Where(href => JankoPuzzleLink().IsMatch(href)).Distinct().OrderBy(href => href, StringComparer.Ordinal).ToArray();
         if (links.Length == 0)
             throw new InvalidDataException("The Janko Galaxies catalog contains no numbered pages.");
+        var remaining = links.Where(link => string.CompareOrdinal(link, cursor) > 0).ToArray();
+        tracker?.Plan("galaxies", "janko", remaining.Length);
         var added = 0;
-        foreach (var link in links.Where(link => string.CompareOrdinal(link, cursor) > 0))
+        foreach (var link in remaining)
         {
             token.ThrowIfCancellationRequested();
             var url = new Uri(Janko, link);
             try
             {
                 var html = await http.GetStringAsync(url, token);
-                if (ParseJanko(html, url) is { } entry &&
-                    VerifyAndStore(entry.Board, entry.Source, link.Split('.')[0], entry.Title,
+                if (ParseJanko(html, url) is not { } entry)
+                    tracker?.Progress("galaxies", "janko", rejected: 1, position: link);
+                else if (VerifyAndStore(entry.Board, entry.Source, link.Split('.')[0], entry.Title,
                         entry.Version, url.AbsoluteUri, entry.Solution, token))
+                {
                     added++;
+                    tracker?.Progress("galaxies", "janko", added: 1, position: link);
+                }
+                else
+                    tracker?.Progress("galaxies", "janko", duplicates: 1, position: link);
             }
             catch (Exception exception) when (exception is InvalidDataException or TimeoutException ||
                 exception is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone })
             {
+                tracker?.Progress("galaxies", "janko", rejected: exception is TimeoutException ? 0 : 1,
+                    inconclusive: exception is TimeoutException ? 1 : 0, position: link);
                 logger.LogWarning("Skipped Janko Galaxies {Id}: {Reason}", link, exception.Message);
             }
             store.SaveGalaxiesRefresh("janko", link);

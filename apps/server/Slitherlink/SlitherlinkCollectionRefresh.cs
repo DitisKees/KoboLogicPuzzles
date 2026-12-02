@@ -5,7 +5,7 @@ using KoboLogicPuzzles.Server.GrandGames;
 namespace KoboLogicPuzzles.Server.Slitherlink;
 
 internal sealed partial class SlitherlinkCollectionRefresh(PuzzleStore store, SlitherlinkImporter importer, HttpClient http,
-    TimeProvider time, GrandGamesRequests grandGamesRequests, ILogger<SlitherlinkCollectionRefresh> logger)
+    TimeProvider time, GrandGamesRequests grandGamesRequests, ILogger<SlitherlinkCollectionRefresh> logger, RefreshActivity? activity = null)
 {
     internal const string PuzzleKit = "puzzlekit";
     internal const string Mindgames = "mindgames";
@@ -62,6 +62,12 @@ internal sealed partial class SlitherlinkCollectionRefresh(PuzzleStore store, Sl
         store.SaveSlitherlinkCollectionRefreshState(Mindgames, time.GetUtcNow(), response.Headers.ETag?.ToString());
     }
 
+    private void ReportOutcome(string source, SlitherlinkImportOutcome outcome, string? position = null)
+        => activity?.Progress("slitherlink", source, added: outcome == SlitherlinkImportOutcome.Added ? 1 : 0,
+            duplicates: outcome == SlitherlinkImportOutcome.Duplicate ? 1 : 0,
+            rejected: outcome == SlitherlinkImportOutcome.Rejected ? 1 : 0,
+            inconclusive: outcome == SlitherlinkImportOutcome.Inconclusive ? 1 : 0, position: position);
+
     private async Task ImportAsync(HttpResponseMessage response, string collection, string extension, CancellationToken token)
     {
         response.EnsureSuccessStatusCode();
@@ -72,6 +78,7 @@ internal sealed partial class SlitherlinkCollectionRefresh(PuzzleStore store, Sl
             await using (var stream = File.Create(path))
                 await response.Content.CopyToAsync(stream, token);
             var result = await importer.ImportAsync(path, null, null, token);
+            activity?.Progress("slitherlink", collection, result.Stored, result.Duplicates, result.Rejected);
             logger.LogInformation("Imported Slitherlink {Collection}: {Stored} stored, {Duplicates} already present, {Rejected} rejected.",
                 collection, result.Stored, result.Duplicates, result.Rejected);
         }
@@ -83,7 +90,7 @@ internal sealed partial class SlitherlinkCollectionRefresh(PuzzleStore store, Sl
 }
 
 internal sealed class SlitherlinkCollectionRefreshWorker(PuzzleStore store, SlitherlinkCollectionRefresh collections,
-    TimeProvider time, ILogger<SlitherlinkCollectionRefreshWorker> logger) : BackgroundService
+    TimeProvider time, ILogger<SlitherlinkCollectionRefreshWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromDays(7);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromHours(1);
@@ -98,6 +105,8 @@ internal sealed class SlitherlinkCollectionRefreshWorker(PuzzleStore store, Slit
 
     private async Task RunSourceAsync(string source, Func<CancellationToken, Task> refresh, CancellationToken token)
     {
+        if (activity?.Allowed(source) == false)
+            return;
         while (!token.IsCancellationRequested)
         {
             try
@@ -109,15 +118,19 @@ internal sealed class SlitherlinkCollectionRefreshWorker(PuzzleStore store, Slit
                     await Task.Delay(delay < Interval ? delay : Interval, time, token);
                     continue;
                 }
+                activity?.Begin("slitherlink", source);
                 await refresh(token);
+                activity?.Finish("slitherlink", source);
             }
             catch (GrandGamesRateLimited exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail("slitherlink", source, exception, exception.CheckAgainIn, rateLimited: true);
                 logger.LogInformation("GrandGames paused Slitherlink requests for {Delay}.", exception.Delay);
                 await Task.Delay(exception.CheckAgainIn, time, token);
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail("slitherlink", source, exception, RetryDelay);
                 logger.LogWarning(exception, "Slitherlink refresh failed for {Source}. Retrying in one hour.", source);
                 await Task.Delay(RetryDelay, time, token);
             }

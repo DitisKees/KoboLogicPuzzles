@@ -101,8 +101,9 @@ internal sealed partial class SlitherlinkCollectionRefresh
             meshes.Add(meshUri, mesh);
         }
         var title = $"Slitherlink {scan.Name} {position.Groups[2].Value}-{position.Groups[3].Value}-{position.Groups[4].Value}";
-        await importer.ImportBoardAsync(mesh.CreateBoard(clues), mesh.Width, mesh.Height, new(scan.Tiling, KrazyDad,
+        var outcome = await importer.ImportBoardAsync(mesh.CreateBoard(clues), mesh.Width, mesh.Height, new(scan.Tiling, KrazyDad,
             "KrazyDad", 0, SourceUrl: scan.Current.AbsoluteUri, License: "Personal or school use"), title, "Jim Bumgardner", token);
+        ReportOutcome(KrazyDad, outcome, title);
 
         if (scan.Current == scan.Last)
         {

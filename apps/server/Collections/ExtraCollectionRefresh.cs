@@ -36,19 +36,19 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         return new("sen-ltd", "Sen Ltd", game, $"sen-ltd-{repo}", release + "src/puzzles.ts", release + "LICENSE", kind);
     }
 
-    internal async Task<(int Nonograms, int Hashi)> ImportBundledAsync(string? source, PuzzleGame? game, CancellationToken token)
+    internal async Task<(int Nonograms, int Hashi)> ImportBundledAsync(string? source, PuzzleGame? game, CancellationToken token, RefreshActivity? activity = null)
     {
         int nonograms = 0, hashi = 0;
         foreach (var pack in Packs.Where(pack => (source is null || pack.Source == source) && (game is null || pack.Game == game)))
         {
-            var added = await ImportPackAsync(pack, token);
+            var added = await ImportPackAsync(pack, token, activity);
             if (pack.Game == PuzzleGame.Nonogram) nonograms += added;
             else hashi += added;
         }
         return (nonograms, hashi);
     }
 
-    internal async Task<int> ImportGridExamplesAsync(string? source, PuzzleGame? game, CancellationToken token)
+    internal async Task<int> ImportGridExamplesAsync(string? source, PuzzleGame? game, CancellationToken token, RefreshActivity? activity = null)
     {
         await using var stream = typeof(ExtraCollectionRefresh).Assembly.GetManifestResourceStream("imported-grid-examples.json")
             ?? throw new InvalidOperationException("The bundled Shikaku and Shakashaka pack is missing.");
@@ -62,26 +62,35 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             using var refresh = store.TryLockExtraCollection(resource);
             if (refresh is null || store.ReadExtraCollectionRefresh(resource).CompletedAt != 0)
                 continue;
+            activity?.Begin(RefreshActivity.Game(group.Key.Game), group.Key.Source);
+            activity?.Plan(RefreshActivity.Game(group.Key.Game), group.Key.Source, group.Count());
             foreach (var board in group)
                 if (ImportedGrid.Store(store, board.Game, board.Width, board.Height, board.Clues,
                     board.Title, board.Attribution, token, board.Solution))
+                {
                     added++;
+                    activity?.Progress(RefreshActivity.Game(group.Key.Game), group.Key.Source, added: 1);
+                }
+                else
+                    activity?.Progress(RefreshActivity.Game(group.Key.Game), group.Key.Source, duplicates: 1);
             store.SaveExtraCollectionRefresh(resource, 0, time.GetUtcNow().ToUnixTimeSeconds());
         }
         return added;
     }
 
-    private async Task<int> ImportPackAsync(BundledPack pack, CancellationToken token)
+    private async Task<int> ImportPackAsync(BundledPack pack, CancellationToken token, RefreshActivity? activity = null)
     {
         var resource = $"{pack.Name}-v1";
         using var refresh = store.TryLockExtraCollection(resource);
         if (refresh is null || store.ReadExtraCollectionRefresh(resource).CompletedAt != 0)
             return 0;
 
+        activity?.Begin(RefreshActivity.Game(pack.Game), pack.Source);
         await using var stream = typeof(ExtraCollectionRefresh).Assembly.GetManifestResourceStream(pack.Name + ".json")
             ?? throw new InvalidOperationException($"Missing bundled puzzle pack {pack.Name}.");
         var boards = await JsonSerializer.DeserializeAsync<BundledPuzzle[]>(stream, JsonSerializerOptions.Web, token)
             ?? throw new InvalidDataException($"Missing entries in puzzle pack {pack.Name}.");
+        activity?.Plan(RefreshActivity.Game(pack.Game), pack.Source, boards.Length);
         var added = 0;
         foreach (var board in boards)
         {
@@ -92,6 +101,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             var height = board.Rows.Length;
             if (board.Rows.Any(row => row.Length != width))
                 throw new InvalidDataException($"Puzzle {board.Id} has uneven rows.");
+            var previousAdded = added;
             if (pack.Game == PuzzleGame.Nonogram)
             {
                 var definition = CollectionNonogram.Create(width, height, string.Concat(board.Rows), attribution, token);
@@ -100,6 +110,8 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             else if (Save(pack.Game, new(width, height, ToGrid(board.Rows), board.Answer is null ? null : ToGrid(board.Answer),
                 attribution), token))
                 added++;
+            activity?.Progress(RefreshActivity.Game(pack.Game), pack.Source,
+                added: added - previousAdded, duplicates: added == previousAdded ? 1 : 0);
         }
         store.SaveExtraCollectionRefresh(resource, 0, time.GetUtcNow().ToUnixTimeSeconds());
         return added;
@@ -108,7 +120,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
     }
 
     internal async Task<(int Added, bool More)> RefreshJankoAsync(PuzzleGame game, bool allowNonCommercial, bool force,
-        CancellationToken token)
+        CancellationToken token, RefreshActivity? activity = null)
     {
         var (resource, directory, index) = game switch
         {
@@ -128,6 +140,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         if (!force && (incremental || cursor == 0) && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(completedAt) < Interval)
             return (0, false);
 
+        activity?.Begin(RefreshActivity.Game(game), "janko");
         var baseUrl = new Uri(JankoRoot, directory);
         var indexHtml = await http.GetStringAsync(new Uri(baseUrl, index), token);
         var links = new HtmlParser().ParseDocument(indexHtml).QuerySelectorAll("a[href]")
@@ -147,12 +160,21 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             try
             {
                 var html = await http.GetStringAsync(url, token);
-                if (ParseJanko(html, url, game, allowNonCommercial) is { } board && Save(game, board, token))
+                if (ParseJanko(html, url, game, allowNonCommercial) is not { } board)
+                    activity?.Progress(RefreshActivity.Game(game), "janko", rejected: 1, position: link);
+                else if (Save(game, board, token))
+                {
                     added++;
+                    activity?.Progress(RefreshActivity.Game(game), "janko", added: 1, position: link);
+                }
+                else
+                    activity?.Progress(RefreshActivity.Game(game), "janko", duplicates: 1, position: link);
             }
             catch (Exception exception) when (exception is InvalidDataException or ArgumentException or TimeoutException ||
                 exception is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone })
             {
+                activity?.Progress(RefreshActivity.Game(game), "janko", rejected: exception is TimeoutException ? 0 : 1,
+                    inconclusive: exception is TimeoutException ? 1 : 0, position: link);
                 logger.LogDebug("Skipped Janko {Game} {PuzzleId}: {Reason}", game, number, exception.Message);
             }
             store.SaveExtraCollectionRefresh(resource, number, completedAt);
@@ -328,23 +350,40 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
 }
 
 internal sealed class ExtraCollectionWorker(ExtraCollectionRefresh refresh, ExtraCollectionOptions options,
-    TimeProvider time, ILogger<ExtraCollectionWorker> logger) : BackgroundService
+    TimeProvider time, ILogger<ExtraCollectionWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
         options.BundledEnabled ? ImportBundledAsync(stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Nonogram, stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Hashi, stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Shikaku, stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Shakashaka, stoppingToken) : Task.CompletedTask);
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Nonogram, stoppingToken) : Task.CompletedTask,
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Hashi, stoppingToken) : Task.CompletedTask,
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Shikaku, stoppingToken) : Task.CompletedTask,
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Shakashaka, stoppingToken) : Task.CompletedTask);
 
     private async Task ImportBundledAsync(CancellationToken token)
     {
-        var grids = await refresh.ImportGridExamplesAsync(null, null, token);
-        if (grids > 0)
-            logger.LogInformation("Imported {Count} Shikaku and Shakashaka boards from bundled packs.", grids);
-        var (nonograms, hashi) = await refresh.ImportBundledAsync(null, null, token);
-        if (nonograms + hashi > 0)
-            logger.LogInformation("Imported {Nonograms} Nonograms and {Hashi} Hashi boards from bundled packs.", nonograms, hashi);
+        foreach (var (source, game) in new[]
+        {
+            ("world-at-play", PuzzleGame.Nonogram), ("sen-ltd", PuzzleGame.Nonogram),
+            ("sen-ltd", PuzzleGame.Hashi), ("sen-ltd", PuzzleGame.Shikaku),
+            ("wikimedia-commons", PuzzleGame.Shikaku), ("wikimedia-commons", PuzzleGame.Shakashaka),
+        })
+        {
+            if (activity?.Allowed(source) == false)
+                continue;
+            try
+            {
+                if (game is PuzzleGame.Shikaku or PuzzleGame.Shakashaka)
+                    await refresh.ImportGridExamplesAsync(source, game, token, activity);
+                else
+                    await refresh.ImportBundledAsync(source, game, token, activity);
+                activity?.Finish(RefreshActivity.Game(game), source);
+            }
+            catch (Exception exception) when (!token.IsCancellationRequested)
+            {
+                activity?.Fail(RefreshActivity.Game(game), source, exception, null);
+                logger.LogWarning(exception, "Bundled {Source} {Game} import failed.", source, game);
+            }
+        }
     }
 
     private async Task RunJankoAsync(PuzzleGame game, CancellationToken token)
@@ -354,13 +393,15 @@ internal sealed class ExtraCollectionWorker(ExtraCollectionRefresh refresh, Extr
             var more = false;
             try
             {
-                var result = await refresh.RefreshJankoAsync(game, options.AllowNonCommercial, false, token);
+                var result = await refresh.RefreshJankoAsync(game, options.AllowNonCommercial, false, token, activity);
+                activity?.Finish(RefreshActivity.Game(game), "janko", next: result.More ? TimeSpan.FromMinutes(3) : null);
                 more = result.More;
                 if (result.Added > 0)
                     logger.LogInformation("Imported {Count} Janko {Game} boards.", result.Added, game);
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail(RefreshActivity.Game(game), "janko", exception, TimeSpan.FromHours(1));
                 logger.LogWarning(exception, "Janko {Game} refresh will retry in an hour.", game);
             }
             await Task.Delay(more ? TimeSpan.FromMinutes(3) : TimeSpan.FromHours(1), time, token);

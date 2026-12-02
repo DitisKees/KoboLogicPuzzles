@@ -21,7 +21,7 @@ internal sealed record PuzzleTeamRefreshStatus(bool Enabled, bool AutomaticRefre
     DateTimeOffset? BackoffUntil);
 
 internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTeamImporter importer, IHttpClientFactory clients, TimeProvider time,
-    IConfiguration configuration, ILogger<PuzzleTeamCollections> logger) : BackgroundService
+    IConfiguration configuration, ILogger<PuzzleTeamCollections> logger, RefreshActivity? activity = null) : BackgroundService
 {
     private static readonly string[] Cadences = ["monthly", "weekly", "daily", "regular"];
     internal static readonly PuzzleTeamSlot[] Slots = BuildSlots();
@@ -52,7 +52,8 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
 
     private const string RequestBudget = "puzzle-team";
     internal bool Enabled => configuration.GetValue("PuzzleTeamCollections:Enabled", true);
-    private bool AutomaticRefresh => Enabled && configuration.GetValue("CatalogRefresh:Enabled", true);
+    private bool AutomaticRefresh => Enabled && configuration.GetValue("CatalogRefresh:Enabled", true) &&
+        RefreshActivity.Allowed(configuration, "puzzle-team");
 
     internal PuzzleTeamRefreshStatus Status()
     {
@@ -111,6 +112,11 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
             }
             var nextAllowed = time.GetUtcNow().AddSeconds(20).ToUnixTimeSeconds();
             store.SavePuzzleTeamRefresh(RequestBudget, nextAllowed, "paced");
+            var edition = slot.Cadence + (slot.Series == "picture" ? " picture" : "");
+            var prior = store.ReadPuzzleTeamRefresh(slot.Key);
+            activity?.Begin(slot.Slug, "puzzle-team", edition, prior.Result == "verified" && prior.CheckedAt > 0
+                ? DateTimeOffset.FromUnixTimeSeconds(prior.CheckedAt) : null);
+            activity?.Plan(slot.Slug, "puzzle-team", 1, edition);
             try
             {
                 using var response = await http.GetAsync(slot.Url, token);
@@ -122,6 +128,7 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
                     var until = retry > minimum ? retry : minimum;
                     store.SavePuzzleTeamRefresh(RequestBudget, until.ToUnixTimeSeconds(), "backoff");
                     store.SavePuzzleTeamRefresh(slot.Key, until.ToUnixTimeSeconds(), "upstream backoff", time.GetUtcNow().ToUnixTimeSeconds());
+                    activity?.Backoff(slot.Slug, "puzzle-team", edition, until);
                     break;
                 }
                 response.EnsureSuccessStatusCode();
@@ -130,11 +137,20 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
                 try
                 {
                     if (await importer.StoreAsync(slot.Game, board, token))
+                    {
                         accepted++;
+                        activity?.Progress(slot.Slug, "puzzle-team", added: 1, edition: edition);
+                    }
+                    else
+                        activity?.Progress(slot.Slug, "puzzle-team", duplicates: 1, edition: edition);
                     store.SavePuzzleTeamRefresh(slot.Key, next, "verified", time.GetUtcNow().ToUnixTimeSeconds());
+                    activity?.Finish(slot.Slug, "puzzle-team", edition, successful: true);
                 }
                 catch (Exception exception) when (exception is InvalidDataException or TimeoutException)
                 {
+                    activity?.Progress(slot.Slug, "puzzle-team", rejected: exception is TimeoutException ? 0 : 1,
+                        inconclusive: exception is TimeoutException ? 1 : 0, edition: edition);
+                    activity?.Finish(slot.Slug, "puzzle-team", edition);
                     logger.LogWarning("Skipped Puzzle Team {Slot} {SourceId}. {Reason}", slot.Key, board.Attribution.SourceId, exception.Message);
                     store.SavePuzzleTeamRefresh(slot.Key, next, exception is TimeoutException ? "proof timed out" : "rejected",
                         time.GetUtcNow().ToUnixTimeSeconds());
@@ -142,6 +158,7 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
             }
             catch (Exception exception) when (!token.IsCancellationRequested && exception is HttpRequestException or TaskCanceledException or InvalidDataException)
             {
+                activity?.Fail(slot.Slug, "puzzle-team", exception, TimeSpan.FromHours(6), edition);
                 logger.LogWarning("Puzzle Team slot {Slot} will retry in six hours. {Reason}", slot.Key, exception.Message);
                 var now = time.GetUtcNow();
                 store.SavePuzzleTeamRefresh(slot.Key, now.AddHours(6).ToUnixTimeSeconds(), "fetch failed", now.ToUnixTimeSeconds());

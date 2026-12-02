@@ -542,7 +542,7 @@ select:disabled { color: #68758c; }
 .refresh-group summary:hover { background: #eef4fc; border-radius: inherit; }
 .refresh-note { margin-inline-start: .65rem; color: var(--muted); font-size: .8125rem; }
 .refresh-table-wrap { overflow-x: auto; }
-.refresh-table { width: 100%; min-width: 34rem; border-collapse: collapse; font-size: .875rem; text-align: left; }
+.refresh-table { width: 100%; min-width: 54rem; border-collapse: collapse; font-size: .875rem; text-align: left; }
 .refresh-table th, .refresh-table td { border-top: 1px solid var(--border); padding: .45rem .75rem; vertical-align: top; }
 .refresh-table thead th { background: #eef3fa; color: #425675; font-size: .8125rem; }
 .refresh-table tbody th { width: 25%; font-weight: 650; }

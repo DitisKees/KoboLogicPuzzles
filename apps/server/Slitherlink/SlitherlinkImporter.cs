@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 namespace KoboLogicPuzzles.Server.Slitherlink;
 
 internal sealed record SlitherlinkImportResult(int Stored, int Duplicates, int Rejected);
+internal enum SlitherlinkImportOutcome { Added, Duplicate, Rejected, Inconclusive }
 
 internal sealed partial class SlitherlinkImporter(PuzzleStore store, LoopyGenerator generator, SlitherlinkOptions options,
     ILogger<SlitherlinkImporter> logger)
@@ -133,7 +134,7 @@ internal sealed partial class SlitherlinkImporter(PuzzleStore store, LoopyGenera
             new(tiling, source, name, 0, entry.Difficulty, entry.SourceUrl, entry.License), entry.Title, entry.Author, entry.Clues, token);
     }
 
-    internal Task ImportSquareAsync(int?[][] clues, SlitherlinkMetadata metadata, string? title, string? author, CancellationToken token) =>
+    internal Task<SlitherlinkImportOutcome> ImportSquareAsync(int?[][] clues, SlitherlinkMetadata metadata, string? title, string? author, CancellationToken token) =>
         ImportBoardAsync(NativeLoopBoard.Square(clues), clues[0].Length, clues.Length, metadata, title, author, token, clues);
 
     internal async Task<bool> StoreSquareAsync(int?[][] clues, SlitherlinkMetadata metadata, string title, string author,
@@ -155,7 +156,7 @@ internal sealed partial class SlitherlinkImporter(PuzzleStore store, LoopyGenera
         }
     }
 
-    internal async Task ImportBoardAsync(NativeLoopBoard board, int width, int height, SlitherlinkMetadata metadata,
+    internal async Task<SlitherlinkImportOutcome> ImportBoardAsync(NativeLoopBoard board, int width, int height, SlitherlinkMetadata metadata,
         string? title, string? author, CancellationToken token, int?[][]? squareClues = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -163,16 +164,17 @@ internal sealed partial class SlitherlinkImporter(PuzzleStore store, LoopyGenera
         try
         {
             var puzzle = await VerifyBoardAsync(board, width, height, metadata, title, author, squareClues, deadline.Token);
-            if (puzzle is not null)
-                store.SaveSlitherlink(puzzle);
+            return puzzle is not null && store.SaveSlitherlink(puzzle) ? SlitherlinkImportOutcome.Added : SlitherlinkImportOutcome.Duplicate;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
             logger.LogWarning("Skipping Slitherlink puzzle at {Url}: uniqueness check timed out.", metadata.SourceUrl);
+            return SlitherlinkImportOutcome.Inconclusive;
         }
         catch (InvalidDataException exception)
         {
             logger.LogWarning("Skipping Slitherlink puzzle at {Url}: {Reason}", metadata.SourceUrl, exception.Message);
+            return SlitherlinkImportOutcome.Rejected;
         }
     }
 

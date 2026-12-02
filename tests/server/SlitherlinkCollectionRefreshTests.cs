@@ -1,6 +1,9 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.TestHost;
 using KoboLogicPuzzles.Server.GrandGames;
 using KoboLogicPuzzles.Server.Slitherlink;
 using Microsoft.Extensions.DependencyInjection;
@@ -164,6 +167,57 @@ public sealed class SlitherlinkCollectionRefreshTests
         var clue = Assert.Single(wall.Faces, face => face.Clue == 4);
         Assert.Equal((15, 15), (clue.X, clue.Y));
         Assert.Equal("###", ReadPuzzle("krazydad", "altair").Solution);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KrazyDadTimeoutAndPublisherDisableAreVisibleInDashboard(bool enabled)
+    {
+        using var database = new TestDatabase();
+        using var nonograms = TestData.Source(_ => throw new InvalidOperationException("Unexpected WebPBN request."));
+        var attempts = 0;
+        await using var app = ApiTests.CreateApp(database, nonograms, builder =>
+        {
+            builder.Configuration["SlitherlinkCollections:RefreshEnabled"] = "true";
+            builder.Configuration["SlitherlinkGeneration:Enabled"] = "false";
+            builder.Configuration["CatalogRefresh:Sources:krazydad"] = enabled.ToString();
+            foreach (var publisher in new[] { "janko", "grandgames", "puzzlekit" })
+                builder.Configuration[$"CatalogRefresh:Sources:{publisher}"] = "false";
+        }, services => services.AddHttpClient<SlitherlinkCollectionRefresh>().ConfigurePrimaryHttpMessageHandler(() =>
+            new CollectionHandler(request =>
+            {
+                if (request.RequestUri!.Host == "ulhaque.co.uk")
+                    return MindgamesArchive();
+                Assert.Equal("krazydad.com", request.RequestUri.Host);
+                Interlocked.Increment(ref attempts);
+                throw new TaskCanceledException("HTTP request timed out after 45 seconds.");
+            })));
+        await app.StartAsync();
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (database.Store.GetSlitherlinkCollectionRefreshState("mindgames") is null ||
+               enabled && app.Services.GetRequiredService<RefreshActivity>().Read("slitherlink", "krazydad")?.State != "retry scheduled")
+            await Task.Delay(20, deadline.Token);
+        using var http = app.GetTestClient();
+        var snapshot = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
+        var feed = Assert.Single(snapshot.GetProperty("refreshes").GetProperty("feeds").EnumerateArray(),
+            item => item.GetProperty("game").GetString() == "slitherlink" && item.GetProperty("source").GetString() == "krazydad");
+        Assert.Equal(enabled ? "automatic" : "disabled", feed.GetProperty("mode").GetString());
+        Assert.Equal(enabled ? "retry scheduled" : "disabled", feed.GetProperty("operationalStatus").GetString());
+        Assert.Equal(0, feed.GetProperty("catalogTotal").GetInt32());
+        Assert.Equal(JsonValueKind.Null, feed.GetProperty("lastSuccess").ValueKind);
+        Assert.Equal(enabled ? 1 : 0, Volatile.Read(ref attempts));
+        if (enabled)
+        {
+            Assert.Contains("45 seconds", feed.GetProperty("error").GetString());
+            var attempted = feed.GetProperty("lastAttempt").GetDateTimeOffset();
+            Assert.True(feed.GetProperty("nextCheck").GetDateTimeOffset() >= attempted.AddHours(1));
+        }
+        else
+            Assert.Equal(JsonValueKind.Null, feed.GetProperty("nextCheck").ValueKind);
+        Assert.Null(database.Store.GetSlitherlinkCollectionRefreshState("krazydad"));
+        Assert.NotNull(database.Store.GetSlitherlinkCollectionRefreshState("mindgames"));
     }
 
     private static SlitherlinkCollectionRefresh CreateRefresh(PuzzleStore store, HttpClient http, TimeProvider time)

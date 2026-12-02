@@ -134,8 +134,9 @@ public static class Server
         services.AddSingleton<PuzzleProviders>();
         services.AddSingleton<GameCatalog>();
         services.AddSingleton<GameProgressBackup>();
+        services.AddSingleton<RefreshActivity>();
         services.AddSingleton<DashboardRefreshes>();
-        if (builder.Configuration.GetValue("CatalogRefresh:Enabled", true))
+        if (builder.Configuration.GetValue("CatalogRefresh:Enabled", true) && RefreshActivity.Allowed(builder.Configuration, "webpbn"))
             services.AddHostedService<CatalogRefreshWorker>();
         if (builder.Configuration.GetValue("FillAPix:RefreshEnabled", builder.Configuration.GetValue("CatalogRefresh:Enabled", true)))
             services.AddHostedService<FillAPixRefreshWorker>();

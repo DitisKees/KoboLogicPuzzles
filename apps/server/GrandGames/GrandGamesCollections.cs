@@ -44,7 +44,7 @@ internal sealed partial class GrandGamesCollections(PuzzleStore store, IHttpClie
         new(PuzzleGame.Shikaku, "shikaku"),
     ];
 
-    internal async Task<GrandGamesResult> Refresh(GrandGamesFeed feed, bool force, CancellationToken token)
+    internal async Task<GrandGamesResult> Refresh(GrandGamesFeed feed, bool force, CancellationToken token, RefreshActivity? activity = null)
     {
         var resource = $"grandgames-{feed.Catalog}";
         var isLink = feed.Game == PuzzleGame.LinkAPix;
@@ -63,6 +63,7 @@ internal sealed partial class GrandGamesCollections(PuzzleStore store, IHttpClie
         if (!force && cursor == 0 && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(completedAt) < Interval)
             return new(0, 0, 0, 0, false);
 
+        activity?.Begin(RefreshActivity.Game(feed.Game), Source);
         var page = Math.Max(1, cursor / PageStride);
         var offset = cursor % PageStride;
         using var http = clients.CreateClient("grandgames");
@@ -212,11 +213,11 @@ internal sealed partial class GrandGamesCollections(PuzzleStore store, IHttpClie
 }
 
 internal sealed class GrandGamesWorker(GrandGamesCollections collections, IConfiguration config, TimeProvider time,
-    ILogger<GrandGamesWorker> logger) : BackgroundService
+    ILogger<GrandGamesWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!config.GetValue("GrandGamesCollections:Enabled", false))
+        if (!config.GetValue("GrandGamesCollections:Enabled", false) || activity?.Allowed("grandgames") == false)
             return;
 
         var next = 0;
@@ -228,9 +229,13 @@ internal sealed class GrandGamesWorker(GrandGamesCollections collections, IConfi
             {
                 var feed = GrandGamesCollections.Feeds[next];
                 next = (next + 1) % GrandGamesCollections.Feeds.Count;
+                if (activity?.Eligible(RefreshActivity.Game(feed.Game), "grandgames") == false)
+                    continue;
                 try
                 {
-                    var result = await collections.Refresh(feed, false, stoppingToken);
+                    var result = await collections.Refresh(feed, false, stoppingToken, activity);
+                    activity?.Progress(RefreshActivity.Game(feed.Game), "grandgames", result.Added, result.Present, result.Skipped, result.Inconclusive);
+                    activity?.Finish(RefreshActivity.Game(feed.Game), "grandgames", next: result.More ? TimeSpan.FromMinutes(2) : null);
                     more |= result.More;
                     if (result.Added + result.Present + result.Skipped + result.Inconclusive > 0)
                         logger.LogInformation("GrandGames {Game} added {Added}, already had {Present}, skipped {Skipped}, and reached the proof limit on {Inconclusive}.",
@@ -239,11 +244,13 @@ internal sealed class GrandGamesWorker(GrandGamesCollections collections, IConfi
                 catch (GrandGamesRateLimited exception)
                 {
                     delay = exception.CheckAgainIn;
+                    activity?.Fail(RefreshActivity.Game(feed.Game), "grandgames", exception, delay, rateLimited: true);
                     logger.LogInformation("GrandGames paused requests for {Delay}.", exception.Delay);
                     break;
                 }
                 catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                 {
+                    activity?.Fail(RefreshActivity.Game(feed.Game), "grandgames", exception, TimeSpan.FromHours(1));
                     logger.LogWarning(exception, "GrandGames {Game} refresh will retry.", feed.Game);
                 }
             }

@@ -161,3 +161,10 @@ Open **Object placement** in the Kobo plugin. Both games use row and column tota
 ## Picture Link-a-Pix
 
 Open **Line drawing → Link-a-Pix** to connect equal numbers and reveal a picture. A personal noncommercial server can opt in to GrandGames, PlaySudoku, GrayCell, and licensed Janko imports. Authorized packs can add other collections. [Source settings, formats, and verification](apps/server/LinkAPix/README.md)
+
+
+### Publisher-level refresh controls
+
+Use `CatalogRefresh__Sources__<source-id>=false` in the server environment to disable a publisher's automatic and bundled imports across games (for example `CatalogRefresh__Sources__krazydad=false`). The default is true. Existing game-specific refresh switches, personal-source switches, and noncommercial licensing opt-ins remain prerequisites; setting a publisher switch to true does not override them. Restart the backend after editing environment settings. Existing puzzles remain playable, and explicit manual imports remain available.
+
+The dashboard separates refresh mode from operational status, displays the last attempt and last successful refresh, and persists errors and retry times in SQLite. An interrupted attempt is distinguished from active work after a restart. Counters describe the most recent recorded attempt, where the importer supplies them; existing collection checkpoints are retained. A percentage is shown only when the number of items in the attempt is known. The catalog count is the current stock for the whole source and game, not a per-edition count. The next eligible check is not a guarantee of the exact network request time.
