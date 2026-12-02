@@ -211,6 +211,7 @@ public sealed class StorageInitializationTests
     {
         using var database = new TestDatabase();
         Execute(database.Path, FormattableString.Invariant($"""
+            DROP TABLE refresh_activity;
             ALTER TABLE puzzle_team_refresh DROP COLUMN checked_at;
             INSERT INTO puzzle_team_refresh VALUES ('shikaku-daily', 1796123044, 'verified');
             INSERT INTO nurikabe_collection_refresh VALUES ('janko', {storedTime}, {storedIndex});
@@ -222,6 +223,20 @@ public sealed class StorageInitializationTests
         Assert.Equal(14L, Execute(database.Path, "PRAGMA user_version"));
         Assert.Equal((index, time), database.Store.GetNurikabeRefresh());
         Assert.Equal((1796123044L, "verified", 0L), database.Store.ReadPuzzleTeamRefresh("shikaku-daily"));
+    }
+
+    [Fact]
+    public void SchemaThirteenMigrationKeepsCatalogCheckpoints()
+    {
+        using var database = new TestDatabase();
+        database.Store.SaveSlitherlinkCollectionRefreshState("krazydad/altair", DateTimeOffset.FromUnixTimeSeconds(42), "checkpoint");
+        Execute(database.Path, "DROP TABLE refresh_activity; PRAGMA user_version = 13;");
+
+        database.Store.Initialize();
+
+        Assert.Equal(14L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal("checkpoint", database.Store.GetSlitherlinkCollectionRefreshState("krazydad/altair")!.Version);
+        Assert.Null(database.Store.ReadRefreshAttempt("slitherlink/krazydad/"));
     }
 
     [Fact]
@@ -250,6 +265,7 @@ public sealed class StorageInitializationTests
     }
 
     private const string RemoveImportedGrids = """
+        DROP TABLE refresh_activity;
         DROP TABLE imported_grid_progress;
         DROP TABLE imported_grid_puzzles;
         DROP TABLE puzzle_team_refresh;
