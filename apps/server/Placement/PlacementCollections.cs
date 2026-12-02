@@ -172,10 +172,10 @@ internal sealed partial class PlacementCollections(PuzzleStore store, IConfigura
 }
 
 internal sealed class PlacementCollectionsWorker(PlacementCollections collections, TimeProvider time,
-    ILogger<PlacementCollectionsWorker> logger) : BackgroundService
+    ILogger<PlacementCollectionsWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(PlacementBoard.Games.Where(collections.Enabled).Select(game => RunAsync(game, stoppingToken)));
+        Task.WhenAll(PlacementBoard.Games.Where(game => collections.Enabled(game) && activity?.Allowed("janko") != false).Select(game => RunAsync(game, stoppingToken)));
 
     private async Task RunAsync(PuzzleGame game, CancellationToken token)
     {
@@ -184,7 +184,10 @@ internal sealed class PlacementCollectionsWorker(PlacementCollections collection
             var delay = TimeSpan.FromHours(1);
             try
             {
+                activity?.Begin(RefreshActivity.Game(game), "janko");
                 var (added, more) = await collections.RefreshAsync(game, false, token);
+                activity?.Progress(RefreshActivity.Game(game), "janko", added: added);
+                activity?.Finish(RefreshActivity.Game(game), "janko");
                 if (added > 0)
                     logger.LogInformation("Imported {Count} verified Janko {Game} boards.", added, game);
                 if (more)
@@ -192,6 +195,7 @@ internal sealed class PlacementCollectionsWorker(PlacementCollections collection
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail(RefreshActivity.Game(game), "janko", exception, TimeSpan.FromHours(1));
                 logger.LogWarning(exception, "Janko {Game} refresh will retry in an hour.", game);
             }
             await Task.Delay(delay, time, token);

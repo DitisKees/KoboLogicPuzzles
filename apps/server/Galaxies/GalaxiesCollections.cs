@@ -14,7 +14,7 @@ internal sealed record GalaxiesAttribution(string Source, string Name, string Au
     bool Picture = true, string Kind = "collection");
 
 internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClientFactory clients, TimeProvider time,
-    IConfiguration configuration, ILogger<GalaxiesCollections> logger) : BackgroundService
+    IConfiguration configuration, ILogger<GalaxiesCollections> logger, RefreshActivity? activity = null) : BackgroundService
 {
     private static readonly Uri Janko = new("https://www.janko.at/Raetsel/Galaxien/");
     private static readonly Uri JankoLicense = new(Janko, "../Creative-Commons.htm");
@@ -57,14 +57,20 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
 
     private async Task RunSource(string source, Func<Task<int>> refresh, CancellationToken token)
     {
+        if (activity?.Allowed(source) == false)
+            return;
         try
         {
+            activity?.Begin("galaxies", source);
             var count = await refresh();
+            activity?.Progress("galaxies", source, added: count);
+            activity?.Finish("galaxies", source);
             if (count > 0)
                 logger.LogInformation("Imported {Count} verified Galaxies puzzles from {Source}.", count, source);
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
+            activity?.Fail("galaxies", source, exception, TimeSpan.FromHours(1));
             logger.LogWarning(exception, "Galaxies source {Source} will retry in one hour.", source);
         }
     }

@@ -50,13 +50,13 @@ internal sealed class FillAPixLibrary(PuzzleStore store, FillAPixClient client, 
 }
 
 internal sealed class FillAPixRefreshWorker(PuzzleStore store, FillAPixLibrary library, TimeProvider time,
-    ILogger<FillAPixRefreshWorker> logger) : BackgroundService
+    ILogger<FillAPixRefreshWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromDays(7);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromHours(1);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(FillAPixSources.Catalogs.Select(source => RunSourceAsync(source, stoppingToken)));
+        Task.WhenAll(FillAPixSources.Catalogs.Where(source => activity?.Allowed(source.Slug()) != false).Select(source => RunSourceAsync(source, stoppingToken)));
 
     private async Task RunSourceAsync(FillAPixSource source, CancellationToken token)
     {
@@ -71,17 +71,21 @@ internal sealed class FillAPixRefreshWorker(PuzzleStore store, FillAPixLibrary l
                     await Task.Delay(delay < Interval ? delay : Interval, time, token);
                     continue;
                 }
+                activity?.Begin("fill-a-pix", source.Slug());
                 var count = await library.RefreshAsync(source, previous, token);
+                activity?.Finish("fill-a-pix", source.Slug());
                 if (count is not null)
                     logger.LogInformation("Fill-a-Pix refreshed {Source} with {PuzzleCount} puzzles.", source.Slug(), count);
             }
             catch (GrandGamesRateLimited exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail("fill-a-pix", source.Slug(), exception, exception.CheckAgainIn, rateLimited: true);
                 logger.LogInformation("GrandGames paused Fill-a-Pix requests for {Delay}.", exception.Delay);
                 await Task.Delay(exception.CheckAgainIn, time, token);
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail("fill-a-pix", source.Slug(), exception, RetryDelay);
                 logger.LogWarning(exception, "Fill-a-Pix refresh failed for {Source}. Retrying in one hour.", source.Slug());
                 await Task.Delay(RetryDelay, time, token);
             }

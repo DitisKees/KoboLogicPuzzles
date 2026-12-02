@@ -1,7 +1,7 @@
 namespace KoboLogicPuzzles.Server;
 
 public sealed class CatalogRefreshWorker(
-    PuzzleStore store, PuzzleLibrary library, TimeProvider time, ILogger<CatalogRefreshWorker> logger) : BackgroundService
+    PuzzleStore store, PuzzleLibrary library, TimeProvider time, ILogger<CatalogRefreshWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromDays(7);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromHours(1);
@@ -22,12 +22,15 @@ public sealed class CatalogRefreshWorker(
                     continue;
                 }
 
+                activity?.Begin("nonogram", "webpbn");
                 var count = await library.RefreshAsync(previous, stoppingToken);
+                activity?.Finish("nonogram", "webpbn");
                 if (count is not null)
                     logger.LogInformation("WebPBN catalog refreshed with {PuzzleCount} puzzles.", count);
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
+                activity?.Fail("nonogram", "webpbn", exception, RetryDelay);
                 logger.LogWarning(exception, "WebPBN refresh failed. The previous catalog remains available. Retrying in one hour.");
                 await Task.Delay(RetryDelay, time, stoppingToken);
             }

@@ -241,10 +241,10 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
 }
 
 internal sealed class LinkAPixRefreshWorker(LinkAPixCollections collections, TimeProvider time,
-    ILogger<LinkAPixRefreshWorker> logger) : BackgroundService
+    ILogger<LinkAPixRefreshWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(LinkAPixCollections.RefreshSources.Where(collections.Enabled).Select(source => RunAsync(source, stoppingToken)));
+        Task.WhenAll(LinkAPixCollections.RefreshSources.Where(source => collections.Enabled(source) && activity?.Allowed(source) != false).Select(source => RunAsync(source, stoppingToken)));
 
     private async Task RunAsync(string source, CancellationToken stoppingToken)
     {
@@ -253,7 +253,10 @@ internal sealed class LinkAPixRefreshWorker(LinkAPixCollections collections, Tim
             var delay = TimeSpan.FromHours(1);
             try
             {
+                activity?.Begin("link-a-pix", source);
                 var added = await collections.Refresh(source, false, stoppingToken);
+                activity?.Progress("link-a-pix", source, added: added);
+                activity?.Finish("link-a-pix", source);
                 if (added > 0)
                     logger.LogInformation("Imported {Count} verified Link-a-Pix boards from {Source}.", added, source);
                 if (collections.HasPendingRefresh(source))
@@ -261,6 +264,7 @@ internal sealed class LinkAPixRefreshWorker(LinkAPixCollections collections, Tim
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
+                activity?.Fail("link-a-pix", source, exception, TimeSpan.FromHours(1));
                 logger.LogWarning(exception, "Link-a-Pix {Source} refresh will retry in one hour.", source);
             }
             await Task.Delay(delay, time, stoppingToken);

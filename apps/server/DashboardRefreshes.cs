@@ -145,6 +145,8 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
 
         DashboardRefreshFeed Decorate(DashboardRefreshFeed feed)
         {
+            if (!(feed.Mode == "manual" && feed.Result == "Imported") && !activity.Allowed(feed.Source))
+                feed = feed with { Mode = "disabled" };
             var attempt = activity.Read(feed.Game, feed.Source, feed.Source == "puzzle-team" ? feed.Edition : null);
             var success = feed.Source == "puzzle-team"
                 ? attempt?.SuccessfulAt ?? (feed.Result == "verified" ? feed.CheckedAt : null)

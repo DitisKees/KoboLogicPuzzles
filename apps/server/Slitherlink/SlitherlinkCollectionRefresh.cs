@@ -5,7 +5,7 @@ using KoboLogicPuzzles.Server.GrandGames;
 namespace KoboLogicPuzzles.Server.Slitherlink;
 
 internal sealed partial class SlitherlinkCollectionRefresh(PuzzleStore store, SlitherlinkImporter importer, HttpClient http,
-    TimeProvider time, GrandGamesRequests grandGamesRequests, ILogger<SlitherlinkCollectionRefresh> logger)
+    TimeProvider time, GrandGamesRequests grandGamesRequests, ILogger<SlitherlinkCollectionRefresh> logger, RefreshActivity? activity = null)
 {
     internal const string PuzzleKit = "puzzlekit";
     internal const string Mindgames = "mindgames";
@@ -83,7 +83,7 @@ internal sealed partial class SlitherlinkCollectionRefresh(PuzzleStore store, Sl
 }
 
 internal sealed class SlitherlinkCollectionRefreshWorker(PuzzleStore store, SlitherlinkCollectionRefresh collections,
-    TimeProvider time, ILogger<SlitherlinkCollectionRefreshWorker> logger) : BackgroundService
+    TimeProvider time, ILogger<SlitherlinkCollectionRefreshWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromDays(7);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromHours(1);
@@ -98,6 +98,8 @@ internal sealed class SlitherlinkCollectionRefreshWorker(PuzzleStore store, Slit
 
     private async Task RunSourceAsync(string source, Func<CancellationToken, Task> refresh, CancellationToken token)
     {
+        if (activity?.Allowed(source) == false)
+            return;
         while (!token.IsCancellationRequested)
         {
             try
@@ -109,15 +111,19 @@ internal sealed class SlitherlinkCollectionRefreshWorker(PuzzleStore store, Slit
                     await Task.Delay(delay < Interval ? delay : Interval, time, token);
                     continue;
                 }
+                activity?.Begin("slitherlink", source);
                 await refresh(token);
+                activity?.Finish("slitherlink", source);
             }
             catch (GrandGamesRateLimited exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail("slitherlink", source, exception, exception.CheckAgainIn, rateLimited: true);
                 logger.LogInformation("GrandGames paused Slitherlink requests for {Delay}.", exception.Delay);
                 await Task.Delay(exception.CheckAgainIn, time, token);
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail("slitherlink", source, exception, RetryDelay);
                 logger.LogWarning(exception, "Slitherlink refresh failed for {Source}. Retrying in one hour.", source);
                 await Task.Delay(RetryDelay, time, token);
             }

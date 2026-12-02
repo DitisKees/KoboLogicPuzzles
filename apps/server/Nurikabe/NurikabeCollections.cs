@@ -96,22 +96,26 @@ internal sealed partial class NurikabeCollections(PuzzleStore store, NurikabeImp
 }
 
 internal sealed class NurikabeCollectionsWorker(NurikabeCollections collections, NurikabeCollectionOptions options,
-    TimeProvider time, ILogger<NurikabeCollectionsWorker> logger) : BackgroundService
+    TimeProvider time, ILogger<NurikabeCollectionsWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.RefreshEnabled)
+        if (!options.RefreshEnabled || activity?.Allowed("janko") == false)
             return;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                activity?.Begin("nurikabe", "janko");
                 var added = await collections.RefreshAsync(false, stoppingToken);
+                activity?.Progress("nurikabe", "janko", added: added);
+                activity?.Finish("nurikabe", "janko");
                 if (added > 0)
                     logger.LogInformation("Imported {Count} verified Nurikabe puzzles from Janko.", added);
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
+                activity?.Fail("nurikabe", "janko", exception, TimeSpan.FromHours(1));
                 logger.LogWarning(exception, "Nurikabe collection refresh will retry in one hour.");
             }
             await Task.Delay(TimeSpan.FromHours(1), time, stoppingToken);

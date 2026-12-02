@@ -155,7 +155,7 @@ internal sealed partial class SlitherlinkImporter(PuzzleStore store, LoopyGenera
         }
     }
 
-    internal async Task ImportBoardAsync(NativeLoopBoard board, int width, int height, SlitherlinkMetadata metadata,
+    internal async Task<string> ImportBoardAsync(NativeLoopBoard board, int width, int height, SlitherlinkMetadata metadata,
         string? title, string? author, CancellationToken token, int?[][]? squareClues = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -163,16 +163,17 @@ internal sealed partial class SlitherlinkImporter(PuzzleStore store, LoopyGenera
         try
         {
             var puzzle = await VerifyBoardAsync(board, width, height, metadata, title, author, squareClues, deadline.Token);
-            if (puzzle is not null)
-                store.SaveSlitherlink(puzzle);
+            return puzzle is not null && store.SaveSlitherlink(puzzle) ? "added" : "duplicate";
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
             logger.LogWarning("Skipping Slitherlink puzzle at {Url}: uniqueness check timed out.", metadata.SourceUrl);
+            return "inconclusive";
         }
         catch (InvalidDataException exception)
         {
             logger.LogWarning("Skipping Slitherlink puzzle at {Url}: {Reason}", metadata.SourceUrl, exception.Message);
+            return "rejected";
         }
     }
 
