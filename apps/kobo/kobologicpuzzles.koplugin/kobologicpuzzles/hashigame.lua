@@ -51,11 +51,11 @@ end
 
 function HashiGame:paintBridgeClues(canvas, frame, full, x, y)
     local old = frame.bridgeClues or {}
-    local current = Render.bridgeClues(self.board, x, y, self.layout.cell, self.grid, self.layout.pad)
-    local radius = self.bridgeClueRadius
+    local l, radius = self.layout, self.bridgeClueRadius
+    local current = Render.bridgeClues(self.board, x, y, l.cell, self.grid, l.pad, radius)
     local function clear(marker)
         local region = rect(marker.x - radius, marker.y - radius, 2 * radius + 1, 2 * radius + 1)
-        canvas:paintRect(region.x, region.y, region.w, region.h, BB.COLOR_WHITE)
+        canvas:paintCircle(marker.x, marker.y, radius, BB.COLOR_WHITE)
         if not full then UIManager:setDirty(nil, "ui", region) end
     end
     for key, marker in pairs(old) do

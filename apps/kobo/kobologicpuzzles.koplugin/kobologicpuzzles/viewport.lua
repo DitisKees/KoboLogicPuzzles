@@ -34,13 +34,16 @@ function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers)
     local headerY = pad + button + title
     local footerY = height - 2 * (button + pad)
     clueLimit = clueLimit or Viewport.defaultClueLimit
-    local sidePad = puzzle.game == "hashi" and 2 * pad or pad
+    local hashi = puzzle.game == "hashi"
+    local sidePad = hashi and 2 * pad or pad
     local numberGutter = showGridNumbers and math.max(puzzle.width, puzzle.height) >= 20
         and math.max(12, math.floor(22 * scale)) or 0
     local availableW = width - 2 * sidePad - 1 - numberGutter
     local availableH = footerY - status - headerY - 1 - numberGutter
-    local bridgeGutter = puzzle.game == "hashi" and puzzle.height * cell > availableH and 2 * pad or 0
-    availableH = availableH - 2 * bridgeGutter
+    -- A clue below the last horizontal bridge needs clearance above the status text.
+    local bottomPad = hashi and puzzle.width * cell > availableW and pad or 0
+    local bridgeGutter = hashi and puzzle.height * cell > availableH - bottomPad and 2 * pad or 0
+    availableH = availableH - bridgeGutter - math.max(bridgeGutter, bottomPad)
     -- Preserve room for at least four grid cells where the screen allows it.
     local maxLeft = math.max(1, math.floor((availableW - math.min(4, puzzle.width) * cell) / step))
     local maxTop = math.max(1, math.floor((availableH - math.min(4, puzzle.height) * cell) / step))

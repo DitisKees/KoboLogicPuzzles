@@ -69,10 +69,11 @@ function Render.paintIsland(bb, board, id, x, y, radius, face, selected, strikeW
     end
 end
 
-function Render.bridgeClues(board, x, y, cell, grid, pad)
+function Render.bridgeClues(board, x, y, cell, grid, pad, radius)
     local markers, islands = {}, board.puzzle.islands
     local right, bottom = grid.x + grid.w, grid.y + grid.h
     local half = math.floor(cell / 2)
+    local fromEdge, fromBridge = 2 * pad - radius - 1, radius + 1
     x, y = x + half, y + half
     local function add(key, id, cx, cy)
         local degree, clue = board.degree[id], islands[id].clue
@@ -83,11 +84,13 @@ function Render.bridgeClues(board, x, y, cell, grid, pad)
             local a, b = islands[edge.first], islands[edge.second]
             local x1, y1, x2, y2 = x + a.x * cell, y + a.y * cell, x + b.x * cell, y + b.y * cell
             if y1 == y2 and y1 >= grid.y and y1 < bottom then
-                if x1 < grid.x and x2 >= grid.x then add(2 * id - 1, edge.first, grid.x - pad, y1) end
-                if x1 < right and x2 >= right then add(2 * id, edge.second, right + pad - 1, y1) end
+                local below = y1 + fromBridge
+                if x1 < grid.x and x2 >= grid.x then add(2 * id - 1, edge.first, grid.x - fromEdge, below) end
+                if x1 < right and x2 >= right then add(2 * id, edge.second, right + fromEdge - 1, below) end
             elseif x1 == x2 and x1 >= grid.x and x1 < right then
-                if y1 < grid.y and y2 >= grid.y then add(2 * id - 1, edge.first, x1, grid.y - pad) end
-                if y1 < bottom and y2 >= bottom then add(2 * id, edge.second, x1, bottom + pad - 1) end
+                local beside = x1 + fromBridge
+                if y1 < grid.y and y2 >= grid.y then add(2 * id - 1, edge.first, beside, grid.y - fromEdge) end
+                if y1 < bottom and y2 >= bottom then add(2 * id, edge.second, beside, bottom + fromEdge - 1) end
             end
         end
     end
