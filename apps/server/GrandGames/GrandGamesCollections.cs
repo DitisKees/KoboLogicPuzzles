@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using AngleSharp.Html.Parser;
 using KoboLogicPuzzles.Server.Galaxies;
 using KoboLogicPuzzles.Server.Hashi;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.LinkAPix;
 using KoboLogicPuzzles.Server.Nurikabe;
 using KoboLogicPuzzles.Server.Placement;
@@ -40,6 +41,7 @@ internal sealed partial class GrandGamesCollections(PuzzleStore store, IHttpClie
         new(PuzzleGame.Tents, "tents"),
         new(PuzzleGame.Battleships, "ships"),
         new(PuzzleGame.LinkAPix, "filippinskie", "&color=0&csize=0"),
+        new(PuzzleGame.Shikaku, "shikaku"),
     ];
 
     internal async Task<GrandGamesResult> Refresh(GrandGamesFeed feed, bool force, CancellationToken token)
@@ -161,6 +163,10 @@ internal sealed partial class GrandGamesCollections(PuzzleStore store, IHttpClie
         var attribution = new PublishedPuzzle(Source, Name, id, entry.Url, Permission, title, entry.Author);
         switch (game)
         {
+            case PuzzleGame.Shikaku:
+                var (rectangles, partition) = GrandGamesFormats.ShikakuBoard(level);
+                return ImportedGrid.Store(store, game, level.Sx, level.Sy, rectangles, title,
+                    new(Source, Name, id, entry.Url, entry.Author, "archive", Terms), token, partition);
             case PuzzleGame.Nonogram:
                 var bitmap = GrandGamesFormats.Nonogram(level);
                 return store.SaveCollectionNonogram(CollectionNonogram.Create(level.Sx, level.Sy, bitmap, attribution, token));

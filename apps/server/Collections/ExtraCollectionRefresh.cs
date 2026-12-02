@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using AngleSharp.Html.Parser;
 using KoboLogicPuzzles.Server.Hashi;
+using KoboLogicPuzzles.Server.ImportedGrids;
 
 namespace KoboLogicPuzzles.Server;
 
@@ -44,6 +46,29 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             else hashi += added;
         }
         return (nonograms, hashi);
+    }
+
+    internal async Task<int> ImportGridExamplesAsync(string? source, PuzzleGame? game, CancellationToken token)
+    {
+        await using var stream = typeof(ExtraCollectionRefresh).Assembly.GetManifestResourceStream("imported-grid-examples.json")
+            ?? throw new InvalidOperationException("The bundled Shikaku and Shakashaka pack is missing.");
+        var boards = await JsonSerializer.DeserializeAsync<BundledGridPuzzle[]>(stream, JsonSerializerOptions.Web, token)
+            ?? throw new InvalidDataException("The bundled Shikaku and Shakashaka pack has no entries.");
+        var added = 0;
+        foreach (var group in boards.Where(board => (game is null || board.Game == game) &&
+                     (source is null || board.Attribution.Source == source)).GroupBy(board => (board.Game, board.Attribution.Source)))
+        {
+            var resource = $"bundled-grid-{ImportedGrid.Slug(group.Key.Game)}-{group.Key.Source}-v1";
+            using var refresh = store.TryLockExtraCollection(resource);
+            if (refresh is null || store.ReadExtraCollectionRefresh(resource).CompletedAt != 0)
+                continue;
+            foreach (var board in group)
+                if (ImportedGrid.Store(store, board.Game, board.Width, board.Height, board.Clues,
+                    board.Title, board.Attribution, token, board.Solution))
+                    added++;
+            store.SaveExtraCollectionRefresh(resource, 0, time.GetUtcNow().ToUnixTimeSeconds());
+        }
+        return added;
     }
 
     private async Task<int> ImportPackAsync(BundledPack pack, CancellationToken token)
@@ -89,7 +114,9 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         {
             PuzzleGame.Hashi => ("janko-hashi", "Hashi/", "index.htm"),
             PuzzleGame.Nonogram => ("janko-nonogram", "Nonogramme/", "index-1.htm"),
-            _ => throw new ArgumentException("Choose nonogram or hashi.", nameof(game)),
+            PuzzleGame.Shikaku => ("janko-shikaku", "Sikaku/", "index.htm"),
+            PuzzleGame.Shakashaka => ("janko-shakashaka", "Shakashaka/", "index.htm"),
+            _ => throw new ArgumentException("This puzzle type has no Janko feed.", nameof(game)),
         };
         if (allowNonCommercial)
             resource += "-noncommercial";
@@ -97,7 +124,8 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         if (refresh is null)
             return (0, false);
         var (cursor, completedAt) = store.ReadExtraCollectionRefresh(resource);
-        if (!force && cursor == 0 && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(completedAt) < Interval)
+        var incremental = ImportedGrid.Games.Contains(game);
+        if (!force && (incremental || cursor == 0) && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(completedAt) < Interval)
             return (0, false);
 
         var baseUrl = new Uri(JankoRoot, directory);
@@ -109,9 +137,10 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         if (links.Length == 0)
             throw new InvalidDataException("No puzzle pages found in the Janko index.");
 
-        var batch = links.Where(link => link.Number > cursor).Take(41).ToArray();
+        var batchSize = incremental ? 8 : 40;
+        var batch = links.Where(link => link.Number > cursor).Take(batchSize + 1).ToArray();
         var added = 0;
-        foreach (var (number, link) in batch.Take(40))
+        foreach (var (number, link) in batch.Take(batchSize))
         {
             token.ThrowIfCancellationRequested();
             var url = new Uri(baseUrl, link);
@@ -121,7 +150,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
                 if (ParseJanko(html, url, game, allowNonCommercial) is { } board && Save(game, board, token))
                     added++;
             }
-            catch (Exception exception) when (exception is InvalidDataException or ArgumentException ||
+            catch (Exception exception) when (exception is InvalidDataException or ArgumentException or TimeoutException ||
                 exception is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone })
             {
                 logger.LogDebug("Skipped Janko {Game} {PuzzleId}: {Reason}", game, number, exception.Message);
@@ -130,9 +159,10 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             await Task.Delay(TimeSpan.FromMilliseconds(500), time, token);
         }
 
-        var more = batch.Length > 40;
+        var more = batch.Length > batchSize;
         if (!more)
-            store.SaveExtraCollectionRefresh(resource, 0, time.GetUtcNow().ToUnixTimeSeconds());
+            store.SaveExtraCollectionRefresh(resource, incremental ? Math.Max(cursor, batch.LastOrDefault().Number) : 0,
+                time.GetUtcNow().ToUnixTimeSeconds());
         return (added, more);
     }
 
@@ -150,6 +180,9 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             token.ThrowIfCancellationRequested();
             return store.SaveCollectionNonogram(definition);
         }
+
+        if (ImportedGrid.Games.Contains(game))
+            return SaveImportedGrid(game, board, token);
 
         var islands = new List<HashiIsland>();
         for (var cell = 0; cell < board.Grid.Length; cell++)
@@ -172,6 +205,32 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             throw new InvalidDataException("The publisher's Hashi answer differs from the verified bridges.");
         token.ThrowIfCancellationRequested();
         return store.SaveHashiPuzzle(verified);
+    }
+
+    private bool SaveImportedGrid(PuzzleGame game, CollectionBoard board, CancellationToken token)
+    {
+        var shading = game == PuzzleGame.Shakashaka;
+        var clues = board.Grid.Select(cell => cell switch
+        {
+            "-" or "." => shading ? Shakashaka.Playable : 0,
+            "x" when shading => -1,
+            _ when int.TryParse(cell, NumberStyles.None, CultureInfo.InvariantCulture, out var value) &&
+                (shading ? value is >= 0 and <= 4 : value > 0) => value,
+            _ => throw new InvalidDataException("Invalid Janko clue."),
+        }).ToArray();
+        string? solution = null;
+        if (board.Answer is { } answer)
+        {
+            solution = shading ? new string(answer.Select((value, cell) => value switch
+            {
+                "-" or "." => clues[cell] == Shakashaka.Playable ? 'x' : '.',
+                "nw" => '1', "ne" => '2', "se" => '3', "sw" => '4',
+                _ => throw new InvalidDataException("Invalid Janko triangle."),
+            }).ToArray()) : Shikaku.ReadPartition(board.Width, answer);
+        }
+        var source = board.Attribution;
+        return ImportedGrid.Store(store, game, board.Width, board.Height, clues, source.Title,
+            new(source.Source, source.SourceName, source.SourceId, source.SourceUrl, source.Author, "archive", source.License), token, solution);
     }
 
     internal static bool MatchesHashiGrid(HashiPuzzle puzzle, IReadOnlyList<byte> solution, string[] answer)
@@ -212,7 +271,8 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             throw new InvalidDataException("Missing puzzle header.");
         var fields = Lines(parts[2]);
         string? Value(string key) => fields.FirstOrDefault(line => line.StartsWith(key + " ", StringComparison.Ordinal))?[(key.Length + 1)..].Trim();
-        if (Value("puzzle") != (game == PuzzleGame.Hashi ? "hashi" : "nonogram") ||
+        var puzzleType = game == PuzzleGame.Shikaku ? "sikaku" : game.ToString().ToLowerInvariant();
+        if (Value("puzzle") != puzzleType ||
             !int.TryParse(Value("cols") ?? Value("size"), NumberStyles.None, CultureInfo.InvariantCulture, out var width) ||
             !int.TryParse(Value("rows") ?? Value("size"), NumberStyles.None, CultureInfo.InvariantCulture, out var height) ||
             width is < 1 or > 100 || height is < 1 or > 100)
@@ -221,9 +281,9 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         var id = Path.GetFileName(url.AbsolutePath).Split('.')[0];
         var title = document.QuerySelector("h1")?.TextContent.Trim() ?? $"Janko {id}";
         var attribution = new PublishedPuzzle("janko", "Janko", id, url.AbsoluteUri, terms.AbsoluteUri, title, author);
-        var grid = ReadGrid(game == PuzzleGame.Hashi ? "problem" : "solution")
+        var grid = ReadGrid(game == PuzzleGame.Nonogram ? "solution" : "problem")
             ?? throw new InvalidDataException("Missing puzzle grid.");
-        return new(width, height, grid, game == PuzzleGame.Hashi ? ReadGrid("solution") : null, attribution);
+        return new(width, height, grid, game == PuzzleGame.Nonogram ? null : ReadGrid("solution"), attribution);
 
         string[]? ReadGrid(string name)
         {
@@ -256,6 +316,9 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
     internal sealed record CollectionBoard(int Width, int Height, string[] Grid, string[]? Answer, PublishedPuzzle Attribution);
     private sealed record BundledPack(string Source, string SourceName, PuzzleGame Game, string Name, string Url, string License, string Kind);
     private sealed record BundledPuzzle(string Id, string Title, string[] Rows, string[]? Answer = null);
+    private sealed record BundledGridPuzzle([property: JsonConverter(typeof(JsonStringEnumConverter<PuzzleGame>))] PuzzleGame Game,
+        int Width, int Height, int[] Clues, string Title,
+        GridAttribution Attribution, string? Solution = null);
 
     [GeneratedRegex(@"^[0-9]{3,4}\.a\.htm$")]
     private static partial Regex JankoPuzzleFile();
@@ -270,10 +333,15 @@ internal sealed class ExtraCollectionWorker(ExtraCollectionRefresh refresh, Extr
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
         options.BundledEnabled ? ImportBundledAsync(stoppingToken) : Task.CompletedTask,
         options.JankoEnabled ? RunJankoAsync(PuzzleGame.Nonogram, stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Hashi, stoppingToken) : Task.CompletedTask);
+        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Hashi, stoppingToken) : Task.CompletedTask,
+        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Shikaku, stoppingToken) : Task.CompletedTask,
+        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Shakashaka, stoppingToken) : Task.CompletedTask);
 
     private async Task ImportBundledAsync(CancellationToken token)
     {
+        var grids = await refresh.ImportGridExamplesAsync(null, null, token);
+        if (grids > 0)
+            logger.LogInformation("Imported {Count} Shikaku and Shakashaka boards from bundled packs.", grids);
         var (nonograms, hashi) = await refresh.ImportBundledAsync(null, null, token);
         if (nonograms + hashi > 0)
             logger.LogInformation("Imported {Nonograms} Nonograms and {Hashi} Hashi boards from bundled packs.", nonograms, hashi);

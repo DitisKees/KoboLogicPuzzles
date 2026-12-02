@@ -65,15 +65,15 @@ The API is intended for a trusted home LAN. See the [API and client sync formats
 
 ## GrandGames collections
 
-Set `GrandGamesCollections__Enabled: "true"` in the Compose service environment for personal noncommercial offline play. This enables the GrandGames catalogs for Nonogram, Hashi (Bridges), Nurikabe, classic Galaxies, Tents and Trees, Battleships, and Link-a-Pix. Fill-a-Pix (Mosaic) and Slitherlink (Wall of China) already include GrandGames through their catalog refreshes. Those refreshes are enabled by default and can be controlled with `FillAPix__RefreshEnabled` and `SlitherlinkCollections__RefreshEnabled`. [GrandGames catalog](https://en.grandgames.net/brainteasers) · [Compose settings](apps/server/compose.example.yaml)
+Set `GrandGamesCollections__Enabled: "true"` in the Compose service environment for personal noncommercial offline play. This enables the GrandGames catalogs for Nonogram, Hashi (Bridges), Nurikabe, classic Galaxies, Tents and Trees, Battleships, Link-a-Pix, and Shikaku. Fill-a-Pix (Mosaic) and Slitherlink (Wall of China) already include GrandGames through their catalog refreshes. Those refreshes are enabled by default and can be controlled with `FillAPix__RefreshEnabled` and `SlitherlinkCollections__RefreshEnabled`. [GrandGames catalog](https://en.grandgames.net/brainteasers) · [Compose settings](apps/server/compose.example.yaml)
 
-All nine feeds share one GrandGames request schedule. The server allows one request at a time, with at least five seconds between starts. Manual commands using the same database share that schedule. HTTP 429 pauses all GrandGames requests for the publisher's `Retry-After` window, with a one-minute minimum and a ten-minute fallback when the header is absent. The cooldown and refresh positions survive restarts.
+All GrandGames feeds share one request schedule. The server allows one request at a time, with at least five seconds between starts. Manual commands using the same database share that schedule. HTTP 429 pauses all GrandGames requests for the publisher's `Retry-After` window, with a one-minute minimum and a ten-minute fallback when the header is absent. The cooldown and refresh positions survive restarts.
 
 The seven added feeds verify and cache boards in small batches. To start a manual batch, run `dotnet run --project apps/server -- grandgames-refresh --game link-a-pix`. The same command works with `nonogram`, `hashi`, `nurikabe`, `galaxies`, `tents`, or `battleships`. Omit `--game` to run a batch for each of the seven.
 
 ## Server dashboard
 
-Open the home server address in a browser to see the dashboard. It shows the puzzle catalog by source, stock for each local generator against generation targets, and each generator’s current attempt and recent outcomes. Use the inventory tabs and the solvability or tiling filter to inspect an individual group. The dashboard refreshes every 30 seconds while visible.
+Open the home server address in a browser to see the dashboard. **Catalog** shows solved and total puzzle counts by game and source. **Refreshes** shows source activity, scan checkpoints, last checks, and publisher pauses. Expand a publisher or filter by game. **Inventory** and **Generation** show stock against targets and each generator’s current attempt and recent outcomes. The dashboard refreshes every 30 seconds while visible.
 
 Generation activity and attempt counts cover the server session. Catalog and stock counts come from the database and survive a restart.
 

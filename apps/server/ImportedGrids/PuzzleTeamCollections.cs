@@ -15,6 +15,10 @@ internal sealed record PuzzleTeamSlot(PuzzleGame Game, string Host, string Path,
 
 internal sealed record PuzzleTeamPage(int Width, int Height, string Task, string Title, GridAttribution Attribution,
     string Reference, DateOnly? EditionDate);
+internal sealed record PuzzleTeamFeedStatus(string Game, string Cadence, string? Series, string Result, DateTimeOffset? NextCheck,
+    DateTimeOffset? CheckedAt);
+internal sealed record PuzzleTeamRefreshStatus(bool Enabled, bool AutomaticRefresh, IReadOnlyDictionary<string, PuzzleTeamFeedStatus> Slots,
+    DateTimeOffset? BackoffUntil);
 
 internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTeamImporter importer, IHttpClientFactory clients, TimeProvider time,
     IConfiguration configuration, ILogger<PuzzleTeamCollections> logger) : BackgroundService
@@ -47,20 +51,23 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
     }
 
     private const string RequestBudget = "puzzle-team";
-    internal bool Enabled => configuration.GetValue("PuzzleTeamCollections:Enabled", false);
+    internal bool Enabled => configuration.GetValue("PuzzleTeamCollections:Enabled", true);
     private bool AutomaticRefresh => Enabled && configuration.GetValue("CatalogRefresh:Enabled", true);
 
-    internal object Status() => new
+    internal PuzzleTeamRefreshStatus Status()
     {
-        Enabled,
-        AutomaticRefresh,
-        Slots = Slots.ToDictionary(slot => slot.Key, slot =>
+        var (nextRequest, result, _) = store.ReadPuzzleTeamRefresh(RequestBudget);
+        var backoff = result == "backoff" && nextRequest > time.GetUtcNow().ToUnixTimeSeconds()
+            ? DateTimeOffset.FromUnixTimeSeconds(nextRequest) : (DateTimeOffset?)null;
+        var slots = Slots.ToDictionary(slot => slot.Key, slot =>
         {
             var state = store.ReadPuzzleTeamRefresh(slot.Key);
-            return new { Game = slot.Slug, slot.Cadence, slot.Series, state.Result,
-                NextCheck = state.NextCheck == 0 ? (DateTimeOffset?)null : DateTimeOffset.FromUnixTimeSeconds(state.NextCheck) };
-        }, StringComparer.Ordinal),
-    };
+            return new PuzzleTeamFeedStatus(slot.Slug, slot.Cadence, slot.Series, state.Result,
+                state.NextCheck == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(state.NextCheck),
+                state.CheckedAt == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(state.CheckedAt));
+        }, StringComparer.Ordinal);
+        return new(Enabled, AutomaticRefresh, slots, backoff);
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -114,7 +121,7 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
                     var retry = response.Headers.RetryAfter?.Date ?? time.GetUtcNow() + (response.Headers.RetryAfter?.Delta ?? TimeSpan.Zero);
                     var until = retry > minimum ? retry : minimum;
                     store.SavePuzzleTeamRefresh(RequestBudget, until.ToUnixTimeSeconds(), "backoff");
-                    store.SavePuzzleTeamRefresh(slot.Key, until.ToUnixTimeSeconds(), "upstream backoff");
+                    store.SavePuzzleTeamRefresh(slot.Key, until.ToUnixTimeSeconds(), "upstream backoff", time.GetUtcNow().ToUnixTimeSeconds());
                     break;
                 }
                 response.EnsureSuccessStatusCode();
@@ -124,18 +131,20 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
                 {
                     if (await importer.StoreAsync(slot.Game, board, token))
                         accepted++;
-                    store.SavePuzzleTeamRefresh(slot.Key, next, "verified");
+                    store.SavePuzzleTeamRefresh(slot.Key, next, "verified", time.GetUtcNow().ToUnixTimeSeconds());
                 }
                 catch (Exception exception) when (exception is InvalidDataException or TimeoutException)
                 {
                     logger.LogWarning("Skipped Puzzle Team {Slot} {SourceId}. {Reason}", slot.Key, board.Attribution.SourceId, exception.Message);
-                    store.SavePuzzleTeamRefresh(slot.Key, next, exception is TimeoutException ? "proof timed out" : "rejected");
+                    store.SavePuzzleTeamRefresh(slot.Key, next, exception is TimeoutException ? "proof timed out" : "rejected",
+                        time.GetUtcNow().ToUnixTimeSeconds());
                 }
             }
             catch (Exception exception) when (!token.IsCancellationRequested && exception is HttpRequestException or TaskCanceledException or InvalidDataException)
             {
                 logger.LogWarning("Puzzle Team slot {Slot} will retry in six hours. {Reason}", slot.Key, exception.Message);
-                store.SavePuzzleTeamRefresh(slot.Key, time.GetUtcNow().AddHours(6).ToUnixTimeSeconds(), "fetch failed");
+                var now = time.GetUtcNow();
+                store.SavePuzzleTeamRefresh(slot.Key, now.AddHours(6).ToUnixTimeSeconds(), "fetch failed", now.ToUnixTimeSeconds());
             }
         }
         return accepted;

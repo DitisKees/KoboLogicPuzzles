@@ -28,6 +28,8 @@ internal static class PuzzLinkCollection
             "hashikake" or "hashi" => PuzzleGame.Hashi,
             "tentaisho" => PuzzleGame.Galaxies,
             "tents" => PuzzleGame.Tents,
+            "shikaku" => PuzzleGame.Shikaku,
+            "shakashaka" => PuzzleGame.Shakashaka,
             _ => (PuzzleGame?)null,
         };
         if (parsed is null)
@@ -62,13 +64,21 @@ internal static class PuzzLinkCollection
                 .Select(value => new HashiIsland(value.cell % width, value.cell / width, value.clue!.Value)).ToArray();
             return entry with { Islands = islands };
         }
+        if (game == PuzzleGame.Shikaku)
+        {
+            var numbers = ReadNumbers(data, width * height, out var consumed);
+            if (consumed != data.Length)
+                throw new InvalidDataException("Unsupported Shikaku editor data.");
+            return entry with { Clues = numbers };
+        }
 
+        // Both editors pack a clue from 0 to 4 and up to two following empty cells into one symbol.
         var clues = new int?[width * height];
         var index = 0;
         foreach (var symbol in data)
         {
             if (index >= clues.Length)
-                throw new InvalidDataException("Slitherlink clues overrun the board.");
+                throw new InvalidDataException("Editor clues overrun the board.");
             var value = Digit(symbol);
             if (value is >= 0 and <= 14)
             {
@@ -77,11 +87,13 @@ internal static class PuzzLinkCollection
             }
             else if (value >= 16)
                 index += value - 15;
+            else if (game == PuzzleGame.Shakashaka && symbol == '.')
+                clues[index++] = -1;
             else
-                throw new InvalidDataException("Unsupported Slitherlink editor clue.");
+                throw new InvalidDataException("Unsupported editor clue.");
         }
         if (index < clues.Length || index > clues.Length + 2)
-            throw new InvalidDataException("Slitherlink clues do not cover the board.");
+            throw new InvalidDataException("Editor clues do not cover the board.");
         return entry with { Clues = clues };
     }
 
@@ -118,10 +130,11 @@ internal static class PuzzLinkCollection
                 cell += value - 15;
                 continue;
             }
-            if (character == '-' && offset + 2 <= data.Length &&
-                int.TryParse(data.AsSpan(offset, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var extended))
+            var digits = character switch { '-' => 2, '+' => 3, _ => 0 };
+            if (digits > 0 && offset + digits <= data.Length &&
+                int.TryParse(data.AsSpan(offset, digits), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var extended))
             {
-                offset += 2;
+                offset += digits;
                 value = extended;
             }
             if (value < 0)

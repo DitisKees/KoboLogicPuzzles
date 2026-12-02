@@ -3,9 +3,25 @@ using KoboLogicPuzzles.Server.Slitherlink;
 namespace KoboLogicPuzzles.Server;
 
 internal sealed record DashboardCatalogCount(string Game, string Source, string SourceName, int Total, int Unstarted, int Solved, string SourceKind);
+internal sealed record DashboardPuzzleCount(int Total, int Solved);
 
 public sealed partial class PuzzleStore
 {
+    internal IReadOnlyDictionary<string, DashboardPuzzleCount> CountImportedGrids()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT p.game, count(*), count(*) FILTER (WHERE s.completed = 1)
+            FROM imported_grid_puzzles p LEFT JOIN imported_grid_progress s ON s.puzzle_id = p.id GROUP BY p.game
+            """;
+        using var reader = command.ExecuteReader();
+        var result = new Dictionary<string, DashboardPuzzleCount>(StringComparer.Ordinal);
+        while (reader.Read())
+            result.Add(reader.GetString(0), new(reader.GetInt32(1), reader.GetInt32(2)));
+        return result;
+    }
+
     internal IReadOnlyList<DashboardCatalogCount> ReadDashboardCatalog()
     {
         using var connection = Open();

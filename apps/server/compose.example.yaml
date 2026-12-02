@@ -27,8 +27,7 @@ services:
       # LinkAPixCollections__GrayCellEnabled: "true"
       # Enable GrandGames imports for personal noncommercial offline play.
       # GrandGamesCollections__Enabled: "true"
-      # Enable the low-volume Puzzle Team feeds on authorized deployments.
-      # PuzzleTeamCollections__Enabled: "true"
+      PuzzleTeamCollections__Enabled: "true" # Refresh the low-volume Puzzle Team feeds.
       # Enable Puzzle Square JP examples and the Ivan Koswara, Nonograms.ru, and GrayCell refreshes.
       # PersonalCollections__Enabled: "true"
       # Enables Artist's Block and Janko Galaxies imports for noncommercial use.

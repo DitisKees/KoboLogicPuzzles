@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 12;
+    private const int SchemaVersion = 13;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -369,6 +369,19 @@ public sealed partial class PuzzleStore(string databasePath)
                     next_check INTEGER NOT NULL,
                     result TEXT NOT NULL
                 );
+                """;
+            command.ExecuteNonQuery();
+        }
+        if (version < 13)
+        {
+            // Older versions wrote the Nurikabe index and timestamp in reverse column order.
+            command.CommandText = """
+                UPDATE nurikabe_collection_refresh
+                SET checked_at = CASE WHEN next_index >= 946684800 THEN next_index ELSE 0 END,
+                    next_index = checked_at
+                WHERE resource = 'janko' AND
+                    (checked_at BETWEEN 1 AND 100000 OR next_index >= 946684800);
+                ALTER TABLE puzzle_team_refresh ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0;
                 """;
             command.ExecuteNonQuery();
         }

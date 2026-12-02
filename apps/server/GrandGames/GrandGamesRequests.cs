@@ -17,6 +17,13 @@ internal sealed class GrandGamesRequests(PuzzleStore store, TimeProvider time, T
     private static readonly TimeSpan MinimumCooldown = TimeSpan.FromMinutes(1);
     private readonly SemaphoreSlim pending = new(1);
 
+    internal DateTimeOffset? BackoffUntil()
+    {
+        var (limited, nextRequestAt) = store.ReadExtraCollectionRefresh(Resource);
+        return limited != 0 && nextRequestAt > time.GetUtcNow().ToUnixTimeMilliseconds()
+            ? DateTimeOffset.FromUnixTimeMilliseconds(nextRequestAt) : null;
+    }
+
     internal async Task<HttpResponseMessage> SendAsync(HttpClient http, HttpRequestMessage request, CancellationToken token)
     {
         await pending.WaitAsync(token);

@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace KoboLogicPuzzles.Server.ImportedGrids;
 
 public sealed record GridAttribution(string Source, string SourceName, string SourceId, string SourceUrl,
-    string Author, string Cadence);
+    string Author, string Cadence, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? License = null);
 
 public sealed record GridMetadata(string Difficulty, string Solvability, IReadOnlyList<GridAttribution> Attributions,
     bool Unique, string ContentHash);
@@ -49,6 +49,19 @@ internal static class ImportedGrid
 
     internal static PuzzleId Id(PuzzleGame game, int width, int height, int[] clues) => PuzzleId.FromImportedGrid(game,
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<object[]>([Slug(game), 1, width, height, clues]))));
+
+    internal static bool Store(PuzzleStore store, PuzzleGame game, int width, int height, int[] clues, string title,
+        GridAttribution attribution, CancellationToken token, string? suppliedSolution = null)
+    {
+        var existing = store.FindImportedGrid(Id(game, width, height, clues).Value);
+        var puzzle = existing is null
+            ? Verify(game, width, height, clues, title, attribution, new(TimeSpan.FromSeconds(15), token))
+            : existing with { Metadata = existing.Metadata with { Attributions = [attribution] } };
+        if (suppliedSolution is not null && !puzzle.ValidMarks(suppliedSolution, complete: true))
+            throw new InvalidDataException("The publisher's answer violates the puzzle rules.");
+        token.ThrowIfCancellationRequested();
+        return store.SaveImportedGrid(puzzle);
+    }
 
     internal static ImportedGridDefinition Verify(PuzzleGame game, int width, int height, int[] clues,
         string title, GridAttribution attribution, ProofBudget budget)

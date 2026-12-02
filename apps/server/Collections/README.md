@@ -30,16 +30,17 @@ These imports are intended for noncommercial offline play on a private server. T
 
 | Source ID | Games | Import |
 | --- | --- | --- |
-| `puzzle-square-jp` | Nurikabe, Slitherlink, and Battleships examples | Three bundled CC0 examples. Individual published pages can also be imported with a supported editor URL, or supplied as a local pack. [Example campaign](https://puzsq.logicpuzzle.app/campaign/example) |
+| `puzzle-square-jp` | Nurikabe, Slitherlink, and Battleships examples | Three bundled CC0 examples. Individual published pages can also be imported with a supported editor URL, including Shikaku and Shakashaka, or supplied as a local pack. [Example campaign](https://puzsq.logicpuzzle.app/campaign/example) |
 | `ivan-koswara` | Nurikabe and Slitherlink | Classic boards with published editor links in the author's archive. [Author's archive and terms](https://chaoticiak.github.io/logic#copyright) |
 | `nonograms-ru` | Black-and-white Nonogram | Public catalog refresh or a single public board page. [Catalog](https://www.nonograms.ru/nonograms) |
 | `graycell` | Black-and-white Nonogram, Hashi, Slitherlink, Galaxies, Tents, Battleships, Fill-a-Pix, and Link-a-Pix | Public vector-download catalogs. [Publisher](https://www.graycell.ru/) |
 | `logic-masters-de` | Supported classic games | Selected public detail pages with compatible editor links or local packs. [Puzzle portal](https://logic-masters.de/Raetselportal/) |
 | `hanjie-star` | Black-and-white Nonogram | Locally prepared clue packs for personal offline play. [Publisher's terms](https://www.hanjie-star.com/en-us/terms) |
+| `pzl` | Shikaku and Shakashaka | Local import from the original Python 3 ZIP. [PZL downloads](https://pzl.org.uk/Downloads.html) |
 
 Set `PersonalCollections__Enabled=true` to enable the first four rows. The remote scans resume in batches of up to eight boards per game, with five minutes between passes while more pages remain. Each completed scan refreshes after a week. To disable one feed, set its source key to false, for example `PersonalCollections__Sources__graycell=false`. The older GrayCell Link-a-Pix refresh is optional when this feed is enabled because the personal collection worker also scans those boards.
 
-Run individual imports in the server environment using the same `Storage__DatabasePath` as the server. Omit `--game` to include every supported type for a source. An individual puzzle page can be paired with `--puzzle-url` if the publisher only exposes the shared editor URL in the browser. Compatible editor links cover Nonogram, Hashi, Slitherlink, Nurikabe, Galaxies, and Tents.
+Run individual imports in the server environment using the same `Storage__DatabasePath` as the server. Omit `--game` to include every supported type for a source. An individual puzzle page can be paired with `--puzzle-url` if the publisher only exposes the shared editor URL in the browser. Compatible editor links cover Nonogram, Hashi, Slitherlink, Nurikabe, Galaxies, Tents, Shikaku, and Shakashaka.
 
 ```sh
 dotnet run --project apps/server -- personal-collections --source graycell --game hashi
@@ -68,6 +69,8 @@ Local packs are JSON arrays. For a Nonogram, supply its dimensions and the print
 ```
 
 For other games, use `islands` for Hashi, a flat nullable `clues` grid for Slitherlink and Nurikabe, or `centers` for Galaxies. Tents and Battleships take `rowTotals`, `columnTotals`, and a row-major `givens` string. Battleships also takes `fleet`, and an omitted line total is `-1`. Link-a-Pix takes `linkClues` with optional `paths`. GrayCell Fill-a-Pix takes a numeric source ID, `clues`, and a row-major `solution` using `#` and `.`.
+
+Shikaku and Shakashaka also use a flat `clues` array. Use `null` for a playable cell without a clue and `-1` for an unnumbered black Shakashaka cell. Shikaku also accepts `0` for an empty cell.
 
 The CLI reports added boards, existing boards, skipped boards, and inconclusive proofs. The imported catalog is available under the Kobo **Source** filter. Use the updated Kobo plugin for GrayCell Fill-a-Pix and Battleships with omitted totals.
 

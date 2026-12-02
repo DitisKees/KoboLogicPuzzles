@@ -10,6 +10,7 @@ namespace KoboLogicPuzzles.Server.LinkAPix;
 internal sealed record LinkImportEntry(int Width, int Height, LinkClue[] Clues, LinkAttribution Attribution,
     int[][]? Paths = null, string? Picture = null);
 internal sealed record LinkRefreshState(string Cursor, long CheckedAt, int Rejected, int Inconclusive);
+internal sealed record LinkRefreshStatus(bool Enabled, string Cursor, int Rejected, int Inconclusive, DateTimeOffset? CheckedAt);
 internal enum LinkImportResult { Added, Duplicate, Invalid, Ambiguous, Inconclusive }
 
 internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfiguration config, IHttpClientFactory clients,
@@ -22,19 +23,14 @@ internal sealed partial class LinkAPixCollections(PuzzleStore store, IConfigurat
     internal bool AllowNonCommercial => config.GetValue("LinkAPixCollections:AllowNonCommercial", false);
     internal bool JankoEnabled => AllowNonCommercial && config.GetValue("LinkAPixCollections:JankoEnabled", false);
 
-    internal object Status()
+    internal IReadOnlyDictionary<string, LinkRefreshStatus> Status()
     {
         return RefreshSources.Append(GrandGamesCollections.Source).ToDictionary(source => source, source =>
         {
             var state = store.GetLinkRefresh(source);
-            return new
-            {
-                Enabled = source == GrandGamesCollections.Source ? config.GetValue("GrandGamesCollections:Enabled", false) : Enabled(source),
-                state.Cursor,
-                state.Rejected,
-                state.Inconclusive,
-                CheckedAt = state.CheckedAt == 0 ? (DateTimeOffset?)null : DateTimeOffset.FromUnixTimeSeconds(state.CheckedAt),
-            };
+            return new LinkRefreshStatus(source == GrandGamesCollections.Source ? config.GetValue("GrandGamesCollections:Enabled", false) : Enabled(source),
+                state.Cursor, state.Rejected, state.Inconclusive,
+                state.CheckedAt == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(state.CheckedAt));
         });
     }
 

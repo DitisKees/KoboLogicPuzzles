@@ -22,14 +22,7 @@ internal sealed class PuzzleTeamImporter(PuzzleStore store, TimeProvider time, S
         {
             case PuzzleGame.Shikaku:
             case PuzzleGame.Shakashaka:
-                var clues = PuzzleTeamFormats.Clues(game, page);
-                var id = ImportedGrid.Id(game, width, height, clues);
-                var existing = store.FindImportedGrid(id.Value);
-                var puzzle = existing is null
-                    ? ImportedGrid.Verify(game, width, height, clues, title, source, new(Budget, token))
-                    : existing with { Metadata = existing.Metadata with { Attributions = [source] } };
-                store.SaveImportedGrid(puzzle);
-                return existing is null;
+                return ImportedGrid.Store(store, game, width, height, PuzzleTeamFormats.Clues(game, page), title, source, token);
             case PuzzleGame.Nonogram:
                 var (rows, columns) = PuzzleTeamFormats.Nonogram(page);
                 return store.SaveCollectionNonogram(CollectionNonogram.Create(width, height, rows, columns, null, Attribution(), token));

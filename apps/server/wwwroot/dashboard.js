@@ -1,5 +1,6 @@
 const number = new Intl.NumberFormat();
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const refreshDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const refreshInterval = 30_000;
 const byId = id => document.getElementById(id);
 const games = [
@@ -16,6 +17,7 @@ const games = [
     { id: "battleships", name: "Battleships", generator: "KoboLogicPuzzles" },
 ];
 const generators = games.filter(game => game.generator);
+const refreshProblems = new Set(["proof timed out", "rejected", "fetch failed", "upstream backoff"]);
 const state = { data: null, pending: false, online: false, game: "hashi", filters: {}, lastRefresh: 0 };
 
 const resultNames = {
@@ -103,9 +105,11 @@ function fillCount(rows) {
 }
 
 function renderSummary(data) {
-    const otherGames = data.catalog.filter(row => row.game !== "link-a-pix");
-    const total = sum(otherGames, "total") + data.linkAPix.total;
-    const solved = sum(otherGames, "solved") + data.linkAPix.solved;
+    const distinctGames = { ...data.importedGrids, "link-a-pix": data.linkAPix };
+    const otherGames = data.catalog.filter(row => !Object.hasOwn(distinctGames, row.game));
+    const counts = [...otherGames, ...Object.values(distinctGames)];
+    const total = sum(counts, "total");
+    const solved = sum(counts, "solved");
     byId("catalog-total").textContent = number.format(total);
     byId("catalog-detail").textContent = `${number.format(solved)} solved across all games`;
 
@@ -297,15 +301,6 @@ function renderWorkers(data) {
             latest.append(element("p", "worker-meta", "No completed attempts in this session"));
         }
         article.append(latest);
-        if (status.collection?.enabled || status.collection?.checkedAt) {
-            const { checkedAt, nextIndex, cursor } = status.collection;
-            const message = nextIndex > 0 ? `Janko refresh · ${number.format(nextIndex)} checked`
-                : cursor ? `Janko refresh · through puzzle ${cursor.split(".")[0]}`
-                : checkedAt ? `Janko checked ${new Date(checkedAt).toLocaleDateString()}`
-                : "Janko refresh pending";
-            article.append(element("p", "worker-meta", message));
-        }
-
         const outcomes = Object.entries(activity.outcomes ?? {});
         if (outcomes.length > 0) {
             const details = element("details");
@@ -333,22 +328,13 @@ function updateElapsedTime() {
     }
 }
 
-function renderCatalog(catalog, linkAPix, puzzleTeam) {
-    const teamStatus = byId("puzzle-team-status");
-    const automatic = puzzleTeam?.automaticRefresh ?? puzzleTeam?.enabled;
-    if (teamStatus && puzzleTeam) {
-        teamStatus.hidden = false;
-        teamStatus.textContent = !puzzleTeam.enabled
-            ? "Puzzle Team imports are off. Set PuzzleTeamCollections__Enabled=true on the server to enable them."
-            : automatic ? "Puzzle Team refreshes automatically." : "Puzzle Team uses manual refresh.";
-    }
-
-    const teamFeeds = Object.values(puzzleTeam?.slots ?? {});
+function renderCatalog(catalog, linkAPix, importedGrids) {
     const cards = games.map(({ id, name }) => {
         const sources = catalog.filter(row => row.game === id && row.total > 0);
         const card = element("article", "catalog-card");
-        const total = id === "link-a-pix" ? linkAPix.total : sum(sources, "total");
-        const solved = id === "link-a-pix" ? linkAPix.solved : sum(sources, "solved");
+        const distinctCount = id === "link-a-pix" ? linkAPix : importedGrids?.[id];
+        const total = distinctCount?.total ?? sum(sources, "total");
+        const solved = distinctCount?.solved ?? sum(sources, "solved");
         card.append(element("h3", "", name),
             element("p", "catalog-card-total", number.format(total)),
             element("p", "catalog-card-detail", `${number.format(solved)} solved`));
@@ -361,26 +347,103 @@ function renderCatalog(catalog, linkAPix, puzzleTeam) {
             }
             card.append(breakdown);
         }
-        if (id === "link-a-pix") {
-            const labels = { janko: "Janko", playsudoku: "PlaySudoku", graycell: "GrayCell", grandgames: "GrandGames" };
-            for (const [source, status] of Object.entries(linkAPix.sources)) {
-                if (!status.enabled && !status.checkedAt && !status.cursor) continue;
-                const activity = status.cursor ? "Scan in progress" : status.checkedAt
-                    ? `Checked ${new Date(status.checkedAt).toLocaleDateString()}` : "Refresh pending";
-                const unresolved = status.inconclusive > 0 ? ` · ${number.format(status.inconclusive)} inconclusive` : "";
-                card.append(element("p", "catalog-card-detail", `${labels[source]} · ${activity}${unresolved}`));
-            }
-        }
-        for (const feed of teamFeeds.filter(slot => slot.game === id && (puzzleTeam.enabled || slot.result))) {
-            const cadence = label(feed.cadence) + (feed.series === "picture" ? " picture" : "");
-            const next = puzzleTeam.enabled && feed.nextCheck
-                ? ` · ${automatic ? "Next" : "Eligible from"} ${new Date(feed.nextCheck).toLocaleDateString()}` : "";
-            const result = feed.result ? label(feed.result) : automatic ? "Refresh pending" : "Awaiting manual refresh";
-            card.append(element("p", "catalog-card-detail", `Puzzle Team · ${cadence} · ${result}${next}`));
-        }
         return card;
     });
     byId("catalog-content").replaceChildren(...cards);
+}
+
+function renderRefreshes(refreshes) {
+    const target = byId("refresh-content");
+    const filter = byId("refresh-game");
+    if (!target || !filter) return;
+    filter.disabled = !refreshes;
+    if (!refreshes) {
+        target.replaceChildren(element("p", "empty-state", "Refresh activity is unavailable."));
+        return;
+    }
+
+    const open = new Set(Array.from(target.querySelectorAll("details[open]"), group => group.dataset.source));
+    const groups = new Map();
+    for (const feed of refreshes.feeds) {
+        if (filter.value && filter.value !== feed.game) continue;
+        if (!groups.has(feed.source)) groups.set(feed.source, []);
+        groups.get(feed.source).push(feed);
+    }
+    const publishers = [...groups].sort((a, b) => a[1][0].sourceName.localeCompare(b[1][0].sourceName));
+    target.replaceChildren(...publishers.map(([source, feeds]) => {
+        const group = element("details", "refresh-group");
+        group.dataset.source = source;
+        group.open = open.has(source);
+        const summary = element("summary");
+        const pause = refreshes.pausedUntil[source];
+        const modes = new Set(feeds.map(feed => feed.mode));
+        const issues = feeds.filter(feed => refreshProblems.has(feed.result)).length;
+        const latest = Math.max(0, ...feeds.filter(feed => feed.checkedAt).map(feed => Date.parse(feed.checkedAt)));
+        const activity = issues > 0 ? `${number.format(issues)} ${issues === 1 ? "issue" : "issues"}`
+            : latest > 0 ? `Checked ${refreshDate.format(latest)}` : "";
+        const note = pause ? `Paused until ${refreshDate.format(new Date(pause))}`
+            : [modes.size === 1 ? label(feeds[0].mode) : "", activity].filter(Boolean).join(" · ");
+        summary.append(element("strong", "", feeds[0].sourceName));
+        if (note) {
+            const text = element("span", "refresh-note", note);
+            if (pause || issues > 0) text.dataset.tone = "attention";
+            summary.append(text);
+        }
+        group.append(summary, refreshTable(feeds));
+        return group;
+    }));
+    if (publishers.length === 0)
+        target.append(element("p", "empty-state", "No refresh feeds for this game."));
+}
+
+function refreshTable(feeds) {
+    const wrapper = element("div", "refresh-table-wrap");
+    wrapper.setAttribute("role", "region");
+    wrapper.setAttribute("aria-label", `${feeds[0].sourceName} refresh status`);
+    wrapper.tabIndex = 0;
+    const table = element("table", "refresh-table");
+    const head = element("thead");
+    const headings = element("tr");
+    for (const text of ["Game", "Status", "Last checked", "Next eligible check"]) {
+        const column = element("th", "", text);
+        column.scope = "col";
+        headings.append(column);
+    }
+    head.append(headings);
+    const body = element("tbody");
+    for (const feed of feeds) {
+        const row = element("tr");
+        const game = games.find(game => game.id === feed.game)?.name ?? label(feed.game);
+        const title = element("th", "", game);
+        title.scope = "row";
+        if (feed.edition) title.append(element("small", "", label(feed.edition)));
+        const status = element("td");
+        const result = feed.result ? label(feed.result) : feed.progress && !feed.nextCheck ? "Checkpoint saved"
+            : feed.checkedAt ? "Checked" : feed.mode === "automatic" || feed.mode === "bundled" ? "Pending" : label(feed.mode);
+        status.append(element("span", "", result));
+        const details = [feed.progress, feed.rejected > 0 ? `${number.format(feed.rejected)} rejected` : "",
+            feed.inconclusive > 0 ? `${number.format(feed.inconclusive)} inconclusive` : ""].filter(Boolean);
+        if (feed.mode === "disabled" && result !== "Disabled") details.push("Refresh disabled");
+        if (details.length) status.append(element("small", "", details.join(" · ")));
+        if (refreshProblems.has(feed.result)) status.dataset.tone = "attention";
+        row.append(title, status, dateCell(feed.checkedAt), dateCell(feed.mode === "disabled" ? null : feed.nextCheck));
+        body.append(row);
+    }
+    table.append(head, body);
+    wrapper.append(table);
+    return wrapper;
+
+    function dateCell(date) {
+        const cell = element("td", "refresh-date");
+        if (date) {
+            const time = element("time", "", refreshDate.format(new Date(date)));
+            time.dateTime = date;
+            cell.append(time);
+        } else {
+            cell.textContent = "—";
+        }
+        return cell;
+    }
 }
 
 async function refresh() {
@@ -406,7 +469,8 @@ async function refresh() {
         renderSummary(data);
         renderInventory();
         renderWorkers(data);
-        renderCatalog(data.catalog, data.linkAPix, data.puzzleTeam);
+        renderCatalog(data.catalog, data.linkAPix, data.importedGrids);
+        renderRefreshes(data.refreshes);
         connection.dataset.state = "online";
         byId("connection-label").textContent = "Server connected";
         byId("updated").textContent = `Updated ${clock.format(new Date(data.sampledAt))} · Refreshes every 30 seconds`;
@@ -424,6 +488,7 @@ async function refresh() {
             byId("stock-content").replaceChildren(element("p", "empty-state", "Inventory data unavailable."));
             byId("workers").replaceChildren(element("p", "empty-state", "Worker status unavailable."));
             byId("catalog-content").replaceChildren(element("p", "empty-state", "Catalog data unavailable."));
+            renderRefreshes(null);
         }
         updateElapsedTime();
     } finally {
@@ -455,6 +520,15 @@ byId("stock-filter").addEventListener("change", event => {
     renderInventory();
 });
 byId("refresh").addEventListener("click", refresh);
+const refreshFilter = byId("refresh-game");
+if (refreshFilter) {
+    for (const { id, name } of games) {
+        const option = element("option", "", name);
+        option.value = id;
+        refreshFilter.append(option);
+    }
+    refreshFilter.addEventListener("change", () => renderRefreshes(state.data?.refreshes));
+}
 
 function markPage() {
     const section = location.hash || "#overview";

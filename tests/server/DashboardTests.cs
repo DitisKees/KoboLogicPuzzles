@@ -80,4 +80,46 @@ public sealed class DashboardTests
         Assert.Equal("proof timed out", nurikabe.GetProperty("result").GetString());
         Assert.Equal(next, nurikabe.GetProperty("nextCheck").GetDateTimeOffset().ToUnixTimeSeconds());
     }
+
+    [Fact]
+    public async Task RefreshActivityIncludesWorkerCollectionsAndPublisherPauses()
+    {
+        using var database = new TestDatabase();
+        var now = DateTimeOffset.UtcNow;
+        var checkedAt = now.AddDays(-1).ToUnixTimeSeconds();
+        var pause = now.AddHours(1).ToUnixTimeSeconds();
+        database.Store.SaveNurikabeRefresh(5, checkedAt);
+        database.Store.SavePlacementRefresh(PuzzleGame.Tents, "023.a.htm", checkedAt);
+        database.Store.SaveLinkRefresh("playsudoku", new("fixture-checkpoint", checkedAt, 2, 3));
+        database.Store.SaveExtraCollectionRefresh("personal-graycell-nonogram", 2005, checkedAt);
+        database.Store.SaveExtraCollectionRefresh("grandgames-requests", 1, now.AddHours(2).ToUnixTimeMilliseconds());
+        database.Store.SavePuzzleTeamRefresh("puzzle-team", pause, "backoff");
+        database.Store.SavePuzzleTeamRefresh("nurikabe-daily", now.AddMinutes(10).ToUnixTimeSeconds(), "proof timed out", checkedAt);
+
+        using var source = TestData.Source(_ => throw new InvalidOperationException("Unexpected upstream call."));
+        await using var app = ApiTests.CreateApp(database, source);
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        var snapshot = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
+        var activity = snapshot.GetProperty("refreshes");
+        var feeds = activity.GetProperty("feeds").EnumerateArray().ToArray();
+        Assert.Equal(43, feeds.Count(feed => feed.GetProperty("source").GetString() == "puzzle-team"));
+        Assert.Equal("5 checked", Feed("janko", "nurikabe").GetProperty("progress").GetString());
+        Assert.Equal("Through puzzle 023", Feed("janko", "tents").GetProperty("progress").GetString());
+        Assert.Equal("Page 2", Feed("graycell", "nonogram").GetProperty("progress").GetString());
+        Assert.Equal(3, Feed("playsudoku", "link-a-pix").GetProperty("inconclusive").GetInt32());
+        Assert.Equal("disabled", Feed("webpbn", "nonogram").GetProperty("mode").GetString());
+        var daily = Feed("puzzle-team", "nurikabe", "daily");
+        Assert.Equal("manual", daily.GetProperty("mode").GetString());
+        Assert.Equal("proof timed out", daily.GetProperty("result").GetString());
+        Assert.Equal(checkedAt, daily.GetProperty("checkedAt").GetDateTimeOffset().ToUnixTimeSeconds());
+        Assert.Equal(pause, daily.GetProperty("nextCheck").GetDateTimeOffset().ToUnixTimeSeconds());
+        Assert.Equal(pause, activity.GetProperty("pausedUntil").GetProperty("puzzle-team").GetDateTimeOffset().ToUnixTimeSeconds());
+        Assert.True(activity.GetProperty("pausedUntil").TryGetProperty("grandgames", out _));
+        Assert.Equal(checkedAt, Feed("janko", "tents").GetProperty("checkedAt").GetDateTimeOffset().ToUnixTimeSeconds());
+
+        JsonElement Feed(string publisher, string game, string? edition = null) => Assert.Single(feeds, feed =>
+            feed.GetProperty("source").GetString() == publisher && feed.GetProperty("game").GetString() == game &&
+            feed.GetProperty("edition").GetString() == edition);
+    }
 }

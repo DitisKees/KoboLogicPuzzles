@@ -32,7 +32,7 @@ internal static class PersonalCollectionsCli
             Console.WriteLine(JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
             return result.Added + result.Present > 0 || result.Skipped + result.Inconclusive == 0 ? 0 : 1;
         }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException or HttpRequestException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException or HttpRequestException or FormatException)
         {
             Console.Error.WriteLine(exception.Message);
             return 1;
@@ -42,7 +42,7 @@ internal static class PersonalCollectionsCli
     private static int Usage()
     {
         Console.Error.WriteLine("personal-collections --source " + string.Join('|', PersonalSource.All.Select(source => source.Slug)) +
-            " [--game GAME] [--file PACK.json | --url PUZZLE_PAGE [--puzzle-url EDITOR_URL]]");
+            " [--game GAME] [--file FILE | --url PUZZLE_PAGE [--puzzle-url EDITOR_URL]]");
         return 2;
     }
 }

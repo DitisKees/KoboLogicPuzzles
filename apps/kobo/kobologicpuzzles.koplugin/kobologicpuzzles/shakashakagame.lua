@@ -10,7 +10,7 @@ local ShakashakaGame = FillAPixGame:extend{
     checkSolution = Game.checkSolution,
     clueSample = "0",
     buttonRows = { { "cycle", "nw", "ne", "se", "sw", "white", "clear", "pan" },
-        { "undo", "redo", "minus", "plus", "clues", "check", "restart" } },
+        { "undo", "redo", "minus", "plus", "clues", "restart", "check" } },
     buttonLabels = { nw = "↖", ne = "↗", se = "↘", sw = "↙", white = "White", clues = "Rules", restart = "Restart" },
 }
 

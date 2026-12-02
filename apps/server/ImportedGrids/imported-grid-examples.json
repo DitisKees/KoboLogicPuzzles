@@ -1,0 +1,205 @@
+[
+  {
+    "game": "shikaku",
+    "width": 5,
+    "height": 5,
+    "title": "Tatami",
+    "clues": [
+      0, 0, 0, 0, 5,
+      2, 0, 3, 0, 0,
+      2, 0, 0, 0, 0,
+      1, 2, 0, 0, 0,
+      1, 0, 1, 0, 8
+    ],
+    "attribution": {
+      "source": "sen-ltd",
+      "sourceName": "Sen Ltd",
+      "sourceId": "tatami",
+      "sourceUrl": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/src/puzzles.ts",
+      "author": "Sen Ltd",
+      "cadence": "archive",
+      "license": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/LICENSE"
+    },
+    "solution": "0,0,0,4;1,0,1,1;1,2,3,2;1,3,4,4;2,0,2,1;3,0,3,0;3,1,4,1;4,0,4,0;4,2,4,2"
+  },
+  {
+    "game": "shikaku",
+    "width": 6,
+    "height": 6,
+    "title": "Shoji",
+    "clues": [
+      1, 2, 0, 0, 0, 0,
+      3, 0, 0, 0, 8, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 3, 3, 6, 0, 0,
+      0, 2, 0, 0, 0, 0,
+      0, 2, 2, 0, 4, 0
+    ],
+    "attribution": {
+      "source": "sen-ltd",
+      "sourceName": "Sen Ltd",
+      "sourceId": "shoji",
+      "sourceUrl": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/src/puzzles.ts",
+      "author": "Sen Ltd",
+      "cadence": "archive",
+      "license": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/LICENSE"
+    },
+    "solution": "0,0,0,0;0,1,0,2;0,3,5,3;0,4,3,5;1,0,3,0;1,1,3,1;1,2,3,2;4,0,4,1;4,2,5,2;4,4,5,5;5,0,5,1"
+  },
+  {
+    "game": "shikaku",
+    "width": 7,
+    "height": 7,
+    "title": "Parquet",
+    "clues": [
+      0, 0, 0, 0, 2, 0, 0,
+      0, 9, 0, 0, 2, 6, 0,
+      0, 0, 0, 0, 0, 0, 0,
+      0, 0, 6, 8, 0, 0, 0,
+      0, 0, 0, 0, 0, 3, 2,
+      0, 3, 0, 0, 0, 0, 0,
+      2, 0, 1, 0, 3, 0, 2
+    ],
+    "attribution": {
+      "source": "sen-ltd",
+      "sourceName": "Sen Ltd",
+      "sourceId": "parquet",
+      "sourceUrl": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/src/puzzles.ts",
+      "author": "Sen Ltd",
+      "cadence": "archive",
+      "license": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/LICENSE"
+    },
+    "solution": "0,0,2,2;0,3,0,4;0,5,2,6;1,3,1,4;2,3,5,4;3,0,4,2;3,5,5,5;3,6,4,6;5,0,5,2;5,6,6,6;6,0,6,1;6,2,6,2;6,3,6,5"
+  },
+  {
+    "game": "shikaku",
+    "width": 8,
+    "height": 8,
+    "title": "Mosaic",
+    "clues": [
+      0, 4, 0, 0, 0, 0, 4, 4,
+      0, 0, 6, 0, 0, 0, 0, 0,
+      0, 4, 0, 0, 0, 4, 4, 0,
+      0, 0, 0, 5, 0, 0, 0, 0,
+      4, 0, 5, 0, 0, 0, 0, 0,
+      0, 2, 0, 0, 0, 4, 0, 3,
+      0, 0, 0, 0, 2, 0, 0, 0,
+      0, 2, 2, 0, 2, 0, 2, 1
+    ],
+    "attribution": {
+      "source": "sen-ltd",
+      "sourceName": "Sen Ltd",
+      "sourceId": "mosaic",
+      "sourceUrl": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/src/puzzles.ts",
+      "author": "Sen Ltd",
+      "cadence": "archive",
+      "license": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/LICENSE"
+    },
+    "solution": "0,0,1,1;0,2,1,4;0,5,1,6;0,7,3,7;2,0,3,1;2,2,6,2;2,3,6,3;2,4,3,5;2,6,5,6;4,0,7,0;4,1,5,1;4,4,5,5;4,7,6,7;6,1,7,1;6,4,6,5;6,6,7,6;7,2,7,3;7,4,7,5;7,7,7,7"
+  },
+  {
+    "game": "shikaku",
+    "width": 9,
+    "height": 9,
+    "title": "Lattice",
+    "clues": [
+      0, 0, 0, 0, 0, 0, 0, 6, 0,
+      0, 0, 0, 3, 0, 4, 0, 0, 0,
+      0, 5, 6, 0, 4, 0, 5, 0, 0,
+      4, 0, 0, 0, 0, 0, 0, 5, 0,
+      0, 0, 0, 4, 4, 0, 0, 0, 6,
+      0, 1, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0,
+      5, 2, 0, 0, 0, 3, 9, 0, 0,
+      0, 2, 0, 3, 0, 0, 0, 0, 0
+    ],
+    "attribution": {
+      "source": "sen-ltd",
+      "sourceName": "Sen Ltd",
+      "sourceId": "lattice",
+      "sourceUrl": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/src/puzzles.ts",
+      "author": "Sen Ltd",
+      "cadence": "archive",
+      "license": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/LICENSE"
+    },
+    "solution": "0,0,3,0;0,1,4,1;0,2,0,7;0,8,5,8;1,2,1,4;1,5,4,5;1,6,5,6;1,7,5,7;2,2,7,2;2,3,3,4;4,0,8,0;4,3,7,3;4,4,7,4;5,1,5,1;5,5,7,5;6,1,7,1;6,6,8,8;8,1,8,2;8,3,8,5"
+  },
+  {
+    "game": "shikaku",
+    "width": 10,
+    "height": 10,
+    "title": "Ashlar",
+    "clues": [
+      0, 6, 0, 0, 0, 0, 0, 0, 3, 0,
+      6, 0, 0, 0, 0, 0, 0, 0, 2, 0,
+      0, 0, 0, 5, 4, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 5, 0,
+      0, 0, 8, 0, 0, 0, 7, 8, 0, 0,
+      0, 4, 0, 0, 0, 8, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
+      2, 0, 3, 4, 0, 0, 0, 0, 0, 0,
+      0, 3, 0, 0, 2, 0, 4, 0, 2, 3,
+      1, 0, 0, 0, 0, 4, 0, 0, 0, 0
+    ],
+    "attribution": {
+      "source": "sen-ltd",
+      "sourceName": "Sen Ltd",
+      "sourceId": "ashlar",
+      "sourceUrl": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/src/puzzles.ts",
+      "author": "Sen Ltd",
+      "cadence": "archive",
+      "license": "https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/LICENSE"
+    },
+    "solution": "0,0,0,5;0,6,6,6;0,7,0,9;1,0,6,0;1,1,4,2;1,3,5,3;1,4,2,5;1,7,8,7;1,8,2,8;1,9,6,9;3,4,6,5;3,8,7,8;5,1,6,2;6,3,9,3;7,0,8,0;7,1,9,1;7,2,9,2;7,4,8,4;7,5,8,6;7,9,9,9;8,8,9,8;9,0,9,0;9,4,9,7"
+  },
+  {
+    "game": "shikaku",
+    "width": 6,
+    "height": 6,
+    "title": "Sikaku example",
+    "clues": [
+      9, 0, 0, 2, 0, 0,
+      0, 0, 0, 4, 3, 3,
+      0, 0, 0, 0, 0, 0,
+      3, 2, 0, 0, 0, 3,
+      0, 0, 0, 0, 1, 0,
+      0, 4, 0, 2, 0, 0
+    ],
+    "attribution": {
+      "source": "wikimedia-commons",
+      "sourceName": "Wikimedia Commons",
+      "sourceId": "Sikaku1.png",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sikaku1.png",
+      "author": "Schlurcher",
+      "cadence": "archive",
+      "license": "https://creativecommons.org/licenses/by/4.0/"
+    }
+  },
+  {
+    "game": "shakashaka",
+    "width": 10,
+    "height": 10,
+    "title": "Shakashaka example",
+    "clues": [
+      -2, -2, -2, -2, -1, -2, -2, -2, -2, -2,
+      -2, -2, -2, -2, -2, 2, -2, -2, -2, -2,
+      2, -2, -2, -2, -2, -2, -2, -2, -1, -2,
+      -2, -2, -2, -2, -2, -2, -2, -2, -2, -2,
+      -2, -2, -2, -2, -2, -1, -2, -2, -2, 2,
+      -2, -2, 3, -1, -2, -2, -2, -2, -2, -2,
+      -1, -2, -2, -2, -1, -2, -2, -2, -2, -2,
+      -2, -2, -2, -2, -2, -2, -2, 4, -2, -2,
+      -2, -2, -2, -2, 2, -2, -2, -2, -2, -2,
+      2, -2, -2, -2, -2, -2, -2, -2, -2, 2
+    ],
+    "attribution": {
+      "source": "wikimedia-commons",
+      "sourceName": "Wikimedia Commons",
+      "sourceId": "Shakashaka_Puzzle.svg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Shakashaka_Puzzle.svg",
+      "author": "Mauris Van Hauwe",
+      "cadence": "archive",
+      "license": "https://creativecommons.org/licenses/by-sa/4.0/"
+    }
+  }
+]

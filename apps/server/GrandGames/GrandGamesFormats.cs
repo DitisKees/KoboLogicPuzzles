@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using KoboLogicPuzzles.Server.Galaxies;
 using KoboLogicPuzzles.Server.Hashi;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.LinkAPix;
 using KoboLogicPuzzles.Server.Placement;
 
@@ -69,6 +70,24 @@ internal static class GrandGamesFormats
         var solution = level.P2?.Replace('.', 'x');
         return (ReadRows(data.RootElement, level.Sx, level.Sy, value => value.ValueKind == JsonValueKind.String &&
             value.GetString() == "." ? 0 : ReadInt(value)), solution);
+    }
+
+    internal static (int[] Clues, string? Solution) ShikakuBoard(GrandGamesLevel level)
+    {
+        CheckSize(level, ImportedGrid.MaxDimension);
+        using var data = JsonDocument.Parse(level.P);
+        var clues = ReadRows(data.RootElement, level.Sx, level.Sy, value =>
+            value.ValueKind == JsonValueKind.String && value.GetString() == "" ? 0 : ReadInt(value));
+        if (string.IsNullOrEmpty(level.P2))
+            return (clues, null);
+        using var answer = JsonDocument.Parse(level.P2);
+        var grid = answer.RootElement;
+        // The Shikaku player can append a one-value metadata row to the solved partition.
+        var extra = grid.ValueKind == JsonValueKind.Array && grid.GetArrayLength() == level.Sy + 1 &&
+            grid[level.Sy] is { ValueKind: JsonValueKind.Array } tail && tail.GetArrayLength() == 1 &&
+            tail[0].ValueKind == JsonValueKind.Number && tail[0].TryGetInt32(out _) ? 1 : 0;
+        var regions = ReadRows(grid, level.Sx, level.Sy, ReadInt, extra);
+        return (clues, Shikaku.ReadPartition(level.Sx, regions));
     }
 
     internal static (GalaxiesBoard Board, string? Solution) Galaxies(GrandGamesLevel level)
@@ -266,16 +285,16 @@ internal static class GrandGamesFormats
         return output.ToArray();
     }
 
-    private static int[] ReadRows(JsonElement grid, int width, int height, Func<JsonElement, int> read)
+    private static int[] ReadRows(JsonElement grid, int width, int height, Func<JsonElement, int> read, int trailingRows = 0)
     {
-        CheckGrid(grid, height, width);
-        return grid.EnumerateArray().SelectMany(row => row.EnumerateArray().Select(read)).ToArray();
+        CheckGrid(grid, height, width, trailingRows);
+        return grid.EnumerateArray().Take(height).SelectMany(row => row.EnumerateArray().Select(read)).ToArray();
     }
 
-    private static void CheckGrid(JsonElement grid, int outer, int inner)
+    private static void CheckGrid(JsonElement grid, int outer, int inner, int trailingRows = 0)
     {
-        if (grid.ValueKind != JsonValueKind.Array || grid.GetArrayLength() != outer ||
-            grid.EnumerateArray().Any(line => line.ValueKind != JsonValueKind.Array || line.GetArrayLength() != inner))
+        if (grid.ValueKind != JsonValueKind.Array || grid.GetArrayLength() != outer + trailingRows ||
+            grid.EnumerateArray().Take(outer).Any(line => line.ValueKind != JsonValueKind.Array || line.GetArrayLength() != inner))
             throw new InvalidDataException("Unexpected GrandGames grid dimensions.");
     }
 

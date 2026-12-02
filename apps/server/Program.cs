@@ -70,25 +70,29 @@ try
         var refresh = app.Services.GetRequiredService<ExtraCollectionRefresh>();
         var target = app.Configuration["game"];
         var source = app.Configuration["source"];
-        if (target is not (null or "nonogram" or "hashi") || source is not (null or "janko" or "world-at-play" or "sen-ltd") ||
-            target == "hashi" && source == "world-at-play")
+        var supported = new[] { PuzzleGame.Nonogram, PuzzleGame.Hashi, PuzzleGame.Shikaku, PuzzleGame.Shakashaka };
+        PuzzleGame? chosen = PuzzleFilter.TryParseGame(target, out var selected) && supported.Contains(selected) ? selected : null;
+        if (target is not null && chosen is null || source is not (null or "janko" or "world-at-play" or "sen-ltd" or "wikimedia-commons") ||
+            source == "world-at-play" && chosen is not (null or PuzzleGame.Nonogram) ||
+            source == "wikimedia-commons" && chosen is PuzzleGame.Nonogram or PuzzleGame.Hashi ||
+            source == "sen-ltd" && chosen == PuzzleGame.Shakashaka)
         {
-            Console.Error.WriteLine("refresh-extra-collections [--game nonogram|hashi] [--source world-at-play|sen-ltd|janko] [--allow-non-commercial true]");
+            Console.Error.WriteLine("refresh-extra-collections [--game nonogram|hashi|shikaku|shakashaka] [--source world-at-play|sen-ltd|wikimedia-commons|janko] [--allow-non-commercial true]");
             return 2;
         }
         if (source != "janko")
         {
-            var game = target is null ? (PuzzleGame?)null : target == "hashi" ? PuzzleGame.Hashi : PuzzleGame.Nonogram;
-            var (nonograms, hashi) = await refresh.ImportBundledAsync(source, game, cancellation.Token);
-            Console.WriteLine($"Bundled sources imported {nonograms} Nonograms and {hashi} Hashi boards.");
+            var (nonograms, hashi) = await refresh.ImportBundledAsync(source, chosen, cancellation.Token);
+            var grids = await refresh.ImportGridExamplesAsync(source, chosen, cancellation.Token);
+            Console.WriteLine($"Bundled sources imported {nonograms} Nonograms, {hashi} Hashi boards and {grids} Shikaku or Shakashaka boards.");
         }
         if (source is null or "janko")
         {
             var options = app.Services.GetRequiredService<ExtraCollectionOptions>();
             var nonCommercial = app.Configuration.GetValue("allow-non-commercial", options.AllowNonCommercial);
-            foreach (var game in new[] { PuzzleGame.Nonogram, PuzzleGame.Hashi })
+            foreach (var game in supported)
             {
-                if (target is not null && !target.Equals(game.ToString(), StringComparison.OrdinalIgnoreCase))
+                if (chosen is not null && chosen != game)
                     continue;
                 var (added, more) = await refresh.RefreshJankoAsync(game, nonCommercial, true, cancellation.Token);
                 Console.WriteLine($"Janko imported {added} {game} puzzles." +
@@ -111,7 +115,7 @@ try
         {
             if (!PuzzleFilter.TryParseGame(selected, out var game) || !feeds.Any(feed => feed.Game == game))
             {
-                Console.Error.WriteLine("grandgames-refresh [--game nonogram|hashi|nurikabe|galaxies|tents|battleships|link-a-pix]");
+                Console.Error.WriteLine("grandgames-refresh [--game nonogram|hashi|nurikabe|galaxies|tents|battleships|link-a-pix|shikaku]");
                 return 2;
             }
             feeds = feeds.Where(feed => feed.Game == game).ToArray();

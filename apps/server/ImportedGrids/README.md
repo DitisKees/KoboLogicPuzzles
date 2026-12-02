@@ -1,8 +1,8 @@
-# Puzzle Team collections
+# Shikaku, Shakashaka, and Puzzle Team collections
 
-Set `PuzzleTeamCollections__Enabled=true` on a deployment with permission to cache Puzzle Team's boards. Verified boards appear under Puzzle Team in the dashboard and are available through the Kobo catalog and offline queue.
+Puzzle Team refresh is enabled by default. Set `PuzzleTeamCollections__Enabled=false` to turn it off. Verified boards appear under Puzzle Team in the dashboard and are available through the Kobo catalog and offline queue.
 
-The server checks each daily, weekly, and monthly special after its edition rolls over and requests one regular board per game per week. All sites share a single request budget. A deployment makes one request at a time, about 20 seconds apart. A `429` or `503` pauses checks across the network for six hours or a longer publisher `Retry-After` delay. The dashboard and `/api/v2/puzzle-team/status` show the last result and next check for each feed.
+The server checks each daily, weekly, and monthly special after its edition rolls over and requests one regular board per game per week. All sites share a single request budget. A deployment makes one request at a time, about 20 seconds apart. A `429` or `503` pauses checks across the network for six hours or a longer publisher `Retry-After` delay. The dashboard’s **Refreshes** section and `/api/v2/puzzle-team/status` show the last result and next eligible check for each feed.
 
 If `CatalogRefresh__Enabled` is false, run the manual refresh against the server's database. Omit `--game` to check all due feeds. The command shares the background worker's schedule, pacing, and backoff.
 
@@ -25,6 +25,26 @@ dotnet run --project apps/server -- puzzle-team-refresh --game fill-a-pix
 | Shakashaka | 25×25 | [Shakashaka](https://www.puzzle-shakashaka.com/) |
 
 Nonograms also include the separate daily, weekly, and monthly picture series. Puzzle Team's shaped Nurikabe boards contain holes, which require support for a different board layout. Link-a-Pix uses its existing collections. Puzzle Team's shared game menu does not list a Link-a-Pix catalog.
+
+## Other Shikaku and Shakashaka sources
+
+| Source | Games | Import |
+| --- | --- | --- |
+| Sen Ltd | Shikaku | Six published boards bundled with the server under the MIT license. [Pinned board data](https://github.com/sen-ltd/shikaku/blob/e16e7165e5f9f0b8615351b97412a9b57b554c1d/src/puzzles.ts) · [License notice](../Collections/sen-ltd.LICENSE) |
+| Wikimedia Commons | Both | One example of each game, transcribed from the published grids and bundled with the server. Each board retains its original credit and license. [Shikaku, Schlurcher, CC BY 4.0](https://commons.wikimedia.org/wiki/File:Sikaku1.png) · [Shakashaka, Mauris Van Hauwe, CC BY-SA 4.0](https://commons.wikimedia.org/wiki/File:Shakashaka_Puzzle.svg) |
+| Janko | Both | The existing Janko collection worker checks both archives for boards with an eligible per-puzzle license. It checks eight pages per batch, resumes after each page, and looks for newly numbered pages after the first pass. [Sikaku archive](https://www.janko.at/Raetsel/Sikaku/index.htm) · [Shakashaka archive](https://www.janko.at/Raetsel/Shakashaka/index.htm) |
+| GrandGames | Shikaku | The existing GrandGames collection worker refreshes the Shikaku catalog when `GrandGamesCollections__Enabled=true`. [Shikaku catalog](https://en.grandgames.net/shikaku) |
+| PZL | Both | Import the published boards from a downloaded Python 3 ZIP for personal offline play. The importer reads the puzzle tables directly from the archive. [PZL downloads](https://pzl.org.uk/Downloads.html) |
+| Puzzle Square JP and Logic Masters Deutschland | Both | Individual published boards with compatible editor links, or local packs with the original clues and credits. [Personal collections](../Collections/README.md) |
+
+Bundled boards are verified on startup when bundled collections are enabled, so both games have puzzles available before remote imports finish. To include Janko's noncommercial archive entries, enable `ExtraCollections__JankoEnabled=true` and `ExtraCollections__AllowNonCommercial=true` on a noncommercial server. Verify source and author terms for community submissions.
+
+```sh
+dotnet run --project apps/server -- refresh-extra-collections --source wikimedia-commons
+dotnet run --project apps/server -- refresh-extra-collections --source janko --game shakashaka --allow-non-commercial true
+dotnet run --project apps/server -- grandgames-refresh --game shikaku
+dotnet run --project apps/server -- personal-collections --source pzl --file /path/to/pzl3_35_1.zip
+```
 
 ## Verification
 

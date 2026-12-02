@@ -21,6 +21,20 @@ internal sealed class Shikaku(int width, int height, int[] clues)
     internal bool ValidClues() => clues.Length == width * height && clues.All(clue => clue >= 0 && clue <= clues.Length)
         && clues.Sum() == clues.Length;
 
+    internal static string ReadPartition<T>(int width, IEnumerable<T> regions)
+    {
+        var rectangles = regions.Select((region, cell) => (region, row: cell / width, col: cell % width)).GroupBy(cell => cell.region)
+            .Select(cells =>
+            {
+                var rectangle = new PuzzleRectangle(cells.Min(cell => cell.row), cells.Min(cell => cell.col),
+                    cells.Max(cell => cell.row), cells.Max(cell => cell.col));
+                if (rectangle.Area != cells.Count())
+                    throw new InvalidDataException("A published answer region is not rectangular.");
+                return rectangle;
+            }).OrderBy(rectangle => rectangle.Top).ThenBy(rectangle => rectangle.Left);
+        return string.Join(';', rectangles);
+    }
+
     internal bool ValidMarks(string marks, bool complete)
     {
         if (marks.Length > clues.Length * 12)

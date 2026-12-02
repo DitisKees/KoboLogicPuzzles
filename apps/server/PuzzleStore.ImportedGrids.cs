@@ -23,7 +23,7 @@ public sealed partial class PuzzleStore
         return command.ExecuteScalar() is string value ? ReadImportedGrid(value) : null;
     }
 
-    internal void SaveImportedGrid(ImportedGridDefinition puzzle)
+    internal bool SaveImportedGrid(ImportedGridDefinition puzzle)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -31,7 +31,8 @@ public sealed partial class PuzzleStore
         command.Transaction = transaction;
         command.CommandText = "SELECT definition FROM imported_grid_puzzles WHERE id = $id";
         command.Parameters.AddWithValue("$id", puzzle.Id);
-        if (command.ExecuteScalar() is string existingJson)
+        var existingJson = command.ExecuteScalar() as string;
+        if (existingJson is not null)
         {
             var existing = ReadImportedGrid(existingJson);
             puzzle = existing with { Metadata = existing.Metadata with
@@ -50,6 +51,7 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize<GamePuzzleDefinition>(puzzle, Json));
         command.ExecuteNonQuery();
         transaction.Commit();
+        return existingJson is null;
     }
 
     internal IReadOnlyList<GamePuzzleSummary> ListImportedGrids(PuzzleFilter filter, PuzzleId? before, int limit, bool unstartedOnly)
@@ -111,27 +113,28 @@ public sealed partial class PuzzleStore
                 DateTimeOffset.Parse(reader.GetString(3), CultureInfo.InvariantCulture)));
     }
 
-    internal (long NextCheck, string Result) ReadPuzzleTeamRefresh(string slot)
+    internal (long NextCheck, string Result, long CheckedAt) ReadPuzzleTeamRefresh(string slot)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT next_check, result FROM puzzle_team_refresh WHERE slot = $slot";
+        command.CommandText = "SELECT next_check, result, checked_at FROM puzzle_team_refresh WHERE slot = $slot";
         command.Parameters.AddWithValue("$slot", slot);
         using var reader = command.ExecuteReader();
-        return reader.Read() ? (reader.GetInt64(0), reader.GetString(1)) : (0, "");
+        return reader.Read() ? (reader.GetInt64(0), reader.GetString(1), reader.GetInt64(2)) : (0, "", 0);
     }
 
-    internal void SavePuzzleTeamRefresh(string slot, long nextCheck, string result)
+    internal void SavePuzzleTeamRefresh(string slot, long nextCheck, string result, long checkedAt = 0)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO puzzle_team_refresh VALUES ($slot, $next, $result)
-            ON CONFLICT(slot) DO UPDATE SET next_check = excluded.next_check, result = excluded.result
+            INSERT INTO puzzle_team_refresh (slot, next_check, result, checked_at) VALUES ($slot, $next, $result, $checkedAt)
+            ON CONFLICT(slot) DO UPDATE SET next_check = excluded.next_check, result = excluded.result, checked_at = excluded.checked_at
             """;
         command.Parameters.AddWithValue("$slot", slot);
         command.Parameters.AddWithValue("$next", nextCheck);
         command.Parameters.AddWithValue("$result", result);
+        command.Parameters.AddWithValue("$checkedAt", checkedAt);
         command.ExecuteNonQuery();
     }
 

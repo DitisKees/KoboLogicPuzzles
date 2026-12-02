@@ -156,7 +156,7 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO nurikabe_collection_refresh VALUES ('janko', $index, $time)
+            INSERT INTO nurikabe_collection_refresh (resource, next_index, checked_at) VALUES ('janko', $index, $time)
             ON CONFLICT(resource) DO UPDATE SET checked_at = excluded.checked_at, next_index = excluded.next_index
             """;
         command.Parameters.AddWithValue("$index", nextIndex);

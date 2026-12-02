@@ -21,6 +21,7 @@
             <a href="#inventory"><span class="nav-icon inventory-icon" aria-hidden="true"></span>Inventory</a>
             <a href="#generation"><span class="nav-icon generation-icon" aria-hidden="true"></span>Generation</a>
             <a href="#catalog"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Catalog</a>
+            <a href="#refreshes"><span class="nav-icon refresh-icon" aria-hidden="true"></span>Refreshes</a>
         </nav>
     </aside>
 
@@ -115,11 +116,25 @@
                 <div>
                     <h2 id="catalog-title">Puzzle catalog</h2>
                     <p>Solved / total by game and source</p>
-                    <p id="puzzle-team-status" hidden></p>
                 </div>
             </header>
             <div class="catalog-grid" id="catalog-content">
                 <p class="empty-state">Loading catalog…</p>
+            </div>
+        </section>
+
+        <section class="panel refresh-panel" id="refreshes" aria-labelledby="refresh-title">
+            <header class="panel-heading">
+                <h2 id="refresh-title">Refresh activity</h2>
+                <div class="filter">
+                    <label for="refresh-game">Game</label>
+                    <div class="select-wrap">
+                        <select id="refresh-game" disabled><option value="">All games</option></select>
+                    </div>
+                </div>
+            </header>
+            <div class="refresh-list" id="refresh-content">
+                <p class="empty-state">Loading refresh activity…</p>
             </div>
         </section>
     </main>

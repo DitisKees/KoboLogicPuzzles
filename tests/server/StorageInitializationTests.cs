@@ -13,7 +13,7 @@ public sealed class StorageInitializationTests
 
         await Task.WhenAll(Task.Run(database.Store.Initialize), Task.Run(new PuzzleStore(database.Path).Initialize));
 
-        Assert.Equal(12L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal(13L, Execute(database.Path, "PRAGMA user_version"));
         Assert.Empty(database.Store.RestoreProgress());
         Assert.Empty(database.Store.RestoreHashiProgress());
     }
@@ -40,7 +40,7 @@ public sealed class StorageInitializationTests
 
         database.Store.Initialize();
 
-        Assert.Equal(12L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal(13L, Execute(database.Path, "PRAGMA user_version"));
         Assert.Equal(12, database.Store.FindPuzzle(12)!.Id);
         Assert.Empty(database.Store.RestoreGameProgress(PuzzleGame.FillAPix));
     }
@@ -63,7 +63,7 @@ public sealed class StorageInitializationTests
             """ + RemoveRecentSchemas + "PRAGMA user_version = 2;");
         database.Store.Initialize();
 
-        Assert.Equal(12L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal(13L, Execute(database.Path, "PRAGMA user_version"));
         Assert.Equal(7L, Execute(database.Path, "SELECT revision FROM fill_a_pix_refresh WHERE source = 'grandgames'"));
         Assert.Empty(database.Store.RestoreGameProgress(PuzzleGame.Slitherlink));
     }
@@ -87,7 +87,7 @@ public sealed class StorageInitializationTests
 
         database.Store.Initialize();
 
-        Assert.Equal(12L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal(13L, Execute(database.Path, "PRAGMA user_version"));
         Assert.Equal("####", database.Store.FindSlitherlink(puzzle.Id)!.Solution);
         Assert.Null(database.Store.GetSlitherlinkCollectionRefreshState(SlitherlinkCollectionRefresh.PuzzleKit));
     }
@@ -102,7 +102,7 @@ public sealed class StorageInitializationTests
 
         database.Store.Initialize();
 
-        Assert.Equal(12L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal(13L, Execute(database.Path, "PRAGMA user_version"));
         Assert.Equal(17L, Execute(database.Path, "SELECT cursor FROM extra_collection_refresh WHERE resource = 'fixture'"));
         Assert.Empty(database.Store.RestoreGameProgress(PuzzleGame.Galaxies));
     }
@@ -129,7 +129,7 @@ public sealed class StorageInitializationTests
 
         database.Store.Initialize();
 
-        Assert.Equal(12L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal(13L, Execute(database.Path, "PRAGMA user_version"));
         Assert.Equal("x", database.Store.FindGalaxies(id)!.Solution);
         Assert.Empty(database.Store.RestoreGameProgress(PuzzleGame.Tents));
     }
@@ -151,7 +151,7 @@ public sealed class StorageInitializationTests
 
         database.Store.Initialize();
 
-        Assert.Equal(12L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal(13L, Execute(database.Path, "PRAGMA user_version"));
         var loop = PuzzleFilter.Parse("slitherlink", null, null, null, null, source: "graycell")!;
         var fill = PuzzleFilter.Parse("fill-a-pix", null, null, null, null, source: "graycell")!;
         Assert.Contains(database.Store.ListSlitherlinkCatalog(loop, null, 10, false), puzzle => puzzle.Id == loopAlias && puzzle.Status == "solved");
@@ -197,9 +197,31 @@ public sealed class StorageInitializationTests
 
         database.Store.Initialize();
 
-        Assert.Equal(12L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal(13L, Execute(database.Path, "PRAGMA user_version"));
         Assert.Equal(entry, Assert.Single(database.Store.ReadProgressIndex()));
         Assert.Empty(database.Store.RestoreGameProgress(PuzzleGame.Shikaku));
+    }
+
+    [Theory]
+    [InlineData(0, 1796123044, 0, 1796123044)]
+    [InlineData(5, 0, 5, 0)]
+    [InlineData(1796123044, 2, 2, 1796123044)]
+    public void SchemaTwelveMigrationRestoresNurikabeRefreshAndPreservesPuzzleTeamState(
+        long storedTime, int storedIndex, int index, long time)
+    {
+        using var database = new TestDatabase();
+        Execute(database.Path, FormattableString.Invariant($"""
+            ALTER TABLE puzzle_team_refresh DROP COLUMN checked_at;
+            INSERT INTO puzzle_team_refresh VALUES ('shikaku-daily', 1796123044, 'verified');
+            INSERT INTO nurikabe_collection_refresh VALUES ('janko', {storedTime}, {storedIndex});
+            PRAGMA user_version = 12;
+            """));
+
+        database.Store.Initialize();
+
+        Assert.Equal(13L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal((index, time), database.Store.GetNurikabeRefresh());
+        Assert.Equal((1796123044L, "verified", 0L), database.Store.ReadPuzzleTeamRefresh("shikaku-daily"));
     }
 
     [Fact]

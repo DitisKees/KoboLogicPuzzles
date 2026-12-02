@@ -14,20 +14,25 @@ internal static class DashboardApi
         app.MapGet("/dashboard", (HttpRequest request) => Results.Redirect($"{request.PathBase}/"));
         app.MapGet("/api/v2/dashboard", (HttpContext context, PuzzleStore store, HashiInventory hashi,
             SlitherlinkInventory slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, LinkAPixCollections links,
-            PuzzleTeamCollections puzzleTeam, TimeProvider time) =>
+            PuzzleTeamCollections puzzleTeam, DashboardRefreshes refreshes, TimeProvider time) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             var linksCount = store.CountLinkAPix();
+            var linkSources = links.Status();
+            var teamStatus = puzzleTeam.Status();
+            var catalog = store.ReadDashboardCatalog();
             return new
             {
-                Catalog = store.ReadDashboardCatalog(),
+                Catalog = catalog,
                 Hashi = hashi.GetStatus(),
                 Slitherlink = slitherlink.GetStatus(),
                 Nurikabe = nurikabe.GetStatus(),
                 Tents = placement.GetStatus(PuzzleGame.Tents),
                 Battleships = placement.GetStatus(PuzzleGame.Battleships),
-                LinkAPix = new { linksCount.Total, linksCount.Unstarted, linksCount.Solved, Sources = links.Status() },
-                PuzzleTeam = puzzleTeam.Status(),
+                LinkAPix = new { linksCount.Total, linksCount.Unstarted, linksCount.Solved, Sources = linkSources },
+                ImportedGrids = store.CountImportedGrids(),
+                PuzzleTeam = teamStatus,
+                Refreshes = refreshes.Read(catalog, teamStatus, linkSources),
                 SampledAt = time.GetUtcNow(),
             };
         });

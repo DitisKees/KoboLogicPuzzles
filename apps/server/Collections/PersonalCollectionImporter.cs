@@ -1,7 +1,10 @@
 using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text.Json;
 using KoboLogicPuzzles.Server.Galaxies;
 using KoboLogicPuzzles.Server.Hashi;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.LinkAPix;
 using KoboLogicPuzzles.Server.Nurikabe;
 using KoboLogicPuzzles.Server.Placement;
@@ -21,6 +24,7 @@ internal sealed record PersonalSource(string Slug, string Name, string Host, str
         new("graycell", "GrayCell", "www.graycell.ru", "https://www.graycell.ru/FAQ.html"),
         new("logic-masters-de", "Logic Masters Deutschland", "logic-masters.de", "https://logic-masters.de/nutzungsbedingungen.php"),
         new("hanjie-star", "Hanjie Star", "www.hanjie-star.com", "https://www.hanjie-star.com/en-us/terms"),
+        new(PzlArchive.Source, "PZL", "pzl.org.uk", PzlArchive.Downloads),
     ];
 
     internal bool Owns(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
@@ -47,6 +51,8 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
             throw new InvalidDataException("An entry requires a supported game, source page, ID, title and author.");
         if ((source.Slug is "hanjie-star" or "nonograms-ru") && game != PuzzleGame.Nonogram)
             throw new InvalidDataException("This publisher source supplies monochrome Nonograms.");
+        if (source.Slug == PzlArchive.Source && !ImportedGrid.Games.Contains(game))
+            throw new InvalidDataException("This PZL import supports Shikaku and Shakashaka.");
         if (entry.PuzzleUrl is not null)
             entry = PuzzLinkCollection.Decode(entry, game);
         var (width, height) = (entry.Width, entry.Height);
@@ -57,6 +63,11 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
         var attribution = new PublishedPuzzle(source.Slug, source.Name, entry.SourceId, entry.SourceUrl, license, entry.Title, entry.Author);
         switch (game)
         {
+            case PuzzleGame.Shikaku:
+            case PuzzleGame.Shakashaka:
+                var clues = Grid(entry).Select(clue => clue ?? (game == PuzzleGame.Shikaku ? 0 : Shakashaka.Playable)).ToArray();
+                return ImportedGrid.Store(store, game, width, height, clues, entry.Title,
+                    new(source.Slug, source.Name, entry.SourceId, entry.SourceUrl, entry.Author, "archive", license), token, entry.Solution);
             case PuzzleGame.Nonogram:
                 if ((entry.Rows is null) != (entry.Columns is null))
                     throw new InvalidDataException("Supply both row and column clues.");
@@ -118,6 +129,8 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
         await using var stream = File.OpenRead(path);
         if (stream.Length > 16 * 1024 * 1024)
             throw new InvalidDataException("A personal puzzle pack must be at most 16 MiB.");
+        if (source.Slug == PzlArchive.Source)
+            return await ImportPzlArchiveAsync(source, stream, game, logger, token);
         var result = new PersonalCollectionResult();
         await foreach (var entry in JsonSerializer.DeserializeAsyncEnumerable<PersonalPuzzle>(stream, JsonSerializerOptions.Web, token))
         {
@@ -126,6 +139,20 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
             if (game is null || PuzzleFilter.TryParseGame(entry.Game, out var parsed) && parsed == game)
                 await ImportEntryAsync(source, entry, result, logger, token);
         }
+        return result;
+    }
+
+    private async Task<PersonalCollectionResult> ImportPzlArchiveAsync(PersonalSource source, Stream stream,
+        PuzzleGame? game, ILogger logger, CancellationToken token)
+    {
+        if (game is { } kind && !ImportedGrid.Games.Contains(kind))
+            throw new InvalidDataException("Choose Shikaku or Shakashaka for the PZL archive.");
+        var archiveId = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token))[..12];
+        stream.Position = 0;
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+        var result = new PersonalCollectionResult();
+        foreach (var board in PzlArchive.Read(archive, game, archiveId))
+            await ImportEntryAsync(source, board, result, logger, token);
         return result;
     }
 
