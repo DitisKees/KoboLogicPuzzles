@@ -58,6 +58,7 @@ internal sealed partial class LinkAPixCollections
                     logger.LogWarning("Skipped Link-a-Pix {Source} {Cursor}: {Reason}", source, cursor, exception.Message);
                     result = LinkImportResult.Invalid;
                 }
+                ReportOutcome(activity, source, result, cursor);
                 if (result == LinkImportResult.Added) added++;
                 if (result == LinkImportResult.Inconclusive)
                     state = state with { Inconclusive = state.Inconclusive + 1 };

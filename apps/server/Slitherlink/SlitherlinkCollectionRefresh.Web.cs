@@ -34,14 +34,16 @@ internal sealed partial class SlitherlinkCollectionRefresh
             try
             {
                 var document = await ReadHtmlAsync(url, PuzzlePageDelay, token);
-                await ImportJankoAsync(document, url, token);
+                ReportOutcome(Janko, await ImportJankoAsync(document, url, token), Path.GetFileName(url.AbsolutePath));
             }
             catch (InvalidDataException exception)
             {
+                ReportOutcome(Janko, SlitherlinkImportOutcome.Rejected, Path.GetFileName(url.AbsolutePath));
                 logger.LogWarning("Skipping Janko puzzle at {Url}: {Reason}", url, exception.Message);
             }
             catch (HttpRequestException exception) when (exception.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
             {
+                ReportOutcome(Janko, SlitherlinkImportOutcome.Rejected, Path.GetFileName(url.AbsolutePath));
                 logger.LogWarning("Janko puzzle at {Url} is unavailable.", url);
             }
             MarkChecked(resource);
@@ -49,7 +51,7 @@ internal sealed partial class SlitherlinkCollectionRefresh
         MarkChecked(Janko);
     }
 
-    private Task ImportJankoAsync(IDocument document, Uri url, CancellationToken token)
+    private Task<SlitherlinkImportOutcome> ImportJankoAsync(IDocument document, Uri url, CancellationToken token)
     {
         var data = document.QuerySelector("script[type='application/x-janko']")?.TextContent ??
             throw new InvalidDataException("The puzzle data is absent.");
@@ -103,10 +105,11 @@ internal sealed partial class SlitherlinkCollectionRefresh
                     continue;
                 try
                 {
-                    await ImportGrandGamesAsync(entry.Id, entry.Title, siteVersion.Groups[1].Value, token);
+                    ReportOutcome(GrandGames, await ImportGrandGamesAsync(entry.Id, entry.Title, siteVersion.Groups[1].Value, token), $"Page {page}, puzzle {entry.Id}");
                 }
                 catch (Exception exception) when (exception is InvalidDataException or JsonException)
                 {
+                    ReportOutcome(GrandGames, SlitherlinkImportOutcome.Rejected, $"Page {page}, puzzle {entry.Id}");
                     logger.LogWarning("Skipping GrandGames Slitherlink puzzle {Id}: {Reason}", entry.Id, exception.Message);
                 }
                 MarkChecked(resource);
@@ -119,7 +122,7 @@ internal sealed partial class SlitherlinkCollectionRefresh
         MarkChecked(GrandGames, newest.ToString(CultureInfo.InvariantCulture));
     }
 
-    private async Task ImportGrandGamesAsync(int id, string title, string version, CancellationToken token)
+    private async Task<SlitherlinkImportOutcome> ImportGrandGamesAsync(int id, string title, string version, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.grandgames.net/agmove/start")
         {
@@ -131,14 +134,14 @@ internal sealed partial class SlitherlinkCollectionRefresh
         request.Headers.Add("x-version", version);
         using var response = await grandGamesRequests.SendAsync(http, request, token);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
-            return;
+            return SlitherlinkImportOutcome.Rejected;
         response.EnsureSuccessStatusCode();
         var level = (await response.Content.ReadFromJsonAsync<GrandGamesResponse>(cancellationToken: token))?.Level;
         if (level is null || level.Id != id || level.Game != "chinawall" || level.Sx is < 1 or > 100 || level.Sy is < 1 or > 100 ||
             string.IsNullOrWhiteSpace(level.P))
             throw new InvalidDataException($"GrandGames returned an invalid clue grid for puzzle {id}.");
         var clues = ReadGrandGamesClues(level.P, level.Sx, level.Sy);
-        await importer.ImportSquareAsync(clues, new("square", GrandGames, "GrandGames", 0,
+        return await importer.ImportSquareAsync(clues, new("square", GrandGames, "GrandGames", 0,
             SourceUrl: new Uri(GrandGamesSite, $"chinawall/id{id}").AbsoluteUri), title, null, token);
     }
 

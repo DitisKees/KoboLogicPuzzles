@@ -405,7 +405,7 @@ function refreshTable(feeds) {
     const table = element("table", "refresh-table");
     const head = element("thead");
     const headings = element("tr");
-    for (const text of ["Game", "Mode", "Status", "Catalog", "Last attempt", "Last success", "Next eligible check"]) {
+    for (const text of ["Game", "Mode", "Status", "Catalog (source/game)", "Last attempt", "Last success", "Next eligible check"]) {
         const column = element("th", "", text);
         column.scope = "col";
         headings.append(column);

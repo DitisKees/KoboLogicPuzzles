@@ -103,9 +103,7 @@ internal sealed partial class SlitherlinkCollectionRefresh
         var title = $"Slitherlink {scan.Name} {position.Groups[2].Value}-{position.Groups[3].Value}-{position.Groups[4].Value}";
         var outcome = await importer.ImportBoardAsync(mesh.CreateBoard(clues), mesh.Width, mesh.Height, new(scan.Tiling, KrazyDad,
             "KrazyDad", 0, SourceUrl: scan.Current.AbsoluteUri, License: "Personal or school use"), title, "Jim Bumgardner", token);
-        activity?.Progress("slitherlink", KrazyDad, added: outcome == "added" ? 1 : 0,
-            duplicates: outcome == "duplicate" ? 1 : 0, rejected: outcome == "rejected" ? 1 : 0,
-            inconclusive: outcome == "inconclusive" ? 1 : 0, position: title);
+        ReportOutcome(KrazyDad, outcome, title);
 
         if (scan.Current == scan.Last)
         {

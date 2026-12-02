@@ -52,7 +52,8 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
 
     private const string RequestBudget = "puzzle-team";
     internal bool Enabled => configuration.GetValue("PuzzleTeamCollections:Enabled", true);
-    private bool AutomaticRefresh => Enabled && configuration.GetValue("CatalogRefresh:Enabled", true);
+    private bool AutomaticRefresh => Enabled && configuration.GetValue("CatalogRefresh:Enabled", true) &&
+        RefreshActivity.Allowed(configuration, "puzzle-team");
 
     internal PuzzleTeamRefreshStatus Status()
     {
@@ -71,7 +72,7 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!AutomaticRefresh || activity?.Allowed("puzzle-team") == false)
+        if (!AutomaticRefresh)
             return;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -135,12 +136,19 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
                 try
                 {
                     if (await importer.StoreAsync(slot.Game, board, token))
+                    {
                         accepted++;
+                        activity?.Progress(slot.Slug, "puzzle-team", added: 1, edition: edition);
+                    }
+                    else
+                        activity?.Progress(slot.Slug, "puzzle-team", duplicates: 1, edition: edition);
                     store.SavePuzzleTeamRefresh(slot.Key, next, "verified", time.GetUtcNow().ToUnixTimeSeconds());
                     activity?.Finish(slot.Slug, "puzzle-team", edition, successful: true);
                 }
                 catch (Exception exception) when (exception is InvalidDataException or TimeoutException)
                 {
+                    activity?.Progress(slot.Slug, "puzzle-team", rejected: exception is TimeoutException ? 0 : 1,
+                        inconclusive: exception is TimeoutException ? 1 : 0, edition: edition);
                     activity?.Finish(slot.Slug, "puzzle-team", edition);
                     logger.LogWarning("Skipped Puzzle Team {Slot} {SourceId}. {Reason}", slot.Key, board.Attribution.SourceId, exception.Message);
                     store.SavePuzzleTeamRefresh(slot.Key, next, exception is TimeoutException ? "proof timed out" : "rejected",

@@ -62,6 +62,12 @@ internal sealed partial class SlitherlinkCollectionRefresh(PuzzleStore store, Sl
         store.SaveSlitherlinkCollectionRefreshState(Mindgames, time.GetUtcNow(), response.Headers.ETag?.ToString());
     }
 
+    private void ReportOutcome(string source, SlitherlinkImportOutcome outcome, string? position = null)
+        => activity?.Progress("slitherlink", source, added: outcome == SlitherlinkImportOutcome.Added ? 1 : 0,
+            duplicates: outcome == SlitherlinkImportOutcome.Duplicate ? 1 : 0,
+            rejected: outcome == SlitherlinkImportOutcome.Rejected ? 1 : 0,
+            inconclusive: outcome == SlitherlinkImportOutcome.Inconclusive ? 1 : 0, position: position);
+
     private async Task ImportAsync(HttpResponseMessage response, string collection, string extension, CancellationToken token)
     {
         response.EnsureSuccessStatusCode();
@@ -72,6 +78,7 @@ internal sealed partial class SlitherlinkCollectionRefresh(PuzzleStore store, Sl
             await using (var stream = File.Create(path))
                 await response.Content.CopyToAsync(stream, token);
             var result = await importer.ImportAsync(path, null, null, token);
+            activity?.Progress("slitherlink", collection, result.Stored, result.Duplicates, result.Rejected);
             logger.LogInformation("Imported Slitherlink {Collection}: {Stored} stored, {Duplicates} already present, {Rejected} rejected.",
                 collection, result.Stored, result.Duplicates, result.Rejected);
         }

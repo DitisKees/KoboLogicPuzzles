@@ -62,7 +62,6 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
         try
         {
             var count = await refresh();
-            activity?.Progress("galaxies", source, added: count);
             activity?.Finish("galaxies", source);
             if (count > 0)
                 logger.LogInformation("Imported {Count} verified Galaxies puzzles from {Source}.", count, source);
@@ -94,10 +93,17 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
                 var centers = entry.Centers.Select(ParseCenter);
                 if (VerifyAndStore(new(entry.Width, entry.Height, centers), source, entry.Id, entry.Title,
                     entry.Version, entry.Url, entry.Solution, token))
+                {
                     added++;
+                    activity?.Progress("galaxies", source.Source, added: 1, position: entry.Title);
+                }
+                else
+                    activity?.Progress("galaxies", source.Source, duplicates: 1, position: entry.Title);
             }
             catch (Exception exception) when (exception is InvalidDataException or TimeoutException)
             {
+                activity?.Progress("galaxies", source.Source, rejected: exception is TimeoutException ? 0 : 1,
+                    inconclusive: exception is TimeoutException ? 1 : 0, position: entry.Title);
                 logger.LogWarning("Rejected {Source} Galaxies {Id}: {Reason}", source.Source, entry.Id, exception.Message);
             }
         }
@@ -163,14 +169,22 @@ internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClient
             try
             {
                 var html = await http.GetStringAsync(url, token);
-                if (ParseJanko(html, url) is { } entry &&
-                    VerifyAndStore(entry.Board, entry.Source, link.Split('.')[0], entry.Title,
+                if (ParseJanko(html, url) is not { } entry)
+                    tracker?.Progress("galaxies", "janko", rejected: 1, position: link);
+                else if (VerifyAndStore(entry.Board, entry.Source, link.Split('.')[0], entry.Title,
                         entry.Version, url.AbsoluteUri, entry.Solution, token))
+                {
                     added++;
+                    tracker?.Progress("galaxies", "janko", added: 1, position: link);
+                }
+                else
+                    tracker?.Progress("galaxies", "janko", duplicates: 1, position: link);
             }
             catch (Exception exception) when (exception is InvalidDataException or TimeoutException ||
                 exception is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone })
             {
+                tracker?.Progress("galaxies", "janko", rejected: exception is TimeoutException ? 0 : 1,
+                    inconclusive: exception is TimeoutException ? 1 : 0, position: link);
                 logger.LogWarning("Skipped Janko Galaxies {Id}: {Reason}", link, exception.Message);
             }
             store.SaveGalaxiesRefresh("janko", link);
