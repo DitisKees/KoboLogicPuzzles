@@ -228,7 +228,7 @@ internal sealed class PersonalCollections(PuzzleStore store, IHttpClientFactory 
 }
 
 internal sealed class PersonalCollectionsWorker(PersonalCollections collections, IConfiguration config, TimeProvider time,
-    ILogger<PersonalCollectionsWorker> logger) : BackgroundService
+    ILogger<PersonalCollectionsWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken token)
     {
@@ -236,21 +236,34 @@ internal sealed class PersonalCollectionsWorker(PersonalCollections collections,
             return;
 
         var sources = PersonalSource.All.Where(source => (source.Slug is "puzzle-square-jp" or "nonograms-ru" or "graycell" or "ivan-koswara") &&
-            config.GetValue($"{PersonalCollections.Section}:Sources:{source.Slug}", true)).ToArray();
+            config.GetValue($"{PersonalCollections.Section}:Sources:{source.Slug}", true) && activity?.Allowed(source.Slug) != false).ToArray();
         while (!token.IsCancellationRequested)
         {
             var more = false;
             foreach (var source in sources)
             {
+                var games = source.Slug switch
+                {
+                    "graycell" => GrayCellCollections.Feeds.Select(feed => feed.Game).ToArray(),
+                    "ivan-koswara" => new[] { "nurikabe", "slitherlink" },
+                    "puzzle-square-jp" => new[] { "nurikabe", "slitherlink", "battleships" },
+                    _ => new[] { "nonogram" },
+                };
                 try
                 {
+                    foreach (var game in games)
+                        activity?.Begin(game, source.Slug);
                     var result = await collections.RefreshAsync(source, null, false, token);
+                    foreach (var game in games)
+                        activity?.Finish(game, source.Slug);
                     more |= result.More;
                     if (result.Added > 0)
                         logger.LogInformation("{Source} added {Count} personal puzzles.", source.Name, result.Added);
                 }
                 catch (Exception exception) when (!token.IsCancellationRequested)
                 {
+                    foreach (var game in games)
+                        activity?.Fail(game, source.Slug, exception, TimeSpan.FromHours(1));
                     logger.LogWarning(exception, "{Source} collection refresh will retry.", source.Name);
                 }
             }

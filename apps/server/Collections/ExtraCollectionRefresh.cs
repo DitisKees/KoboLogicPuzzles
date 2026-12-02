@@ -328,23 +328,46 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
 }
 
 internal sealed class ExtraCollectionWorker(ExtraCollectionRefresh refresh, ExtraCollectionOptions options,
-    TimeProvider time, ILogger<ExtraCollectionWorker> logger) : BackgroundService
+    TimeProvider time, ILogger<ExtraCollectionWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
         options.BundledEnabled ? ImportBundledAsync(stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Nonogram, stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Hashi, stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Shikaku, stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled ? RunJankoAsync(PuzzleGame.Shakashaka, stoppingToken) : Task.CompletedTask);
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Nonogram, stoppingToken) : Task.CompletedTask,
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Hashi, stoppingToken) : Task.CompletedTask,
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Shikaku, stoppingToken) : Task.CompletedTask,
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Shakashaka, stoppingToken) : Task.CompletedTask);
 
     private async Task ImportBundledAsync(CancellationToken token)
     {
-        var grids = await refresh.ImportGridExamplesAsync(null, null, token);
-        if (grids > 0)
-            logger.LogInformation("Imported {Count} Shikaku and Shakashaka boards from bundled packs.", grids);
-        var (nonograms, hashi) = await refresh.ImportBundledAsync(null, null, token);
-        if (nonograms + hashi > 0)
-            logger.LogInformation("Imported {Nonograms} Nonograms and {Hashi} Hashi boards from bundled packs.", nonograms, hashi);
+        foreach (var (source, game) in new[]
+        {
+            ("world-at-play", PuzzleGame.Nonogram), ("sen-ltd", PuzzleGame.Nonogram),
+            ("sen-ltd", PuzzleGame.Hashi), ("sen-ltd", PuzzleGame.Shikaku),
+            ("wikimedia-commons", PuzzleGame.Shikaku), ("wikimedia-commons", PuzzleGame.Shakashaka),
+        })
+        {
+            if (activity?.Allowed(source) == false)
+                continue;
+            try
+            {
+                activity?.Begin(RefreshActivity.Game(game), source);
+                int added;
+                if (game is PuzzleGame.Shikaku or PuzzleGame.Shakashaka)
+                    added = await refresh.ImportGridExamplesAsync(source, game, token);
+                else
+                {
+                    var (nonograms, hashi) = await refresh.ImportBundledAsync(source, game, token);
+                    added = nonograms + hashi;
+                }
+                activity?.Progress(RefreshActivity.Game(game), source, added: added);
+                activity?.Finish(RefreshActivity.Game(game), source);
+            }
+            catch (Exception exception) when (!token.IsCancellationRequested)
+            {
+                activity?.Fail(RefreshActivity.Game(game), source, exception, null);
+                logger.LogWarning(exception, "Bundled {Source} {Game} import failed.", source, game);
+            }
+        }
     }
 
     private async Task RunJankoAsync(PuzzleGame game, CancellationToken token)
@@ -354,13 +377,17 @@ internal sealed class ExtraCollectionWorker(ExtraCollectionRefresh refresh, Extr
             var more = false;
             try
             {
+                activity?.Begin(RefreshActivity.Game(game), "janko");
                 var result = await refresh.RefreshJankoAsync(game, options.AllowNonCommercial, false, token);
+                activity?.Progress(RefreshActivity.Game(game), "janko", added: result.Added);
+                activity?.Finish(RefreshActivity.Game(game), "janko");
                 more = result.More;
                 if (result.Added > 0)
                     logger.LogInformation("Imported {Count} Janko {Game} boards.", result.Added, game);
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
             {
+                activity?.Fail(RefreshActivity.Game(game), "janko", exception, TimeSpan.FromHours(1));
                 logger.LogWarning(exception, "Janko {Game} refresh will retry in an hour.", game);
             }
             await Task.Delay(more ? TimeSpan.FromMinutes(3) : TimeSpan.FromHours(1), time, token);

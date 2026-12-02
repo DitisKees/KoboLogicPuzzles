@@ -212,11 +212,11 @@ internal sealed partial class GrandGamesCollections(PuzzleStore store, IHttpClie
 }
 
 internal sealed class GrandGamesWorker(GrandGamesCollections collections, IConfiguration config, TimeProvider time,
-    ILogger<GrandGamesWorker> logger) : BackgroundService
+    ILogger<GrandGamesWorker> logger, RefreshActivity? activity = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!config.GetValue("GrandGamesCollections:Enabled", false))
+        if (!config.GetValue("GrandGamesCollections:Enabled", false) || activity?.Allowed("grandgames") == false)
             return;
 
         var next = 0;
@@ -230,7 +230,10 @@ internal sealed class GrandGamesWorker(GrandGamesCollections collections, IConfi
                 next = (next + 1) % GrandGamesCollections.Feeds.Count;
                 try
                 {
+                    activity?.Begin(RefreshActivity.Game(feed.Game), "grandgames");
                     var result = await collections.Refresh(feed, false, stoppingToken);
+                    activity?.Progress(RefreshActivity.Game(feed.Game), "grandgames", result.Added, result.Present, result.Skipped, result.Inconclusive);
+                    activity?.Finish(RefreshActivity.Game(feed.Game), "grandgames");
                     more |= result.More;
                     if (result.Added + result.Present + result.Skipped + result.Inconclusive > 0)
                         logger.LogInformation("GrandGames {Game} added {Added}, already had {Present}, skipped {Skipped}, and reached the proof limit on {Inconclusive}.",
@@ -239,11 +242,13 @@ internal sealed class GrandGamesWorker(GrandGamesCollections collections, IConfi
                 catch (GrandGamesRateLimited exception)
                 {
                     delay = exception.CheckAgainIn;
+                    activity?.Fail(RefreshActivity.Game(feed.Game), "grandgames", exception, delay, rateLimited: true);
                     logger.LogInformation("GrandGames paused requests for {Delay}.", exception.Delay);
                     break;
                 }
                 catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                 {
+                    activity?.Fail(RefreshActivity.Game(feed.Game), "grandgames", exception, TimeSpan.FromHours(1));
                     logger.LogWarning(exception, "GrandGames {Game} refresh will retry.", feed.Game);
                 }
             }
