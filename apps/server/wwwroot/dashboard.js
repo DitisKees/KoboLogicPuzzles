@@ -366,8 +366,9 @@ function renderRefreshes(refreshes) {
     const groups = new Map();
     for (const feed of refreshes.feeds) {
         if (filter.value && filter.value !== feed.game) continue;
-        if (!groups.has(feed.source)) groups.set(feed.source, []);
-        groups.get(feed.source).push(feed);
+        const publisher = feed.source === "wikimedia-tentaisho" ? "wikimedia-commons" : feed.source;
+        if (!groups.has(publisher)) groups.set(publisher, []);
+        groups.get(publisher).push(feed);
     }
     const publishers = [...groups].sort((a, b) => a[1][0].sourceName.localeCompare(b[1][0].sourceName));
     target.replaceChildren(...publishers.map(([source, feeds]) => {
