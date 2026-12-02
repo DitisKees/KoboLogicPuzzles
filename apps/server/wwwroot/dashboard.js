@@ -17,7 +17,7 @@ const games = [
     { id: "battleships", name: "Battleships", generator: "KoboLogicPuzzles" },
 ];
 const generators = games.filter(game => game.generator);
-const refreshProblems = new Set(["proof timed out", "rejected", "fetch failed", "upstream backoff"]);
+const refreshProblems = new Set(["proof timed out", "rejected", "fetch failed", "upstream backoff", "retry scheduled", "rate limited", "failed", "interrupted"]);
 const state = { data: null, pending: false, online: false, game: "hashi", filters: {}, lastRefresh: 0 };
 
 const resultNames = {
@@ -378,7 +378,7 @@ function renderRefreshes(refreshes) {
         const summary = element("summary");
         const pause = refreshes.pausedUntil[source];
         const modes = new Set(feeds.map(feed => feed.mode));
-        const issues = feeds.filter(feed => refreshProblems.has(feed.result)).length;
+        const issues = feeds.filter(feed => refreshProblems.has(feed.operationalStatus ?? feed.result)).length;
         const latest = Math.max(0, ...feeds.filter(feed => feed.checkedAt).map(feed => Date.parse(feed.checkedAt)));
         const activity = issues > 0 ? `${number.format(issues)} ${issues === 1 ? "issue" : "issues"}`
             : latest > 0 ? `Checked ${refreshDate.format(latest)}` : "";
@@ -405,7 +405,7 @@ function refreshTable(feeds) {
     const table = element("table", "refresh-table");
     const head = element("thead");
     const headings = element("tr");
-    for (const text of ["Game", "Status", "Last checked", "Next eligible check"]) {
+    for (const text of ["Game", "Mode", "Status", "Last attempt", "Last success", "Next eligible check"]) {
         const column = element("th", "", text);
         column.scope = "col";
         headings.append(column);
@@ -419,15 +419,21 @@ function refreshTable(feeds) {
         title.scope = "row";
         if (feed.edition) title.append(element("small", "", label(feed.edition)));
         const status = element("td");
-        const result = feed.result ? label(feed.result) : feed.progress && !feed.nextCheck ? "Checkpoint saved"
+        const result = feed.operationalStatus ? label(feed.operationalStatus) : feed.result ? label(feed.result) : feed.progress && !feed.nextCheck ? "Checkpoint saved"
             : feed.checkedAt ? "Checked" : feed.mode === "automatic" || feed.mode === "bundled" ? "Pending" : label(feed.mode);
         status.append(element("span", "", result));
-        const details = [feed.progress, feed.rejected > 0 ? `${number.format(feed.rejected)} rejected` : "",
+        const details = [feed.progress, feed.processed > 0 ? `${number.format(feed.processed)} processed · ${number.format(feed.added)} added · ${number.format(feed.duplicates)} duplicates` : "", feed.rejected > 0 ? `${number.format(feed.rejected)} rejected` : "",
             feed.inconclusive > 0 ? `${number.format(feed.inconclusive)} inconclusive` : ""].filter(Boolean);
         if (feed.mode === "disabled" && result !== "Disabled") details.push("Refresh disabled");
         if (details.length) status.append(element("small", "", details.join(" · ")));
-        if (refreshProblems.has(feed.result)) status.dataset.tone = "attention";
-        row.append(title, status, dateCell(feed.checkedAt), dateCell(feed.mode === "disabled" ? null : feed.nextCheck));
+        if (refreshProblems.has(feed.operationalStatus ?? feed.result)) status.dataset.tone = "attention";
+        if (feed.error) {
+            const error = element("small", "", feed.error);
+            error.dataset.tone = "attention";
+            status.append(error);
+        }
+        row.append(title, element("td", "", label(feed.mode)), status, dateCell(feed.lastAttempt ?? feed.checkedAt),
+            dateCell(feed.lastSuccess), dateCell(feed.mode === "disabled" ? null : feed.nextCheck));
         body.append(row);
     }
     table.append(head, body);

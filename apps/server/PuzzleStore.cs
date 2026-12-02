@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 13;
+    private const int SchemaVersion = 14;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -383,6 +383,11 @@ public sealed partial class PuzzleStore(string databasePath)
                     (checked_at BETWEEN 1 AND 100000 OR next_index >= 946684800);
                 ALTER TABLE puzzle_team_refresh ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0;
                 """;
+            command.ExecuteNonQuery();
+        }
+        if (version < 14)
+        {
+            command.CommandText = "CREATE TABLE refresh_activity (feed TEXT NOT NULL PRIMARY KEY, state TEXT NOT NULL)";
             command.ExecuteNonQuery();
         }
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";

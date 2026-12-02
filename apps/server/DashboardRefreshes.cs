@@ -9,13 +9,14 @@ namespace KoboLogicPuzzles.Server;
 
 internal sealed record DashboardRefreshFeed(string Source, string SourceName, string Game, string Mode,
     string? Edition = null, DateTimeOffset? CheckedAt = null, DateTimeOffset? NextCheck = null,
-    string? Progress = null, string? Result = null, int Rejected = 0, int Inconclusive = 0);
+    string? Progress = null, string? Result = null, int Rejected = 0, int Inconclusive = 0, string? OperationalStatus = null, DateTimeOffset? LastAttempt = null,
+    DateTimeOffset? LastSuccess = null, string? Error = null, int Processed = 0, int Added = 0, int Duplicates = 0);
 
 internal sealed record DashboardRefreshStatus(IReadOnlyList<DashboardRefreshFeed> Feeds,
     IReadOnlyDictionary<string, DateTimeOffset> PausedUntil);
 
 internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration config, ExtraCollectionOptions extra,
-    NurikabeCollectionOptions nurikabe, PlacementCollections placement, GrandGamesRequests grandGames)
+    NurikabeCollectionOptions nurikabe, PlacementCollections placement, GrandGamesRequests grandGames, RefreshActivity activity)
 {
     private static readonly Dictionary<string, string> Names = new(StringComparer.Ordinal)
     {
@@ -138,9 +139,33 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
         foreach (var source in catalog.Where(row => row.SourceKind == "collection" && row.Total > 0 && !reported.Contains((row.Game, row.Source))))
             feeds.Add(new(source.Source, source.SourceName, source.Game, "manual", Result: "Imported"));
 
-        return new(feeds.Select(feed => feed.Mode is "automatic" or "manual" &&
+        return new(feeds.Select(Decorate).Select(feed => feed.Mode is "automatic" or "manual" &&
             pauses.TryGetValue(feed.Source, out var until) && (feed.NextCheck is null || feed.NextCheck < until)
                 ? feed with { NextCheck = until } : feed).ToArray(), pauses);
+
+        DashboardRefreshFeed Decorate(DashboardRefreshFeed feed)
+        {
+            var attempt = activity.Read(feed.Game, feed.Source, feed.Source == "puzzle-team" ? feed.Edition : null);
+            var success = feed.Source == "puzzle-team"
+                ? attempt?.SuccessfulAt ?? (feed.Result == "verified" ? feed.CheckedAt : null)
+                : feed.CheckedAt;
+            var status = feed.Mode == "disabled" ? "disabled" : attempt?.State switch
+            {
+                "running" => success is null ? "importing" : "refreshing",
+                "retry scheduled" or "rate limited" or "failed" or "interrupted" => attempt.State,
+                _ => feed.Result ?? (feed.Progress is not null ? "checkpoint saved" :
+                    success is not null ? "checked" : feed.Mode is "automatic" or "bundled" ? "pending" : feed.Mode),
+            };
+            return feed with
+            {
+                OperationalStatus = status, LastAttempt = attempt?.AttemptedAt ?? feed.CheckedAt, LastSuccess = success,
+                NextCheck = feed.Mode == "disabled" ? null : attempt?.RetryAt ?? feed.NextCheck,
+                Error = attempt?.Error, Processed = attempt?.Processed ?? 0, Added = attempt?.Added ?? 0,
+                Duplicates = attempt?.Duplicates ?? 0, Rejected = Math.Max(feed.Rejected, attempt?.Rejected ?? 0),
+                Inconclusive = Math.Max(feed.Inconclusive, attempt?.Inconclusive ?? 0),
+                Progress = attempt?.Position ?? feed.Progress,
+            };
+        }
 
         void Add(string game, string source, bool enabled, DateTimeOffset? checkedAt, string? progress = null, string? edition = null,
             int rejected = 0, int inconclusive = 0, bool? scanning = null) =>

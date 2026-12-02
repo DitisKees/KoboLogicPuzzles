@@ -134,6 +134,7 @@ public static class Server
         services.AddSingleton<PuzzleProviders>();
         services.AddSingleton<GameCatalog>();
         services.AddSingleton<GameProgressBackup>();
+        services.AddSingleton<RefreshActivity>();
         services.AddSingleton<DashboardRefreshes>();
         if (builder.Configuration.GetValue("CatalogRefresh:Enabled", true))
             services.AddHostedService<CatalogRefreshWorker>();
