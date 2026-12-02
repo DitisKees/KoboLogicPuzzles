@@ -1,4 +1,5 @@
 using KoboLogicPuzzles.Server.LinkAPix;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using System.Globalization;
 using System.Text.Json;
 using KoboLogicPuzzles.Server.Hashi;
@@ -36,6 +37,8 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
     internal string[]? PlacementSolvabilities { get; init; }
     internal string[]? LinkDifficulties { get; init; }
     internal string[]? LinkSolvabilities { get; init; }
+    internal string[]? ImportedGridDifficulties { get; init; }
+    internal string[]? ImportedGridSolvabilities { get; init; }
     internal string[]? Tilings { get; init; }
     internal string[]? Sources { get; init; }
     internal bool SquareOnly { get; init; }
@@ -75,6 +78,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
             PuzzleGame.Nurikabe => Dimensions[..50],
             PuzzleGame.Tents or PuzzleGame.Battleships => Dimensions[..PlacementBoard.MaxDimension],
             PuzzleGame.LinkAPix => Enumerable.Range(1, LinkAPixBoard.MaxDimension).ToArray(),
+            PuzzleGame.Shikaku or PuzzleGame.Shakashaka => Dimensions[..ImportedGrid.MaxDimension],
             PuzzleGame.Galaxies => GalaxiesDimensions,
             _ => Dimensions,
         };
@@ -84,7 +88,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
 
         if (sizeFilter is not null)
         {
-            if (kind is not (PuzzleGame.Hashi or PuzzleGame.Slitherlink or PuzzleGame.Nurikabe or PuzzleGame.Galaxies or PuzzleGame.Tents or PuzzleGame.Battleships or PuzzleGame.LinkAPix) || widths is not null || heights is not null ||
+            if (kind is not (PuzzleGame.Hashi or PuzzleGame.Slitherlink or PuzzleGame.Nurikabe or PuzzleGame.Galaxies or PuzzleGame.Tents or PuzzleGame.Battleships or PuzzleGame.LinkAPix or PuzzleGame.Shikaku or PuzzleGame.Shakashaka) || widths is not null || heights is not null ||
                 !TrySelect(null, sizeFilter, kind == PuzzleGame.Hashi ? HashiSizes : dimensions, Integer, true, out widths))
                 return null;
             heights = widths;
@@ -137,6 +141,15 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
             { PlacementDifficulties = levels, PlacementSolvabilities = logic, Sources = sources, SquareOnly = sizeFilter is not null };
         }
 
+        if (ImportedGrid.Games.Contains(kind))
+        {
+            if (!TryChoices(difficulty, difficultyFilter, PlacementBoard.Difficulties.Contains, out var levels) ||
+                !TryChoices(solvability, solvabilityFilter, PlacementBoard.Solvabilities.Contains, out var logic))
+                return null;
+            return new PuzzleFilter(kind, widths, heights, null, null)
+            { ImportedGridDifficulties = levels, ImportedGridSolvabilities = logic, Sources = sources, SquareOnly = sizeFilter is not null };
+        }
+
         if (sources is null && !includeCollections)
             sources = kind == PuzzleGame.Hashi ? ["bridges"] : ["webpbn"];
         int[]? difficulties, solvabilities;
@@ -155,12 +168,13 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
 
     private static bool ValidSource(PuzzleGame game, string value) => game switch
     {
-        PuzzleGame.Nonogram => value is "webpbn" or "world-at-play" or "sen-ltd" or "janko" or "grandgames" ||
+        PuzzleGame.Nonogram => value is "webpbn" or "world-at-play" or "sen-ltd" or "janko" or "grandgames" or ImportedGrid.PuzzleTeam ||
             PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.LinkAPix => LinkSources.Valid(value),
-        PuzzleGame.Hashi => value is "bridges" or "sen-ltd" or "janko" or "grandgames" ||
+        PuzzleGame.Shikaku or PuzzleGame.Shakashaka => value == ImportedGrid.PuzzleTeam,
+        PuzzleGame.Hashi => value is "bridges" or "sen-ltd" or "janko" or "grandgames" or ImportedGrid.PuzzleTeam ||
             PersonalSource.All.Any(item => item.Slug == value),
-        PuzzleGame.FillAPix => value is "janko" or "grandgames" or "fillapixnet" or "graycell",
+        PuzzleGame.FillAPix => Enum.GetValues<FillAPixSource>().Any(source => source.Slug() == value),
         _ => SlitherlinkOptions.ValidSource(value),
     };
 
@@ -312,6 +326,10 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
             (LinkDifficulties is null || LinkDifficulties.Contains(link.Metadata.Difficulty)) &&
             (LinkSolvabilities is null || LinkSolvabilities.Contains(link.Metadata.Solvability)) &&
             link.Metadata.Attributions.Any(attribution => IncludesSource(attribution.Source)),
+        ImportedGridDefinition grid => Matches(grid.Width, grid.Height, null, null) &&
+            (ImportedGridDifficulties is null || ImportedGridDifficulties.Contains(grid.Metadata.Difficulty)) &&
+            (ImportedGridSolvabilities is null || ImportedGridSolvabilities.Contains(grid.Metadata.Solvability)) &&
+            grid.Metadata.Attributions.Any(attribution => IncludesSource(attribution.Source)),
         PlacementDefinition placement => Matches(placement.Width, placement.Height, null, null) &&
             (PlacementDifficulties is null || PlacementDifficulties.Contains(placement.Metadata.Difficulty)) &&
             (PlacementSolvabilities is null || PlacementSolvabilities.Contains(placement.Metadata.Solvability)) &&

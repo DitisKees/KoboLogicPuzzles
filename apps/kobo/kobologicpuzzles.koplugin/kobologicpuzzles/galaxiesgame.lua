@@ -25,9 +25,10 @@ end
 function GalaxiesGame:paintGraph(graph, x, y, scale, _, full)
     local shade = self.board:regions()
     local picturePreview = self.overview and self.board:isComplete() and self.board.puzzle.metadata.picture
-    Render.paint(graph, self.board, x, y, scale, shade, picturePreview, not full and self.graphClip)
+    local mode = self.overview and (picturePreview and "picture" or "overview")
+    Render.paint(graph, self.board, x, y, scale, shade, mode, not full and self.graphClip)
     self.graphClip, self.drawnShade = nil, shade
-    return picturePreview
+    return picturePreview or self.overview and self.edgeScale == self.fit
 end
 
 function GalaxiesGame:refreshStroke(changes)

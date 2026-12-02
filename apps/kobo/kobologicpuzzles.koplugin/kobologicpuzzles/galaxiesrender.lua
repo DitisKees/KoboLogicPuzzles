@@ -4,7 +4,7 @@ local Render = {}
 
 local function round(value) return math.floor(value + 0.5) end
 
-local function paintBoard(bb, board, ox, oy, scale, shade, pictureOnly, left, top)
+local function paintBoard(bb, board, ox, oy, scale, shade, mode, left, top)
     local viewWidth, viewHeight = bb:getWidth(), bb:getHeight()
     bb:fill(BB.COLOR_WHITE)
     local width, height = board.width, board.height
@@ -17,7 +17,7 @@ local function paintBoard(bb, board, ox, oy, scale, shade, pictureOnly, left, to
     for col = firstCol, lastCol + 1 do xs[col] = round(ox + col * scale) - left end
     for row = firstRow, lastRow + 1 do ys[row] = round(oy + row * scale) - top end
 
-    local fill = pictureOnly and BB.COLOR_BLACK or BB.COLOR_GRAY_6
+    local fill = mode == "picture" and BB.COLOR_BLACK or BB.COLOR_GRAY_6
     for row = firstRow, lastRow do
         for col = firstCol, lastCol do
             if shade[row * width + col + 1] then
@@ -25,8 +25,9 @@ local function paintBoard(bb, board, ox, oy, scale, shade, pictureOnly, left, to
             end
         end
     end
-    if pictureOnly then return end
+    if mode == "picture" then return end
 
+    local hideWhiteOutlines = mode == "overview"
     local guideWidth = scale >= 16 and 2 or 1
     local wallWidth = math.max(scale >= 5 and guideWidth + 1 or 1, math.floor(scale / 11))
     if scale >= 2 then
@@ -34,11 +35,16 @@ local function paintBoard(bb, board, ox, oy, scale, shade, pictureOnly, left, to
             local y, nextY = ys[row], ys[row + 1]
             for col = firstCol, lastCol do
                 local x, nextX = xs[col], xs[col + 1]
-                local shaded = shade[row * width + col + 1]
+                local cell = row * width + col + 1
+                local shaded = shade[cell]
                 if shaded ~= false then
                     local color = shaded and BB.COLOR_LIGHT_GRAY or BB.COLOR_GRAY_7
-                    bb:paintRect(x, y, nextX - x, guideWidth, color)
-                    bb:paintRect(x, y, guideWidth, nextY - y, color)
+                    if not hideWhiteOutlines or row == 0 or shade[cell - width] ~= false then
+                        bb:paintRect(x, y, nextX - x, guideWidth, color)
+                    end
+                    if not hideWhiteOutlines or col == 0 or shade[cell - 1] ~= false then
+                        bb:paintRect(x, y, guideWidth, nextY - y, color)
+                    end
                 end
                 if scale >= 9 and row > 0 and board.state[board:horizontal(row, col)] == "x" then
                     bb:paintRect(round((x + nextX) / 2) - 1, y - 2, 3, 5, BB.COLOR_GRAY_4)
@@ -72,30 +78,45 @@ local function paintBoard(bb, board, ox, oy, scale, shade, pictureOnly, left, to
         local y, nextY = ys[row], ys[row + 1]
         for col = firstCol, lastCol do
             local x, nextX = xs[col], xs[col + 1]
-            if row == 0 or board.state[board:horizontal(row, col)] == "#" then
-                bb:paintRect(x, y, nextX - x + 1, wallWidth, BB.COLOR_BLACK)
-            end
-            if col == 0 or board.state[board:vertical(row, col)] == "#" then
-                bb:paintRect(x, y, wallWidth, nextY - y + 1, BB.COLOR_BLACK)
+            local cell = row * width + col + 1
+            if not hideWhiteOutlines or shade[cell] ~= false then
+                if row == 0 or (not hideWhiteOutlines or shade[cell - width] ~= false)
+                    and board.state[board:horizontal(row, col)] == "#" then
+                    bb:paintRect(x, y, nextX - x + 1, wallWidth, BB.COLOR_BLACK)
+                end
+                if col == 0 or (not hideWhiteOutlines or shade[cell - 1] ~= false)
+                    and board.state[board:vertical(row, col)] == "#" then
+                    bb:paintRect(x, y, wallWidth, nextY - y + 1, BB.COLOR_BLACK)
+                end
+                if hideWhiteOutlines then
+                    if col == width - 1 then
+                        bb:paintRect(nextX, y, wallWidth, nextY - y + (row == height - 1 and wallWidth or 1),
+                            BB.COLOR_BLACK)
+                    end
+                    if row == height - 1 then
+                        bb:paintRect(x, nextY, nextX - x + 1, wallWidth, BB.COLOR_BLACK)
+                    end
+                end
             end
         end
     end
+    if hideWhiteOutlines then return end
     local x1, y1 = round(ox) - left, round(oy) - top
     local x2, y2 = round(ox + width * scale) - left, round(oy + height * scale) - top
     bb:paintRect(x2, y1, wallWidth, y2 - y1 + wallWidth, BB.COLOR_BLACK)
     bb:paintRect(x1, y2, x2 - x1 + wallWidth, wallWidth, BB.COLOR_BLACK)
 end
 
-function Render.paint(bb, board, ox, oy, scale, shade, pictureOnly, clip)
+function Render.paint(bb, board, ox, oy, scale, shade, mode, clip)
     if not clip then
-        paintBoard(bb, board, ox, oy, scale, shade, pictureOnly, 0, 0)
+        paintBoard(bb, board, ox, oy, scale, shade, mode, 0, 0)
         return
     end
 
     -- A blitbuffer viewport shares the parent stride. Render fills into owned rows.
     local patch = BB.new(clip.w, clip.h, bb:getType())
     patch:setInverse(bb:getInverse())
-    paintBoard(patch, board, ox, oy, scale, shade, pictureOnly, clip.x, clip.y)
+    paintBoard(patch, board, ox, oy, scale, shade, mode, clip.x, clip.y)
     bb:blitFrom(patch, clip.x, clip.y)
     patch:free()
 end

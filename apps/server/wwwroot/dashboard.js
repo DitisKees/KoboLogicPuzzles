@@ -9,6 +9,8 @@ const games = [
     { id: "slitherlink", name: "Slitherlink", generator: "Loopy" },
     { id: "nurikabe", name: "Nurikabe", generator: "KoboLogicPuzzles" },
     { id: "galaxies", name: "Galaxies" },
+    { id: "shikaku", name: "Shikaku" },
+    { id: "shakashaka", name: "Shakashaka" },
     { id: "link-a-pix", name: "Link-a-Pix" },
     { id: "tents", name: "Tents and Trees", generator: "Simon Tatham's Tents" },
     { id: "battleships", name: "Battleships", generator: "KoboLogicPuzzles" },
@@ -331,7 +333,7 @@ function updateElapsedTime() {
     }
 }
 
-function renderCatalog(catalog, linkAPix) {
+function renderCatalog(catalog, linkAPix, puzzleTeam) {
     const cards = games.map(({ id, name }) => {
         const sources = catalog.filter(row => row.game === id && row.total > 0);
         const card = element("article", "catalog-card");
@@ -357,6 +359,14 @@ function renderCatalog(catalog, linkAPix) {
                     ? `Checked ${new Date(status.checkedAt).toLocaleDateString()}` : "Refresh pending";
                 const unresolved = status.inconclusive > 0 ? ` · ${number.format(status.inconclusive)} inconclusive` : "";
                 card.append(element("p", "catalog-card-detail", `${labels[source]} · ${activity}${unresolved}`));
+            }
+        }
+        if (puzzleTeam?.enabled) {
+            for (const status of Object.values(puzzleTeam.slots).filter(slot => slot.game === id)) {
+                const next = status.nextCheck ? ` · Next ${new Date(status.nextCheck).toLocaleDateString()}` : "";
+                const label = status.cadence[0].toUpperCase() + status.cadence.slice(1);
+                const series = status.series === "picture" ? " picture" : "";
+                card.append(element("p", "catalog-card-detail", `Puzzle Team · ${label}${series} · ${status.result || "Refresh pending"}${next}`));
             }
         }
         return card;
@@ -387,7 +397,7 @@ async function refresh() {
         renderSummary(data);
         renderInventory();
         renderWorkers(data);
-        renderCatalog(data.catalog, data.linkAPix);
+        renderCatalog(data.catalog, data.linkAPix, data.puzzleTeam);
         connection.dataset.state = "online";
         byId("connection-label").textContent = "Server connected";
         byId("updated").textContent = `Updated ${clock.format(new Date(data.sampledAt))} · Refreshes every 30 seconds`;

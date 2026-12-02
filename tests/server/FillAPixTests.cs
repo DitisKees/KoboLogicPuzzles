@@ -127,7 +127,7 @@ public sealed class FillAPixTests
         var gray = PuzzleId.FromFillAPix(FillAPixSource.GrayCell, 12);
         var entry = new FillAPixCatalogEntry(gray, 3, 2, "Other publication", "Author",
             new("graycell", "https://www.graycell.ru/works/mosaic/1.html"));
-        database.Store.SavePersonalFillAPix(entry.Define([2, 3, 1, null, 3, 1], "#..#.#"));
+        database.Store.SaveCollectionFillAPix(entry.Define([2, 3, 1, null, 3, 1], "#..#.#"));
         using var webPbn = TestData.Source(_ => throw new InvalidOperationException("Unexpected WebPBN request."));
         var upstream = new Sources();
         await using var app = CreateApp(database, webPbn, upstream);

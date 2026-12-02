@@ -61,7 +61,7 @@ internal sealed partial class PlacementCollections(PuzzleStore store, IConfigura
         return (added, batch.Length > 40);
     }
 
-    internal bool VerifyAndStore(PlacementImport entry, CancellationToken token)
+    internal bool VerifyAndStore(PlacementImport entry, CancellationToken token, TimeSpan? proofBudget = null)
     {
         var board = entry.Board;
         if (entry.Solution is { } supplied && !board.IsSolved(supplied))
@@ -75,7 +75,7 @@ internal sealed partial class PlacementCollections(PuzzleStore store, IConfigura
             return false;
         }
 
-        var proof = new PlacementSolver(board, TimeSpan.FromSeconds(8), token).CountSolutions();
+        var proof = new PlacementSolver(board, proofBudget ?? TimeSpan.FromSeconds(8), token).CountSolutions();
         if (proof.Count != 1 || entry.Solution is not null && proof.Solution != entry.Solution)
             throw new InvalidDataException($"The board failed the uniqueness proof ({proof.Count} solutions found).");
 

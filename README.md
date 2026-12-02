@@ -1,13 +1,13 @@
 # Kobo Logic Puzzles
 
-Kobo Logic Puzzles plays Nonogram, Hashi, Fill-a-Pix, Slitherlink, Nurikabe, Picture Galaxies, Tents and Trees, Battleships, and picture Link-a-Pix offline in KOReader on the Kobo Aura H2O (N250). The home server provides the WebPBN Nonogram catalog, generates Hashi, Slitherlink, Nurikabe, Tents and Trees, and Battleships boards locally, and imports playable collections.
+Kobo Logic Puzzles plays Nonogram, Hashi, Fill-a-Pix, Slitherlink, Nurikabe, Picture Galaxies, Tents and Trees, Battleships, Link-a-Pix, Shikaku, and Shakashaka offline in KOReader on the Kobo Aura H2O (N250). The home server provides the WebPBN Nonogram catalog, generates Hashi, Slitherlink, Nurikabe, Tents and Trees, and Battleships boards locally, and imports playable collections.
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
 | [`apps/kobo/`](apps/kobo/README.md) | KOReader plugin, with [installation and play instructions](apps/kobo/README.md). |
-| [`apps/server/`](apps/server/) | ASP.NET Core app targeting .NET 10. It handles puzzle imports, generation, the catalog, and progress in SQLite. |
+| [`apps/server/`](apps/server/) | ASP.NET Core app targeting .NET 11. It handles puzzle imports, generation, the catalog, and progress in SQLite. |
 | [`apps/server/Hashi/`](apps/server/Hashi/README.md) | Hashi generator, C# validation and rating, and feasibility results. |
 | [`apps/server/Collections/`](apps/server/Collections/README.md) | Extra collections, import settings, and attribution. |
 | [`apps/server/Slitherlink/`](apps/server/Slitherlink/README.md) | Loopy generation, structured collections, and inventory settings. |
@@ -15,13 +15,14 @@ Kobo Logic Puzzles plays Nonogram, Hashi, Fill-a-Pix, Slitherlink, Nurikabe, Pic
 | [`apps/server/Galaxies/`](apps/server/Galaxies/README.md) | Galaxies picture collections, automatic imports, and verification. |
 | [`apps/server/Placement/`](apps/server/Placement/README.md) | Tents and Trees and Battleships generation, Janko collections, and benchmarks. |
 | [`apps/server/LinkAPix/`](apps/server/LinkAPix/README.md) | Picture Link-a-Pix collection imports and verification. |
+| [`apps/server/ImportedGrids/`](apps/server/ImportedGrids/README.md) | Puzzle Team imports and puzzle verification. |
 | [`contracts/`](contracts/) | Shared puzzle and progress formats for the server and its clients. |
 | [`KoboLogicPuzzles.slnx`](KoboLogicPuzzles.slnx) | Solution for the .NET projects. |
 | [`tests/server/`](tests/server/) | Server unit tests and HTTP integration tests. |
 
 Future clients can live in `apps/web/` and `apps/android/`, with their own build tools and the same shared data contracts. A standalone Kobo client can live beside the KOReader plugin when needed.
 
-Build and test with the .NET 10 SDK.
+Build and test with the .NET 11 SDK.
 
 ```sh
 dotnet build KoboLogicPuzzles.slnx
@@ -36,7 +37,7 @@ Start the server to run the API and the catalog refresh together. The server def
 dotnet run --project apps/server -- --urls http://localhost:8080
 ```
 
-For a home LAN deployment, build the image and keep `/data` on a persistent volume.
+For a home LAN deployment, build the image and keep `/data` on a persistent volume. The `linux/amd64` image requires an x86-64-v2 or newer CPU. [Microsoft's .NET 11 hardware requirements](https://learn.microsoft.com/en-us/dotnet/core/compatibility/jit/11/minimum-hardware-requirements)
 
 ```sh
 docker build -t kobo-logic-puzzles apps/server

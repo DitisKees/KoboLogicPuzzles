@@ -105,7 +105,7 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
                 if (!int.TryParse(entry.SourceId, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= 0)
                     throw new InvalidDataException("Expected a numbered GrayCell mosaic.");
                 var id = PuzzleId.FromFillAPix(FillAPixSource.GrayCell, number);
-                return store.SavePersonalFillAPix(new FillAPixCatalogEntry(id, width, height, entry.Title, entry.Author,
+                return store.SaveCollectionFillAPix(new FillAPixCatalogEntry(id, width, height, entry.Title, entry.Author,
                     new(source.Slug, entry.SourceUrl, license)).Define(Grid(entry), Require(entry.Solution)));
             default:
                 throw new InvalidDataException("This source does not publish a supported Fill-a-Pix format.");

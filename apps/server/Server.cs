@@ -1,4 +1,5 @@
 using KoboLogicPuzzles.Server.LinkAPix;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.Placement;
 using KoboLogicPuzzles.Server.Galaxies;
 using KoboLogicPuzzles.Server.GrandGames;
@@ -79,6 +80,22 @@ public static class Server
             http.DefaultRequestHeaders.UserAgent.ParseAdd("KoboLogicPuzzles/1.0");
         }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
         services.AddSingleton<IPuzzleProvider, LinkAPixPuzzleProvider>();
+        foreach (var game in ImportedGrid.Games)
+            services.AddSingleton<IPuzzleProvider>(provider => new ImportedGridProvider(provider.GetRequiredService<PuzzleStore>(), game));
+        services.AddSingleton<PuzzleTeamImporter>();
+        services.AddSingleton<PuzzleTeamCollections>();
+        services.AddHostedService(provider => provider.GetRequiredService<PuzzleTeamCollections>());
+        services.AddHttpClient("puzzle-team", http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(20);
+            http.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KoboLogicPuzzles/1.0");
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            UseCookies = false,
+            AllowAutoRedirect = false,
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+        });
         services.AddSingleton<LinkAPixCollections>();
         services.AddHostedService<LinkAPixRefreshWorker>();
         services.AddHttpClient("link-a-pix", http =>

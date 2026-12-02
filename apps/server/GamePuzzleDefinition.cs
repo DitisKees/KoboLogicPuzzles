@@ -1,4 +1,5 @@
 using KoboLogicPuzzles.Server.LinkAPix;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using System.Text.Json.Serialization;
 using KoboLogicPuzzles.Server.Galaxies;
 using KoboLogicPuzzles.Server.Nurikabe;
@@ -18,6 +19,8 @@ namespace KoboLogicPuzzles.Server;
 [JsonDerivedType(typeof(TentsDefinition), "tents")]
 [JsonDerivedType(typeof(BattleshipsDefinition), "battleships")]
 [JsonDerivedType(typeof(LinkAPixDefinition), LinkSources.Game)]
+[JsonDerivedType(typeof(ShikakuDefinition), "shikaku")]
+[JsonDerivedType(typeof(ShakashakaDefinition), "shakashaka")]
 public abstract record GamePuzzleDefinition(string Id, int Width, int Height)
 {
     public int SchemaVersion => 1;

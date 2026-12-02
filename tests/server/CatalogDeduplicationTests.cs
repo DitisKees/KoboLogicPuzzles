@@ -104,8 +104,8 @@ public sealed class CatalogDeduplicationTests
         var other = PuzzleId.FromFillAPix(FillAPixSource.GrayCell, 2);
         var unique = new FillAPixCatalogEntry(other, 2, 2, "Other", "Third publisher", new("graycell", "https://example.test/3"))
             .Define([0, null, null, null], "....");
-        Assert.True(store.SavePersonalFillAPix(duplicate));
-        Assert.True(store.SavePersonalFillAPix(unique));
+        Assert.True(store.SaveCollectionFillAPix(duplicate));
+        Assert.True(store.SaveCollectionFillAPix(unique));
         return (first.Id, duplicate.Id, unique.Id, "#xxx");
     }
 }

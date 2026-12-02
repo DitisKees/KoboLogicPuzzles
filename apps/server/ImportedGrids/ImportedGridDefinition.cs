@@ -1,0 +1,73 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace KoboLogicPuzzles.Server.ImportedGrids;
+
+public sealed record GridAttribution(string Source, string SourceName, string SourceId, string SourceUrl,
+    string Author, string Cadence);
+
+public sealed record GridMetadata(string Difficulty, string Solvability, IReadOnlyList<GridAttribution> Attributions,
+    bool Unique, string ContentHash);
+
+public abstract record ImportedGridDefinition(string Id, int Width, int Height, string Title, int[] Clues,
+    GridMetadata Metadata, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Solution)
+    : GamePuzzleDefinition(Id, Width, Height)
+{
+    internal abstract PuzzleGame Kind { get; }
+    internal abstract bool ValidMarks(string marks, bool complete);
+}
+
+public sealed record ShikakuDefinition(string Id, int Width, int Height, string Title, int[] Clues,
+    GridMetadata Metadata, string? Solution) : ImportedGridDefinition(Id, Width, Height, Title, Clues, Metadata, Solution)
+{
+    internal override PuzzleGame Kind => PuzzleGame.Shikaku;
+    internal override bool ValidMarks(string marks, bool complete) => new Shikaku(Width, Height, Clues).ValidMarks(marks, complete);
+}
+
+public sealed record ShakashakaDefinition(string Id, int Width, int Height, string Title, int[] Clues,
+    GridMetadata Metadata, string? Solution) : ImportedGridDefinition(Id, Width, Height, Title, Clues, Metadata, Solution)
+{
+    internal override PuzzleGame Kind => PuzzleGame.Shakashaka;
+    internal override bool ValidMarks(string marks, bool complete) => new Shakashaka(Width, Height, Clues).ValidMarks(marks, complete);
+}
+
+internal static class ImportedGrid
+{
+    internal const int MaxDimension = 50;
+    internal const string PuzzleTeam = "puzzle-team";
+    internal static readonly PuzzleGame[] Games = [PuzzleGame.Shikaku, PuzzleGame.Shakashaka];
+
+    internal static string Slug(PuzzleGame game) => game switch
+    {
+        PuzzleGame.Shikaku => "shikaku",
+        PuzzleGame.Shakashaka => "shakashaka",
+        _ => throw new ArgumentOutOfRangeException(nameof(game)),
+    };
+
+    internal static string Title(PuzzleGame game) => game == PuzzleGame.Shikaku ? "Shikaku" : "Shakashaka";
+
+    internal static PuzzleId Id(PuzzleGame game, int width, int height, int[] clues) => PuzzleId.FromImportedGrid(game,
+        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<object[]>([Slug(game), 1, width, height, clues]))));
+
+    internal static ImportedGridDefinition Verify(PuzzleGame game, int width, int height, int[] clues,
+        string title, GridAttribution attribution, ProofBudget budget)
+    {
+        if (width is < 1 or > MaxDimension || height is < 1 or > MaxDimension)
+            throw new InvalidDataException("Invalid imported grid dimensions.");
+        var proof = game switch
+        {
+            PuzzleGame.Shikaku when new Shikaku(width, height, clues) is { } rectangles && rectangles.ValidClues() => rectangles.Prove(budget),
+            PuzzleGame.Shakashaka when new Shakashaka(width, height, clues) is { } shading && shading.ValidClues() => shading.Prove(budget),
+            _ => throw new InvalidDataException("Invalid imported grid clues."),
+        };
+        if (proof is not { Count: 1, Solution: { } answer })
+            throw new InvalidDataException(proof.Count == 0 ? "The imported puzzle has no solution." : "The imported puzzle is ambiguous.");
+        var id = Id(game, width, height, clues);
+        var difficulty = Math.Min(width, height) >= 25 ? proof.Branched ? "expert" : "hard"
+            : proof.Branched || Math.Max(width, height) >= 15 ? "medium" : "easy";
+        var metadata = new GridMetadata(difficulty, proof.Branched ? "requires_search" : "basic_logic", [attribution], true, id.ContentHash!);
+        return game == PuzzleGame.Shikaku ? new ShikakuDefinition(id.Value, width, height, title, clues, metadata, answer)
+            : new ShakashakaDefinition(id.Value, width, height, title, clues, metadata, answer);
+    }
+}

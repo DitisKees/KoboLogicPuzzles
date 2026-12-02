@@ -90,8 +90,8 @@ function LoopGame:paintTo(bb)
         graph:setInverse(inverse)
         local x, y, scale = self:graphOrigin(self.overview)
         local face = not self.overview and self.loopFace or nil
-        local picturePreview = self:paintGraph(graph, x, y, scale, face, full)
-        if self.overview and not picturePreview then
+        local hideViewportOutline = self:paintGraph(graph, x, y, scale, face, full)
+        if self.overview and not hideViewportOutline then
             local boardX, boardY = self:graphOrigin(false)
             local ratio = scale / self.edgeScale
             local left = math.max(x, x - boardX * ratio)

@@ -9,6 +9,9 @@ local Placement = require("kobologicpuzzles/placementboard")
 local RenderImage = require("ui/renderimage")
 local Slitherlink = require("kobologicpuzzles/slitherlinkboard")
 local SlitherlinkRender = require("kobologicpuzzles/slitherlinkrender")
+local Shikaku = require("kobologicpuzzles/shikakuboard")
+local ShikakuGame = require("kobologicpuzzles/shikakugame")
+local ShakashakaGame = require("kobologicpuzzles/shakashakagame")
 local Widget = require("ui/widget/widget")
 
 local Thumbnail = Widget:extend{}
@@ -16,12 +19,24 @@ local colors = { [string.byte("t")] = BB.COLOR_GRAY_5, [string.byte("#")] = BB.C
 
 function Thumbnail:render()
     local puzzle, marks = self.record.puzzle, self.record.marks
+    if puzzle.game == "shikaku" or puzzle.game == "shakashaka" then
+        local scale = (self.dimen.w - 2) / math.max(puzzle.width, puzzle.height)
+        self.preview = BB.new(math.max(1, math.floor(puzzle.width * scale)),
+            math.max(1, math.floor(puzzle.height * scale)), BB.TYPE_BB8)
+        self.preview:fill(BB.COLOR_WHITE)
+        if puzzle.game == "shikaku" then
+            ShikakuGame.paintRectangles(self.preview, Shikaku:new(puzzle, marks).rectangles, 0, 0, scale)
+        else
+            ShakashakaGame.paintTiles(self.preview, puzzle, marks, 0, 0, scale)
+        end
+        return
+    end
     if puzzle.game == "galaxies" then
         local board = Galaxies:new(puzzle, marks)
         local scale = (self.dimen.w - 4) / math.max(board.width, board.height)
         self.preview = BB.new(math.ceil(board.width * scale) + 2, math.ceil(board.height * scale) + 2, BB.TYPE_BB8)
         GalaxiesRender.paint(self.preview, board, 1, 1, scale, board:regions(),
-            self.record.completed and puzzle.metadata.picture)
+            self.record.completed and puzzle.metadata.picture and "picture")
         return
     end
     if puzzle.game == "slitherlink" then

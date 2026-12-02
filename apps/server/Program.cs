@@ -1,4 +1,5 @@
 using KoboLogicPuzzles.Server.LinkAPix;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.Placement;
 using System.Runtime.InteropServices;
 using KoboLogicPuzzles.Server;
@@ -11,7 +12,7 @@ var command = args.FirstOrDefault() is "refresh" or "refresh-fill-a-pix" or "has
     or "slitherlink-generate" or "slitherlink-import" or "slitherlink-status"
     or "refresh-extra-collections" or "nurikabe-generate" or "nurikabe-import" or "nurikabe-refresh" or "nurikabe-status"
     or "placement-generate" or "placement-refresh" or "placement-status" or "link-a-pix-import" or "link-a-pix-refresh" or "link-a-pix-status"
-    or "grandgames-refresh" or "personal-collections" ? args[0] : null;
+    or "grandgames-refresh" or "personal-collections" or "puzzle-team-refresh" ? args[0] : null;
 var builder = WebApplication.CreateBuilder(command is null ? args : args[1..]);
 Server.AddServices(builder);
 await using var app = builder.Build();
@@ -40,6 +41,30 @@ try
 {
     if (command == "personal-collections")
         return await PersonalCollectionsCli.RunAsync(app, cancellation.Token);
+    if (command == "puzzle-team-refresh")
+    {
+        var target = app.Configuration["game"];
+        PuzzleGame? game = null;
+        if (target is not null)
+        {
+            if (!PuzzleFilter.TryParseGame(target, out var selected) || !PuzzleTeamCollections.Slots.Any(slot => slot.Game == selected))
+            {
+                var games = string.Join('|', PuzzleTeamCollections.Slots.Select(slot => slot.Slug).Distinct().Order());
+                Console.Error.WriteLine($"puzzle-team-refresh [--game {games}]");
+                return 2;
+            }
+            game = selected;
+        }
+        var source = app.Services.GetRequiredService<PuzzleTeamCollections>();
+        if (!source.Enabled)
+        {
+            Console.Error.WriteLine("Set PuzzleTeamCollections__Enabled=true to import Puzzle Team puzzles.");
+            return 2;
+        }
+        var added = await source.RefreshAsync(game, cancellation.Token);
+        Console.WriteLine($"Puzzle Team imported {added} new verified puzzles.");
+        return 0;
+    }
     if (command == "refresh-extra-collections")
     {
         var refresh = app.Services.GetRequiredService<ExtraCollectionRefresh>();
@@ -131,6 +156,8 @@ catch (Exception exception) when (exception is HttpRequestException or InvalidDa
         app.Logger.LogError(exception, "GrandGames refresh stopped.");
     else if (command == "personal-collections")
         app.Logger.LogError(exception, "Personal collection import stopped.");
+    else if (command == "puzzle-team-refresh")
+        app.Logger.LogError(exception, "Puzzle Team collection refresh stopped.");
     else if (command.StartsWith("slitherlink-", StringComparison.Ordinal))
         app.Logger.LogError(exception, "Slitherlink command stopped.");
     else if (command.StartsWith("nurikabe-", StringComparison.Ordinal))

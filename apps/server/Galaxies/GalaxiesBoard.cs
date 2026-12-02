@@ -7,7 +7,8 @@ namespace KoboLogicPuzzles.Server.Galaxies;
 // Coordinates are in half-cell units measured from the top-left corner of the board.
 public sealed record GalaxyCenter(int X, int Y, bool Black);
 public sealed record GalaxiesMetadata(string Source, string SourceName, string SourceKind, string SourceId,
-    string SourceUrl, string License, string LicenseUrl, string SourceVersion, string ContentHash, string Difficulty, string Solvability,
+    string SourceUrl, string License, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LicenseUrl,
+    string SourceVersion, string ContentHash, string Difficulty, string Solvability,
     bool Picture);
 public sealed record GalaxiesDefinition(string Id, int Width, int Height, GalaxyCenter[] Centers,
     string Title, string Author, GalaxiesMetadata Metadata,

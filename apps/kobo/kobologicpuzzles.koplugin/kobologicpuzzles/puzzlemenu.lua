@@ -37,10 +37,16 @@ end
 function PuzzleMenu.details(metadata, game, author)
     metadata = type(metadata) == "table" and metadata or {}
     local source = Puzzle.sourceLabel(game, metadata.source, metadata.sourceName, metadata.sourceKind)
-    if game == "hashi" or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game) then
+    if Puzzle.isImportedGrid(game) then
+        local attribution = metadata.attributions and metadata.attributions[1]
+        source = attribution and attribution.sourceName
+        author = author or attribution and attribution.author
+    end
+    if game == "hashi" or game == "nurikabe" or game == "galaxies" or game == "link-a-pix"
+        or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game) then
         local details = {}
         if source then details[#details + 1] = source end
-        if type(author) == "string" and author ~= "" and author ~= metadata.sourceName then
+        if type(author) == "string" and author ~= "" and author ~= metadata.sourceName and author ~= source then
             details[#details + 1] = author
         end
         if game == "galaxies" and metadata.picture == false then details[#details + 1] = "Classic" end
@@ -50,8 +56,8 @@ function PuzzleMenu.details(metadata, game, author)
     end
     if game == "fill-a-pix" then
         local details = {}
-        if type(author) == "string" and author ~= "" then details[#details + 1] = author end
         local source = Puzzle.fillAPixSources[metadata.source]
+        if type(author) == "string" and author ~= "" and author ~= source then details[#details + 1] = author end
         if source then details[#details + 1] = source end
         if type(metadata.quality) == "number" then details[#details + 1] = "Quality " .. rating(metadata.quality) end
         if type(metadata.complexity) == "number" then details[#details + 1] = "Complexity " .. metadata.complexity .. "%" end

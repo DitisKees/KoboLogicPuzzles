@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using KoboLogicPuzzles.Server.Galaxies;
 using KoboLogicPuzzles.Server.Hashi;
 using KoboLogicPuzzles.Server.LinkAPix;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.Nurikabe;
 using KoboLogicPuzzles.Server.Placement;
 using KoboLogicPuzzles.Server.Slitherlink;
@@ -129,6 +130,7 @@ public sealed class GameProgressBackup(PuzzleStore store, PuzzleLibrary library,
             SlitherlinkDefinition puzzle => puzzle.ValidMarks(marks) && (!completed || puzzle.IsComplete(marks)),
             GalaxiesDefinition puzzle => ValidateGalaxies(new(puzzle.Width, puzzle.Height, puzzle.Centers), marks, completed),
             LinkAPixDefinition puzzle => new LinkAPixBoard(puzzle.Width, puzzle.Height, puzzle.Clues).TryReadMarks(marks, completed, out _),
+            ImportedGridDefinition puzzle => puzzle.ValidMarks(marks, completed),
             PlacementDefinition puzzle => ValidatePlacement(puzzle.ToBoard(), marks, completed),
             NurikabeDefinition puzzle => ValidateNurikabe(new(puzzle.Width, puzzle.Height, puzzle.Clues), marks, completed),
             _ => false,

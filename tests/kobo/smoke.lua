@@ -199,7 +199,7 @@ local function testHashiSync()
     store = assert(Store.open(store.root))
     assert(store.records[7].marks == "#x...." and store.records[localHashi.id].marks == "x...")
     assert(store.records[fillAPix.id].completed and store.records[fillAPix.id].marks == "#xx#x#")
-    assert(#store:list() == 3 and store.settings.restoredV2Games == "nonogram,hashi,fill-a-pix,slitherlink,nurikabe,galaxies,tents,battleships,link-a-pix")
+    assert(#store:list() == 3 and store.settings.restoredV2Games == table.concat(Puzzle.games, ","))
 end
 
 local function testFillAPixRulesAndSync()
@@ -211,6 +211,10 @@ local function testFillAPixRulesAndSync()
     zero:finishStroke()
     assert(zero:isComplete() and zero.clueStates[1] == "satisfied")
     assert(Puzzle.fromWire(puzzle) and not Puzzle.localId("fill-a-pix-fillapixnet-02"))
+    local mosaic = wireFillAPix(2)
+    mosaic.id = "fill-a-pix-puzzle-team-100739951"
+    mosaic.metadata.source = "puzzle-team"
+    assert(Puzzle.fromWire(mosaic) and Puzzle.localId(mosaic.id) == mosaic.id)
     assert(FillAPix.validSolution(puzzle, "#..#.#") and not FillAPix.validSolution(puzzle, "#.#..#"))
     puzzle.clues[1] = 5
     assert(not Puzzle.fromWire(puzzle))
@@ -2204,7 +2208,7 @@ local function testGalaxiesRendering()
     local clip = { x = 46, y = 28, w = 54, h = 62 }
     local wall = board:vertical(2, 3)
     local function paint(buffer, dirty)
-        Render.paint(buffer, board, 4.5, 5.5, 24, shade, false, dirty)
+        Render.paint(buffer, board, 4.5, 5.5, 24, shade, nil, dirty)
     end
 
     board.state[board:horizontal(2, 2)] = "#"
@@ -2234,6 +2238,13 @@ local function testGalaxiesRendering()
     checkClipping(0)
     checkClipping(1)
     BB:enableCBB(useCBB)
+    full:setInverse(0)
+    shade[10] = false
+    board.state[board:vertical(1, 2)] = "#"
+    board.state[board:horizontal(2, 1)] = "#"
+    Render.paint(full, board, 4.5, 5.5, 24, shade, "overview")
+    assert(full:getPixel(53, 42) == BB.COLOR_WHITE and full:getPixel(41, 54) == BB.COLOR_WHITE,
+        "Overview should hide outlines on the right and bottom of a closed white region")
     incremental:free()
     full:free()
 end
@@ -2287,6 +2298,9 @@ local function testGalaxies()
     }
     plugin.online = function() error("Offline Galaxies attempted to call the server") end
     plugin:showHome()
+    UI:forceRePaint()
+    plugin.home.cropping_widget:scrollToRatio(nil, 1)
+    UI:setDirty(plugin.home, "ui")
     tapWidget(plugin.home, homeButton(plugin, "galaxies"))
     plugin:showGame(large.id)
     local function pos(game, x, y)
@@ -2331,20 +2345,28 @@ local function testGalaxies()
     plugin:showGame(small.id)
     game = assert(plugin.game)
     UI:forceRePaint()
-    local function interiorGuide(overview)
+    local function graphPixel(col, row, overview)
         local x, y, scale = game:graphOrigin(overview)
-        return game.graphBuffer:getPixel(math.floor(x + 2.65 * scale), math.floor(y + scale + 0.5)).a
+        return game.graphBuffer:getPixel(math.floor(x + col * scale + 0.5), math.floor(y + row * scale + 0.5)).a
     end
     game:changed(game.board:restoreCheckpoint("#..#..."), true)
     UI:forceRePaint()
-    assert(interiorGuide(false) <= 0x88)
+    assert(graphPixel(2.65, 1, false) <= 0x88)
     game:onTap(nil, { pos = pos(game, 1, 1.5) })
     assert(game.board:marks() == whiteRegion and game.graphClip)
     verifyRedraw("Closing a white Galaxies region")
-    assert(interiorGuide(false) == 0xFF)
+    assert(graphPixel(2.65, 1, false) == 0xFF)
+    local whiteOutline = { { 1, 0.5 }, { 2.5, 0 }, { 3, 0.5 }, { 2.5, 2 } }
+    for _, point in ipairs(whiteOutline) do
+        assert(graphPixel(point[1], point[2], false) == 0x00, "White-region walls should stay visible in the play grid")
+    end
     game:onButton("overview")
     UI:forceRePaint()
-    assert(interiorGuide(true) == 0xFF)
+    assert(graphPixel(2.65, 1, true) == 0xFF)
+    for _, point in ipairs(whiteOutline) do
+        assert(graphPixel(point[1], point[2], true) == 0xFF, "White-region walls should disappear in Overview")
+    end
+    assert(graphPixel(0.25, 1, true) == 0x00, "Overview should still show walls between unresolved regions")
     game:onButton("overview")
     UI:forceRePaint()
     assert(not game.board:isComplete())
@@ -2356,7 +2378,7 @@ local function testGalaxies()
     assert(progressLabel == "3×2  66%", tostring(progressLabel))
     game:onButton("undo")
     verifyRedraw("Reopening a white Galaxies region")
-    assert(interiorGuide(false) <= 0x88)
+    assert(graphPixel(2.65, 1, false) <= 0x88)
     game:onButton("undo")
     game:onButton("check")
     assert(UI:getTopmostVisibleWidget().text:find("No mistakes", 1, true))
@@ -2883,6 +2905,131 @@ do
     assert(fresh.records[small.id].marks == "4..1.." and not fresh.records[small.id].completed)
     local restored = fresh.records[small.id]
     assert(Link:new(restored.puzzle, restored.marks):checkSolution() == 0)
+end
+
+do
+    local BB = require("ffi/blitbuffer")
+    local Shikaku = require("kobologicpuzzles/shikakuboard")
+    local Shakashaka = require("kobologicpuzzles/shakashakaboard")
+    local metadata = { difficulty = "easy", solvability = "basic_logic",
+        attributions = {{ source = "puzzle-team", sourceName = "Puzzle Team", author = "Fixture" }} }
+    local shikaku = { id = "shikaku-" .. string.rep("a", 64), game = "shikaku", schemaVersion = 1,
+        width = 3, height = 2, title = "Rectangles fixture", metadata = metadata,
+        clues = { 2, 0, 4, 0, 0, 0 }, solution = "0,0,1,0;0,1,1,2" }
+    local shakashaka = { id = "shakashaka-" .. string.rep("b", 64), game = "shakashaka", schemaVersion = 1,
+        width = 3, height = 2, title = "Triangle fixture", metadata = metadata,
+        clues = { 1, -2, -2, -1, -2, -2 }, solution = ".12.43" }
+    local puzzles = { shikaku = shikaku, shakashaka = shakashaka }
+    assert(Puzzle.fromWire(shikaku) and Puzzle.fromWire(shakashaka))
+    assert(not Shikaku.validMarks(shikaku, "0,0,1,1;0,1,1,2", false))
+    assert(not Shikaku.validMarks(shikaku, "0,0,1,0", true))
+    assert(not Shakashaka.validMarks(shakashaka, ".21.43", true))
+    assert(not Shakashaka.validMarks(shakashaka, "x12.43", false))
+    assert(Shakashaka.validMarks({ width = 2, height = 2, clues = { -2, -1, -1, -2 } }, "x..x", true))
+    local store = assert(Store.open(home .. "/imported-grid-ui"))
+    assert(store:updateSettings({ shikakuTarget = 1, shakashakaTarget = 1 }))
+    local games = { shikaku = true, shakashaka = true, advancedFilters = true }
+    local queued = Sync.run(store, function(method, path, payload)
+        if path == "/restore" then return {} end
+        assert(method == "POST" and path == "/offline-queue")
+        return { puzzles = { assert(puzzles[payload.game]) }, remaining = 0 }
+    end, games)
+    assert(queued.added == 2)
+
+    local plugin = dofile(pluginRoot .. "/main.lua"):new{
+        ui = { menu = { registerToMainMenu = function() end } }, store = store,
+    }
+    plugin.online = function() error("New puzzles should play offline") end
+    plugin:showHome()
+    local game
+    local function pos(row, col)
+        local l = game.layout
+        return Geom:new{ x = l.gridX + (col - game.column + 0.5) * l.cell,
+            y = l.gridY + (row - game.row + 0.5) * l.cell }
+    end
+    local function tap(row, col) assert(game:onGesture{ ges = "tap", pos = pos(row, col) }) end
+    local function compareRedraw()
+        UI:forceRePaint()
+        local before = BB.tostring(device.screen.bb)
+        game.frame = nil
+        UI:setDirty(game, "ui")
+        UI:forceRePaint()
+        assert(before == BB.tostring(device.screen.bb), "Imported grid incremental redraw differs")
+    end
+
+    homeButton(plugin, "shikaku").callback()
+    plugin:showGame(shikaku.id)
+    game = assert(plugin.game)
+    UI:forceRePaint()
+    local function drag(firstRow, firstCol, lastRow, lastCol)
+        local first, last = pos(firstRow, firstCol), pos(lastRow, lastCol)
+        assert(game:onGesture{ ges = "pan", start_pos = first, pos = last })
+        compareRedraw()
+        assert(game:onGesture{ ges = "pan_release", pos = last })
+    end
+    drag(1, 1, 2, 1)
+    assert(game.board:marks() == "0,0,1,0")
+    drag(1, 2, 2, 1)
+    assert(game.overlap and game.board:marks() == "0,0,1,0")
+    game:onButton("clear")
+    tap(1, 1)
+    assert(game.board:marks() == "")
+    game:onButton("undo")
+    assert(game.board:marks() == "0,0,1,0")
+    game:onButton("draw")
+    tap(1, 2)
+    game:onButton("overview")
+    assert(game.overview)
+    local ox, oy, cell = game.layout:overview()
+    assert(game:onGesture{ ges = "tap", pos = Geom:new{ x = ox + cell, y = oy + cell } })
+    assert(not game.overview)
+    tap(2, 3)
+    assert(game.board:isComplete() and game.board:marks() == shikaku.solution)
+    UI:close(UI:getTopmostVisibleWidget())
+    compareRedraw()
+    game:onClose()
+    plugin.library:onClose()
+
+    homeButton(plugin, "shakashaka").callback()
+    plugin:showGame(shakashaka.id)
+    game = assert(plugin.game)
+    UI:forceRePaint()
+    tap(1, 1)
+    assert(game.board:marks() == "......")
+    tap(1, 2)
+    assert(game.board:get(1, 2) == "1")
+    game:onButton("ne")
+    tap(1, 3)
+    game:onButton("sw")
+    tap(2, 2)
+    game:onButton("se")
+    tap(2, 3)
+    assert(game.board:isComplete() and game.board:marks() == shakashaka.solution)
+    UI:close(UI:getTopmostVisibleWidget())
+    game:onButton("undo")
+    compareRedraw()
+    assert(not game.board:isComplete())
+    game:onButton("redo")
+    UI:close(UI:getTopmostVisibleWidget())
+    game:onButton("overview")
+    UI:forceRePaint()
+    assert(game.overview)
+    game:onClose()
+    plugin.library:onClose()
+    plugin.home:onClose()
+
+    local fresh = assert(Store.open(home .. "/imported-grid-restore"))
+    assert(Sync.restore(fresh, function()
+        local saved = {}
+        for key, puzzle in pairs(puzzles) do
+            local record = store.records[puzzle.id]
+            assert(record.completed and record.marks == puzzle.solution, key)
+            saved[#saved + 1] = { puzzle = puzzle, progress = { puzzleId = puzzle.id, schemaVersion = 1,
+                marks = record.marks, completed = true } }
+        end
+        return saved
+    end) == 2)
+    assert(fresh.records[shikaku.id].completed and fresh.records[shakashaka.id].completed)
 end
 
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)

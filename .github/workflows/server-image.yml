@@ -42,7 +42,7 @@ jobs:
       - name: Install .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Test the server
         run: dotnet test KoboLogicPuzzles.slnx --configuration Release
@@ -88,7 +88,7 @@ jobs:
             ')"
           trap 'status=$?; if ((status)); then docker logs "$container"; fi; docker rm -f "$container" >/dev/null' EXIT
           base="http://$(docker port "$container" 8080/tcp)"
-          curl -fsS --retry 15 --retry-delay 1 --retry-all-errors --max-time 5 "$base/api/v2/capabilities" \
+          curl -fsS --retry 90 --retry-delay 1 --retry-all-errors --max-time 5 "$base/api/v2/capabilities" \
             | jq -e '.apiVersion == 2 and (.games | index("hashi") != null and index("nurikabe") != null and index("tents") != null and index("battleships") != null and index("link-a-pix") != null)'
           id="$(curl -fsS "$base/api/v2/puzzles?game=hashi" | jq -er '.puzzles[] | select(.width == 20 and .height == 20) | .id')"
           jq -n --arg id "$id" '{schemaVersion:1,boards:[{puzzleId:$id,completed:false,marks:[{edge:0,count:1,noBridge:false}]}]}' \

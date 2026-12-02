@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KoboLogicPuzzles.Server.Hashi;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.Placement;
 
 namespace KoboLogicPuzzles.Server;
@@ -97,6 +98,12 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             if (puzzles.Count < needed)
                 await FillAsync(provider, preferred, needed, excluded, seenKeys, puzzles, cancellationToken);
         }
+        if (ImportedGrid.Games.Contains(filter.Game) && filter.ImportedGridDifficulties is null && filter.ImportedGridSolvabilities is null)
+            await FillAsync(provider, filter with
+            {
+                ImportedGridDifficulties = ["hard", "expert"],
+                ImportedGridSolvabilities = ["basic_logic"],
+            }, needed, excluded, seenKeys, puzzles, cancellationToken);
         if (puzzles.Count < needed)
             await FillAsync(provider, filter, needed, excluded, seenKeys, puzzles, cancellationToken);
 

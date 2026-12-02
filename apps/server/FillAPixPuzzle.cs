@@ -1,10 +1,11 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KoboLogicPuzzles.Server.ImportedGrids;
 
 namespace KoboLogicPuzzles.Server;
 
-internal enum FillAPixSource { Janko, GrandGames, FillAPixNet, GrayCell }
+internal enum FillAPixSource { Janko, GrandGames, FillAPixNet, GrayCell, PuzzleTeam }
 
 internal static class FillAPixSources
 {
@@ -17,6 +18,7 @@ internal static class FillAPixSources
         FillAPixSource.GrandGames => "grandgames",
         FillAPixSource.FillAPixNet => "fillapixnet",
         FillAPixSource.GrayCell => "graycell",
+        FillAPixSource.PuzzleTeam => ImportedGrid.PuzzleTeam,
         _ => throw new ArgumentOutOfRangeException(nameof(source)),
     };
 }
@@ -24,7 +26,8 @@ internal static class FillAPixSources
 public sealed record FillAPixMetadata(string Source, string SourceUrl,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? License = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Quality = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Complexity = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Complexity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceId = null);
 
 public sealed record FillAPixPuzzleDefinition(string Id, int Width, int Height, string Title,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Author,

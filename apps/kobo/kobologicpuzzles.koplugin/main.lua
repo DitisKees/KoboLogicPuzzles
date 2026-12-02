@@ -4,6 +4,8 @@ local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local FillAPixGame = require("kobologicpuzzles/fillapixgame")
 local Game = require("kobologicpuzzles/game")
+local ShikakuGame = require("kobologicpuzzles/shikakugame")
+local ShakashakaGame = require("kobologicpuzzles/shakashakagame")
 local HashiGame = require("kobologicpuzzles/hashigame")
 local Home = require("kobologicpuzzles/home")
 local InfoMessage = require("ui/widget/infomessage")
@@ -29,7 +31,8 @@ local logger = require("logger")
 
 local LogicPuzzles = WidgetContainer:extend{ name = "kobologicpuzzles", is_doc_only = false }
 local gameWidgets = { nonogram = Game, hashi = HashiGame, ["fill-a-pix"] = FillAPixGame, slitherlink = SlitherlinkGame, nurikabe = NurikabeGame, galaxies = GalaxiesGame,
-    tents = PlacementGame, battleships = PlacementGame, ["link-a-pix"] = LinkGame }
+    tents = PlacementGame, battleships = PlacementGame, ["link-a-pix"] = LinkGame,
+    shikaku = ShikakuGame, shakashaka = ShakashakaGame }
 
 local function notice(text)
     UIManager:show(InfoMessage:new{ text = text })
@@ -126,7 +129,7 @@ function LogicPuzzles:libraryItems(game)
             local placed, total
             if game == "hashi" then
                 placed, total = Puzzle.rules(puzzle.id).bridgeTotals(puzzle, marks)
-            elseif game == "slitherlink" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game) then
+            elseif game == "slitherlink" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game) then
                 placed, total = Puzzle.rules(puzzle.id).progress(puzzle, marks)
             else
                 local _, marked = marks:gsub("[#x]", "")
@@ -141,7 +144,7 @@ function LogicPuzzles:libraryItems(game)
             details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
             mandatory = game == "slitherlink" and string.format("%d cells  %s", puzzle.metadata.faceCount, progressLabel)
                 or string.format("%d×%d  %s", puzzle.width, puzzle.height, progressLabel),
-            preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game)) and record,
+            preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or game == "shakashaka" or Puzzle.isPlacement(game)) and record,
             callback = function()
                 local current = self.store.records[puzzle.id]
                 if current and current.syncConflict then self:reviewConflict(puzzle.id)
@@ -237,7 +240,7 @@ function LogicPuzzles:showGame(id)
     if self.catalog then self.catalog:onClose() end
     local widget = gameWidgets[game]
     local rules = Puzzle.rules(id)
-    local fetchSolution = game == "nonogram" or game == "nurikabe" or game == "link-a-pix" or Puzzle.isPlacement(game)
+    local fetchSolution = game == "nonogram" or game == "nurikabe" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game)
     self.game = widget:new{
         board = rules:new(record.puzzle, record.marks),
         record = record,
@@ -311,6 +314,7 @@ function LogicPuzzles:filterOptions(game, key)
     end
     if key == "source" then
         labels = {}
+        if Puzzle.isImportedGrid(game) then labels["puzzle-team"] = "Puzzle Team" end
         if game == "slitherlink" then labels.loopy = Puzzle.sourceLabel(game, "loopy", "Loopy") end
         if game == "nonogram" then labels.webpbn = "WebPBN" end
         if game == "hashi" then labels.bridges = Puzzle.sourceLabel(game, "bridges") end
@@ -332,9 +336,9 @@ function LogicPuzzles:filterOptions(game, key)
             if labels[a] == labels[b] then return a < b end
             return labels[a] < labels[b]
         end)
-    elseif key == "difficulty" and (game == "hashi" or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game)) then
+    elseif key == "difficulty" and (game == "hashi" or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game)) then
         values, labels = Puzzle.difficulties, Puzzle.difficultyNames
-    elseif key == "solvability" and (game == "hashi" or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game)) then
+    elseif key == "solvability" and (game == "hashi" or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game)) then
         values = game == "nurikabe" and Puzzle.nurikabeSolvabilities or Puzzle.hashiSolvabilities
         labels = Puzzle.hashiSolvabilityNames
     elseif key == "solvability" then
@@ -392,7 +396,7 @@ function LogicPuzzles:filterSettings(game, onChange)
     local keys = game == "hashi" and { "size", "difficulty", "solvability", "source", "width", "height" }
         or game == "fill-a-pix" and { "width", "height", "source" }
         or game == "slitherlink" and { "tiling", "source", "width", "height", "difficulty" }
-        or (game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game)) and { "source", "width", "height", "difficulty", "solvability" }
+        or (game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game)) and { "source", "width", "height", "difficulty", "solvability" }
         or { "width", "difficulty", "height", "solvability", "source" }
     local titles = { size = "Grid size", width = "Width", height = "Height", difficulty = "Difficulty", solvability = "Solvability",
         tiling = "Tiling", source = "Source" }
@@ -439,7 +443,7 @@ function LogicPuzzles:filterSettings(game, onChange)
         if game == "fill-a-pix" then hint = "Use positive whole numbers, e.g. 30-120 or 50,118." end
         if game == "link-a-pix" then hint = "Use whole numbers from 1 to 200, e.g. 30-80 or 50,120." end
         if game == "galaxies" then hint = "Use whole numbers from 1 to 250, e.g. 30-80 or 35,50." end
-        if game == "nurikabe" or game == "hashi" or Puzzle.isPlacement(game) then hint = "Use whole numbers from 1 to 50, e.g. 25-50 or 25,40." end
+        if game == "nurikabe" or game == "hashi" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game) then hint = "Use whole numbers from 1 to 50, e.g. 25-50 or 25,40." end
         if key == "size" then hint = "Use 20 to 50 in steps of 5, e.g. 20-30 or 25,40." end
         if key == "difficulty" then hint = "Use 1 to 5 in steps of 0.25, e.g. 3.5-4.25 or 2,4." end
         input(titles[key], tostring(value or ""), "Any", function(text)

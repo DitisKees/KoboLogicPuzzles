@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 11;
+    private const int SchemaVersion = 12;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -344,7 +344,34 @@ public sealed partial class PuzzleStore(string databasePath)
 
         if (version < 10)
             AddCatalogContentKeys(connection, transaction);
-        AddProgressSync(connection, transaction);
+        if (version < 11)
+            AddProgressSync(connection, transaction);
+        if (version < 12)
+        {
+            command.CommandText = """
+                CREATE TABLE imported_grid_puzzles (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    game TEXT NOT NULL,
+                    width INTEGER NOT NULL,
+                    height INTEGER NOT NULL,
+                    catalog_rank INTEGER GENERATED ALWAYS AS (min(width, height)) VIRTUAL,
+                    definition TEXT NOT NULL
+                );
+                CREATE INDEX imported_grid_catalog ON imported_grid_puzzles (game, catalog_rank DESC, id DESC);
+                CREATE TABLE imported_grid_progress (
+                    puzzle_id TEXT NOT NULL PRIMARY KEY REFERENCES imported_grid_puzzles(id),
+                    marks TEXT NOT NULL,
+                    completed INTEGER NOT NULL CHECK (completed IN (0, 1)),
+                    backed_up_at TEXT NOT NULL
+                );
+                CREATE TABLE puzzle_team_refresh (
+                    slot TEXT NOT NULL PRIMARY KEY,
+                    next_check INTEGER NOT NULL,
+                    result TEXT NOT NULL
+                );
+                """;
+            command.ExecuteNonQuery();
+        }
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
         command.ExecuteNonQuery();
         transaction.Commit();

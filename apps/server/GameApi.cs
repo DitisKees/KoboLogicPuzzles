@@ -1,4 +1,5 @@
 using KoboLogicPuzzles.Server.LinkAPix;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.Placement;
 using KoboLogicPuzzles.Server.Hashi;
 using KoboLogicPuzzles.Server.Nurikabe;
@@ -33,6 +34,27 @@ internal static class GameApi
                 games.Add("battleships");
             if (options.Enabled)
                 hashiSources.TryAdd("bridges", new("Bridges", "generated"));
+            var puzzleSources = new Dictionary<string, Dictionary<string, PuzzleSource>>
+            {
+                ["hashi"] = hashiSources,
+                ["nonogram"] = Sources("nonogram"),
+                ["fill-a-pix"] = Sources(FillAPixSources.Game),
+                ["slitherlink"] = sources.ToDictionary(pair => pair.Key,
+                    pair => new PuzzleSource(pair.Value, pair.Key == LoopyGenerator.Source ? "generated" : "collection")),
+                ["nurikabe"] = nurikabeSources,
+                ["galaxies"] = galaxiesSources,
+                ["tents"] = tentsSources,
+                ["battleships"] = battleshipsSources,
+                ["link-a-pix"] = linkSources,
+            };
+            foreach (var game in ImportedGrid.Games)
+            {
+                var slug = ImportedGrid.Slug(game);
+                var gameSources = Sources(slug);
+                puzzleSources.Add(slug, gameSources);
+                if (gameSources.Count > 0)
+                    games.Add(slug);
+            }
             return new
             {
                 ApiVersion = 2,
@@ -42,25 +64,14 @@ internal static class GameApi
                 ProgressSync = true,
                 Games = games,
                 SlitherlinkSources = sources,
-                PuzzleSources = new Dictionary<string, Dictionary<string, PuzzleSource>>
-                {
-                    ["hashi"] = hashiSources,
-                    ["nonogram"] = Sources("nonogram"),
-                    ["fill-a-pix"] = Sources(FillAPixSources.Game),
-                    ["slitherlink"] = sources.ToDictionary(pair => pair.Key,
-                        pair => new PuzzleSource(pair.Value, pair.Key == LoopyGenerator.Source ? "generated" : "collection")),
-                    ["nurikabe"] = nurikabeSources,
-                    ["galaxies"] = galaxiesSources,
-                    ["tents"] = tentsSources,
-                    ["battleships"] = battleshipsSources,
-                    ["link-a-pix"] = linkSources,
-                },
+                PuzzleSources = puzzleSources,
             };
 
             Dictionary<string, PuzzleSource> Sources(string game) => catalog.Where(row => row.Game == game && (row.Total > 0 || row.Source == "webpbn"))
                 .ToDictionary(row => row.Source, row => new PuzzleSource(row.SourceName, row.SourceKind), StringComparer.Ordinal);
         });
         api.MapGet("/link-a-pix/status", (LinkAPixCollections collections) => collections.Status());
+        api.MapGet("/puzzle-team/status", (PuzzleTeamCollections collections) => collections.Status());
         api.MapGet("/hashi/status", (HashiInventory inventory) => inventory.GetStatus());
         api.MapGet("/slitherlink/status", (SlitherlinkInventory inventory) => inventory.GetStatus());
         api.MapGet("/nurikabe/status", (NurikabeInventory inventory) => inventory.GetStatus());

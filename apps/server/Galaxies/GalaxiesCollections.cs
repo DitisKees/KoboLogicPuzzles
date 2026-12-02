@@ -10,7 +10,7 @@ namespace KoboLogicPuzzles.Server.Galaxies;
 
 internal sealed record GalaxiesEntry(string Id, string Title, int Width, int Height, JsonElement[][] Centers,
     string Version, string? Url = null, string? Solution = null);
-internal sealed record GalaxiesAttribution(string Source, string Name, string Author, string Url, string License, string LicenseUrl,
+internal sealed record GalaxiesAttribution(string Source, string Name, string Author, string Url, string License, string? LicenseUrl,
     bool Picture = true, string Kind = "collection");
 
 internal sealed partial class GalaxiesCollections(PuzzleStore store, IHttpClientFactory clients, TimeProvider time,

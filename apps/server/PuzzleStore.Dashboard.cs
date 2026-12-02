@@ -31,7 +31,8 @@ public sealed partial class PuzzleStore
             UNION ALL
             SELECT 'fill-a-pix', p.source,
                 CASE p.source WHEN 'janko' THEN 'Janko' WHEN 'grandgames' THEN 'GrandGames'
-                    WHEN 'fillapixnet' THEN 'Fill-a-Pix.net' WHEN 'graycell' THEN 'GrayCell' ELSE p.source END,
+                    WHEN 'fillapixnet' THEN 'Fill-a-Pix.net' WHEN 'graycell' THEN 'GrayCell'
+                    WHEN 'puzzle-team' THEN 'Puzzle Team' ELSE p.source END,
                 count(DISTINCT coalesce(p.content_key, p.id)),
                 count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.puzzle_id IS NULL),
                 count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.completed = 1), 'collection'
@@ -66,6 +67,13 @@ public sealed partial class PuzzleStore
                 FROM link_a_pix_puzzles p LEFT JOIN link_a_pix_progress s ON s.puzzle_id = p.id,
                     json_each(p.metadata, '$.attributions') AS a
                 GROUP BY json_extract(a.value, '$.source')
+            UNION ALL
+            SELECT p.game, json_extract(a.value, '$.source'), min(json_extract(a.value, '$.sourceName')),
+                count(DISTINCT p.id), count(DISTINCT p.id) FILTER (WHERE s.puzzle_id IS NULL),
+                count(DISTINCT p.id) FILTER (WHERE s.completed = 1), 'collection'
+                FROM imported_grid_puzzles p LEFT JOIN imported_grid_progress s ON s.puzzle_id = p.id,
+                    json_each(p.definition, '$.metadata.attributions') a
+                GROUP BY p.game, json_extract(a.value, '$.source')
             ORDER BY 1, 3
             """;
         command.Parameters.AddWithValue("$loopy", LoopyGenerator.Source);

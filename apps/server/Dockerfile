@@ -26,14 +26,14 @@ RUN cd source \
     && cp LICENCE /out/slitherlink/LICENCE \
     && cp LICENCE /out/tents/LICENCE
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY KoboLogicPuzzles.Server.csproj ./
 RUN dotnet restore
 COPY . ./
 RUN dotnet publish -c Release --no-restore -o /out
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \

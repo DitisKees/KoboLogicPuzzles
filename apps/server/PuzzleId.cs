@@ -1,4 +1,5 @@
 using KoboLogicPuzzles.Server.LinkAPix;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
@@ -6,7 +7,7 @@ using KoboLogicPuzzles.Server.Placement;
 
 namespace KoboLogicPuzzles.Server;
 
-public enum PuzzleGame { Nonogram, Hashi, FillAPix, Slitherlink, Nurikabe, Galaxies, Tents, Battleships, LinkAPix }
+public enum PuzzleGame { Nonogram, Hashi, FillAPix, Slitherlink, Nurikabe, Galaxies, Tents, Battleships, LinkAPix, Shikaku, Shakashaka }
 
 public sealed record PuzzleId
 {
@@ -92,6 +93,13 @@ public sealed record PuzzleId
         return new PuzzleId(game, PlacementBoard.Slug(game) + "-" + contentHash, null, contentHash);
     }
 
+    internal static PuzzleId FromImportedGrid(PuzzleGame game, string contentHash)
+    {
+        if (!IsContentHash(contentHash))
+            throw new ArgumentException("Expected 64 lowercase hexadecimal characters.", nameof(contentHash));
+        return new PuzzleId(game, ImportedGrid.Slug(game) + "-" + contentHash, null, contentHash);
+    }
+
     internal static PuzzleId FromFillAPix(FillAPixSource source, int number)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
@@ -156,6 +164,8 @@ public sealed record PuzzleId
         }
         else if (value is not null && TryParsePlacement(value, out id))
             return true;
+        else if (value is not null && TryParseImportedGrid(value, out id))
+            return true;
         else if (value?.StartsWith(FillAPixPrefix, StringComparison.Ordinal) is true)
         {
             var separator = value.LastIndexOf('-');
@@ -188,6 +198,22 @@ public sealed record PuzzleId
                 IsContentHash(value[prefix.Length..]))
             {
                 id = FromPlacement(game, value[prefix.Length..]);
+                return true;
+            }
+        }
+        id = null;
+        return false;
+    }
+
+    private static bool TryParseImportedGrid(string value, [NotNullWhen(true)] out PuzzleId? id)
+    {
+        foreach (var game in ImportedGrid.Games)
+        {
+            var prefix = ImportedGrid.Slug(game) + "-";
+            if (value.Length == prefix.Length + 64 && value.StartsWith(prefix, StringComparison.Ordinal) &&
+                IsContentHash(value[prefix.Length..]))
+            {
+                id = FromImportedGrid(game, value[prefix.Length..]);
                 return true;
             }
         }

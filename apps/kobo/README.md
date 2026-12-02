@@ -7,7 +7,7 @@
 3. Open **Tools → Kobo Logic Puzzles → Settings → Home server URL**. Enter the server’s HTTP address on your home network, for example `http://192.168.1.10:8080`.
 4. Choose **Sync now** on the home screen. On a fresh installation, the app restores any backed-up boards and then downloads puzzles. To download a specific puzzle, open its game and choose **Browse server catalog**.
 
-The home screen groups Nonogram, Fill-a-Pix, and Nurikabe under **Cell shading** and Hashi, Slitherlink, and Link-a-Pix under **Line drawing**. Galaxies is under **Region partitioning**. Tents and Trees and Battleships are under **Object placement**. Tap a game to open its offline library. **Continue** opens an unfinished puzzle directly when one is available. Use the back arrow in the catalog to return to the game library, and the back arrow in the library to return home.
+The home screen groups Nonogram, Fill-a-Pix, Nurikabe, and Shakashaka under **Cell shading** and Hashi, Slitherlink, and Link-a-Pix under **Line drawing**. Galaxies and Shikaku are under **Region partitioning**. Tents and Trees and Battleships are under **Object placement**. Tap a game to open its offline library. **Continue** opens an unfinished puzzle directly when one is available. Use the back arrow in the catalog to return to the game library, and the back arrow in the library to return home.
 
 Catalog browsing and sync require a home server with API v2. You can open any of the game libraries offline.
 
@@ -84,7 +84,16 @@ Completed paths fill in the picture. A **1** paints itself. Use **Overview** to 
 
 Open **Region partitioning → Galaxies**. Tap an internal edge or drag along grid lines in **Wall** mode to draw boundaries. **Open** marks an edge you intend to leave open. **Clear** erases edge marks. Each region must contain one whole center and match itself when turned 180°. Closed regions with solid centers shade in. Use **Pan** or two fingers to move, **−** and **+** to zoom, and **Overview** to jump across large boards. Once solved, Overview displays the finished picture. **Check** reports disagreements with the saved solution without revealing where they are.
 
-Library progress shows the percentage of cells in valid closed regions, including regions with either color of center.
+Closed white regions appear without outlines in **Overview**. Library progress shows the percentage of cells in valid closed regions, including regions with either color of center.
+
+## Play Shikaku or Shakashaka
+
+The home server can import both games from Puzzle Team. Download a board from the server catalog or through **Sync now**. [Source settings](../server/ImportedGrids/README.md)
+
+- In **Shikaku**, drag or tap opposite corners in **Draw** mode. To span the screen, tap the first corner, jump in **Overview**, then tap the other corner. A rectangle must have one clue and match its area. Invalid rectangles shade darker and overlaps are rejected. Use **Delete** and tap a rectangle to remove it.
+- In **Shakashaka**, use an arrow to choose a black triangle's corner, or tap repeatedly in **Cycle**. Use **White** to mark a full white cell. White areas must form rectangles, including rectangles rotated 45°. Numbered black cells count triangles sharing a side.
+
+Both games support zoom, pan, overview, undo, redo, checkpoints, and offline **Check**. The app saves the marks and view as you play.
 
 ## Backup and offline puzzles
 

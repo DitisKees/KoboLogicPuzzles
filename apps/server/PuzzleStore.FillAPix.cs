@@ -8,7 +8,7 @@ public sealed partial class PuzzleStore
 {
     private const string FillAPixColumns = "p.id, p.width, p.height, p.title, p.author, p.metadata";
 
-    internal bool SavePersonalFillAPix(FillAPixPuzzleDefinition puzzle)
+    internal bool SaveCollectionFillAPix(FillAPixPuzzleDefinition puzzle)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();

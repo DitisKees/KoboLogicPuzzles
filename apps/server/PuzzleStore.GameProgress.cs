@@ -41,6 +41,8 @@ public sealed partial class PuzzleStore
             RestorePlacementProgress(connection, transaction, game, boards);
         if (game is null or PuzzleGame.LinkAPix)
             RestoreLinkAPixProgress(connection, transaction, boards);
+        if (game is null or PuzzleGame.Shikaku or PuzzleGame.Shakashaka)
+            RestoreImportedGridProgress(connection, transaction, game, boards);
         transaction.Commit();
         return boards;
     }

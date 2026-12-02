@@ -363,6 +363,12 @@ function Game:paintOverview(bb)
             end
         end
     end
+    self:paintOverviewFrame(bb, x, y, cell)
+end
+
+function Game:paintOverviewFrame(bb, x, y, cell)
+    local l, board = self.layout, self.board
+    local function edge(index) return math.floor(index * cell) end
     bb:paintBorder(x, y, math.max(1, edge(board.width)), math.max(1, edge(board.height)), 1, BB.COLOR_BLACK)
     local left, top = edge(self.column - 1), edge(self.row - 1)
     local width = math.max(1, edge(self.column + l.columns - 1) - left)
