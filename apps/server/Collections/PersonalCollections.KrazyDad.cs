@@ -32,8 +32,6 @@ internal sealed partial class PersonalCollections
         activity?.Begin(feed.Game, source.Slug, feed.Edition);
         try
         {
-            using var http = clients.CreateClient("personal-collections");
-            var request = NewReader(http, source, token);
             var player = feed.Player;
             var catalog = await ReadPage(player);
             var kinds = KrazyDadPages.ReadKinds(catalog).Where(kind => KrazyDadFormats.Supports(feed, kind.Kind, kind.Name)).ToArray();
@@ -106,8 +104,13 @@ internal sealed partial class PersonalCollections
             activity?.Finish(feed.Game, source.Slug, feed.Edition, next: more ? TimeSpan.FromMinutes(5) : null);
             result.More |= more;
 
-            async Task<IDocument> ReadPage(Uri url) => new HtmlParser().ParseDocument(await request.Text(url));
+            async Task<IDocument> ReadPage(Uri url) => new HtmlParser().ParseDocument(await krazyDadRequests.GetTextAsync(url, token));
             string EditionResource(string kind) => $"{resource}-{kind}";
+        }
+        catch (KrazyDadPaused exception) when (!token.IsCancellationRequested)
+        {
+            activity?.Fail(feed.Game, source.Slug, exception, exception.CheckAgainIn, feed.Edition, rateLimited: true);
+            throw;
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {

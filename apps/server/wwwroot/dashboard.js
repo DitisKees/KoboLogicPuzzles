@@ -415,16 +415,49 @@ function refreshTable(feeds) {
         headings.append(column);
     }
     head.append(headings);
-    const body = element("tbody");
+    table.append(head);
+
+    const rowGroups = new Map();
     for (const feed of feeds) {
-        const row = element("tr");
-        const game = games.find(game => game.id === feed.game)?.name ?? label(feed.game);
+        const key = feed.source === "krazydad" && feed.game === "slitherlink" ? "krazydad/slitherlink" : feed;
+        if (!rowGroups.has(key)) rowGroups.set(key, []);
+        rowGroups.get(key).push(feed);
+    }
+    for (const group of rowGroups.values()) {
+        const body = element("tbody");
+        const first = group[0];
+        const grouped = group.length > 1;
+        const game = games.find(game => game.id === first.game)?.name ?? label(first.game);
         const title = element("th", "", game);
-        title.scope = "row";
-        if (feed.edition) title.append(element("small", "", label(feed.edition)));
+        const total = element("td", "", number.format(first.catalogTotal ?? 0));
+        title.scope = grouped ? "rowgroup" : "row";
+        if (grouped) {
+            title.rowSpan = group.length;
+            total.rowSpan = group.length;
+        } else if (first.edition) {
+            title.append(element("small", "", label(first.edition)));
+        }
+
+        for (const feed of group) {
+            const row = element("tr");
+            if (feed === first) row.append(title);
+            const edition = grouped ? label(feed.edition ?? "Variety") : null;
+            row.append(element("td", "", label(feed.mode)), statusCell(feed, edition));
+            if (feed === first) row.append(total);
+            row.append(dateCell(feed.lastAttempt ?? feed.checkedAt), dateCell(feed.lastSuccess),
+                dateCell(feed.mode === "disabled" ? null : feed.nextCheck));
+            body.append(row);
+        }
+        table.append(body);
+    }
+    wrapper.append(table);
+    return wrapper;
+
+    function statusCell(feed, edition) {
         const status = element("td");
         const result = feed.operationalStatus ? label(feed.operationalStatus) : feed.result ? label(feed.result) : feed.progress && !feed.nextCheck ? "Checkpoint saved"
             : feed.checkedAt ? "Checked" : feed.mode === "automatic" || feed.mode === "bundled" ? "Pending" : label(feed.mode);
+        if (edition) status.append(element("small", "", edition));
         status.append(element("span", "", result));
         const attemptProgress = feed.attemptTotal > 0
             ? `${number.format(feed.processed)} of ${number.format(feed.attemptTotal)} processed (${Math.min(100, Math.floor(feed.processed / feed.attemptTotal * 100))}%)`
@@ -439,13 +472,8 @@ function refreshTable(feeds) {
             error.dataset.tone = "attention";
             status.append(error);
         }
-        row.append(title, element("td", "", label(feed.mode)), status, element("td", "", number.format(feed.catalogTotal ?? 0)), dateCell(feed.lastAttempt ?? feed.checkedAt),
-            dateCell(feed.lastSuccess), dateCell(feed.mode === "disabled" ? null : feed.nextCheck));
-        body.append(row);
+        return status;
     }
-    table.append(head, body);
-    wrapper.append(table);
-    return wrapper;
 
     function dateCell(date) {
         const cell = element("td", "refresh-date");

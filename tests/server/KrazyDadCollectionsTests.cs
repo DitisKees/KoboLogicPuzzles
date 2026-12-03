@@ -24,7 +24,7 @@ public sealed class KrazyDadCollectionsTests
         var feed = KrazyDadFormats.Feeds.Single(feed => feed.Game == game);
         var first = KrazyDadPosition.First;
         var url = new Uri(feed.Player, first.Query(kind));
-        await using var app = ApiTests.CreateApp(database, webPbn, configureServices: services => Configure(services, request =>
+        await using var app = ApiTests.CreateApp(database, webPbn, configureServices: services => Configure(services, RequestClock(), request =>
         {
             if (request == feed.Player)
                 return TestData.Ok($"<select id='kind'><option value='{kind}'>{name}</option>{(game == "nonogram" ? "<option value='4x4'>Colour</option>" : "")}</select>");
@@ -65,8 +65,9 @@ public sealed class KrazyDadCollectionsTests
         var feed = KrazyDadFormats.Feeds.Single(feed => feed.Game == "hashi");
         var maxVolume = 2;
         var visits = new List<KrazyDadPosition>();
+        var clock = RequestClock();
 
-        void SetUp(IServiceCollection services) => Configure(services, request =>
+        void SetUp(IServiceCollection services) => Configure(services, clock, request =>
         {
             if (request == feed.Player)
                 return TestData.Ok("<select id='kind'><option value='3x1'>3 x 1</option></select>");
@@ -99,13 +100,15 @@ public sealed class KrazyDadCollectionsTests
         Assert.Equal([nextVolume, new KrazyDadPosition(3, 1, 1)], visits);
     }
 
-    private static void Configure(IServiceCollection services, Func<Uri, HttpResponseMessage> respond)
+    private static FakeTimeProvider RequestClock() => new(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero))
     {
-        services.AddSingleton<TimeProvider>(new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero))
-        {
-            AutoAdvanceAmount = TimeSpan.FromSeconds(2),
-        });
-        services.AddHttpClient("personal-collections").ConfigurePrimaryHttpMessageHandler(() => new FeedHandler(respond));
+        AutoAdvanceAmount = KrazyDadRequests.RequestInterval,
+    };
+
+    private static void Configure(IServiceCollection services, TimeProvider clock, Func<Uri, HttpResponseMessage> respond)
+    {
+        services.AddSingleton(clock);
+        services.AddHttpClient(KrazyDadRequests.ClientName).ConfigurePrimaryHttpMessageHandler(() => new FeedHandler(respond));
     }
 
     private static HttpResponseMessage Page(KrazyDadPosition current, KrazyDadPosition next, int volumes, string data, string recordType, string kind) =>

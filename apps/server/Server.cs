@@ -107,6 +107,20 @@ public static class Server
         services.AddSingleton<GrandGamesRequests>();
         services.AddSingleton<GrandGamesCollections>();
         services.AddHostedService<GrandGamesWorker>();
+        services.AddHttpClient(KrazyDadRequests.ClientName, http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(45);
+            http.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KoboLogicPuzzles/1.0");
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            UseCookies = false,
+            AllowAutoRedirect = false,
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        });
+        services.AddSingleton(provider => new KrazyDadRequests(provider.GetRequiredService<PuzzleStore>(),
+            provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<IHttpClientFactory>().CreateClient(KrazyDadRequests.ClientName)));
         services.AddSingleton<PersonalCollectionImporter>();
         services.AddSingleton<PersonalCollections>();
         services.AddHostedService<PersonalCollectionsWorker>();

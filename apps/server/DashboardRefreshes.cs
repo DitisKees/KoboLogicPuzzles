@@ -16,7 +16,8 @@ internal sealed record DashboardRefreshStatus(IReadOnlyList<DashboardRefreshFeed
     IReadOnlyDictionary<string, DateTimeOffset> PausedUntil);
 
 internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration config, ExtraCollectionOptions extra,
-    NurikabeCollectionOptions nurikabe, PlacementCollections placement, GrandGamesRequests grandGames, RefreshActivity activity)
+    NurikabeCollectionOptions nurikabe, PlacementCollections placement, GrandGamesRequests grandGames, KrazyDadRequests krazyDad,
+    RefreshActivity activity)
 {
     private static readonly Dictionary<string, string> Names = new(StringComparer.Ordinal)
     {
@@ -39,6 +40,8 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
             pauses.Add(ImportedGrid.PuzzleTeam, teamPause);
         if (grandGames.BackoffUntil() is { } gamesPause)
             pauses.Add(GrandGamesCollections.Source, gamesPause);
+        if (krazyDad.BackoffUntil() is { } krazyDadPause)
+            pauses.Add(PersonalSource.KrazyDad, krazyDadPause);
 
         foreach (var slot in puzzleTeam.Slots.Values)
         {

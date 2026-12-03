@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace KoboLogicPuzzles.Server;
 
 internal sealed partial class PersonalCollections(PuzzleStore store, IHttpClientFactory clients, PersonalCollectionImporter importer,
-    TimeProvider time, ILogger<PersonalCollections> logger)
+    KrazyDadRequests krazyDadRequests, TimeProvider time, ILogger<PersonalCollections> logger)
 {
     internal const string Section = "PersonalCollections";
     private const int BatchSize = 8;

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
 
 namespace KoboLogicPuzzles.Server.Slitherlink;
 
@@ -27,7 +28,7 @@ internal sealed partial class SlitherlinkCollectionRefresh
 
     public async Task RefreshKrazyDadAsync(CancellationToken token)
     {
-        var catalog = await ReadHtmlAsync(KrazyDadPlayer, PuzzlePageDelay, token);
+        var catalog = await ReadPage(KrazyDadPlayer);
         var kinds = KrazyDadPages.ReadKinds(catalog).Where(option => KrazyDadKind().IsMatch(option.Kind)).ToArray();
         if (kinds.Length == 0)
             throw new InvalidDataException("KrazyDad did not publish its list of Slitherlink tilings.");
@@ -43,7 +44,7 @@ internal sealed partial class SlitherlinkCollectionRefresh
             }
             var resource = $"{KrazyDad}/{kind}";
             var first = new Uri(KrazyDadPlayer, KrazyDadPosition.First.Query(kind));
-            var head = await ReadHtmlAsync(first, PuzzlePageDelay, token);
+            var head = await ReadPage(first);
             var last = ReadKrazyDadNavigation(head, "prevPuz", kind);
             var completed = store.GetSlitherlinkCollectionRefreshState(resource)?.Version;
             if (completed == last.Query)
@@ -52,7 +53,7 @@ internal sealed partial class SlitherlinkCollectionRefresh
             var checkpoint = store.GetSlitherlinkCollectionRefreshState($"{resource}/next")?.Version;
             if (checkpoint is null && completed is not null)
             {
-                var previous = await ReadHtmlAsync(KrazyDadUrl(completed, kind), PuzzlePageDelay, token);
+                var previous = await ReadPage(KrazyDadUrl(completed, kind));
                 checkpoint = ReadKrazyDadNavigation(previous, "nextPuz", kind).Query;
             }
             var current = checkpoint is null ? first : KrazyDadUrl(checkpoint, kind);
@@ -65,10 +66,12 @@ internal sealed partial class SlitherlinkCollectionRefresh
         // Visit each published tiling before continuing through the books.
         while (queue.TryDequeue(out var scan))
         {
-            var document = await ReadHtmlAsync(scan.Current, PuzzlePageDelay, token);
+            var document = await ReadPage(scan.Current);
             await ImportKrazyDadPageAsync(scan, document, meshes, queue, token);
         }
         MarkChecked(KrazyDad);
+
+        async Task<IDocument> ReadPage(Uri url) => new HtmlParser().ParseDocument(await krazyDadRequests.GetTextAsync(url, token));
     }
 
     private async Task ImportKrazyDadPageAsync(KrazyDadCursor scan, IDocument document, Dictionary<Uri, KrazyDadMesh> meshes,
@@ -88,9 +91,7 @@ internal sealed partial class SlitherlinkCollectionRefresh
             throw new InvalidDataException("Missing KrazyDad Slitherlink geometry.");
         if (!meshes.TryGetValue(meshUri, out var mesh))
         {
-            using var response = await http.GetAsync(meshUri, token);
-            response.EnsureSuccessStatusCode();
-            var script = await response.Content.ReadAsStringAsync(token);
+            var script = await krazyDadRequests.GetTextAsync(meshUri, token);
             try
             {
                 mesh = KrazyDadMesh.Parse(script);

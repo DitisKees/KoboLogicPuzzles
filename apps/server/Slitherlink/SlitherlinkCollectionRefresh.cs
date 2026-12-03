@@ -5,7 +5,8 @@ using KoboLogicPuzzles.Server.GrandGames;
 namespace KoboLogicPuzzles.Server.Slitherlink;
 
 internal sealed partial class SlitherlinkCollectionRefresh(PuzzleStore store, SlitherlinkImporter importer, HttpClient http,
-    TimeProvider time, GrandGamesRequests grandGamesRequests, ILogger<SlitherlinkCollectionRefresh> logger, RefreshActivity? activity = null)
+    TimeProvider time, GrandGamesRequests grandGamesRequests, KrazyDadRequests krazyDadRequests,
+    ILogger<SlitherlinkCollectionRefresh> logger, RefreshActivity? activity = null)
 {
     internal const string PuzzleKit = "puzzlekit";
     internal const string Mindgames = "mindgames";
@@ -126,6 +127,11 @@ internal sealed class SlitherlinkCollectionRefreshWorker(PuzzleStore store, Slit
             {
                 activity?.Fail("slitherlink", source, exception, exception.CheckAgainIn, rateLimited: true);
                 logger.LogInformation("GrandGames paused Slitherlink requests for {Delay}.", exception.Delay);
+                await Task.Delay(exception.CheckAgainIn, time, token);
+            }
+            catch (KrazyDadPaused exception) when (!token.IsCancellationRequested)
+            {
+                activity?.Fail("slitherlink", source, exception, exception.CheckAgainIn, rateLimited: true);
                 await Task.Delay(exception.CheckAgainIn, time, token);
             }
             catch (Exception exception) when (!token.IsCancellationRequested)

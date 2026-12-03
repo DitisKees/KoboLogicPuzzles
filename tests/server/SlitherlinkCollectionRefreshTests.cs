@@ -107,8 +107,21 @@ public sealed class SlitherlinkCollectionRefreshTests
         {
             builder.Configuration["SlitherlinkCollections:RefreshEnabled"] = "true";
             builder.Configuration["SlitherlinkGeneration:Enabled"] = "false";
-        }, services => services.AddHttpClient<SlitherlinkCollectionRefresh>().ConfigurePrimaryHttpMessageHandler(() =>
-            new CollectionHandler(request =>
+        }, services =>
+        {
+            services.AddHttpClient(KrazyDadRequests.ClientName).ConfigurePrimaryHttpMessageHandler(() => new CollectionHandler(request =>
+            {
+                var uri = request.RequestUri!;
+                if (uri.Host == "krazydad.com")
+                    return TestData.Ok(KrazyDadPage);
+                Assert.Equal("files.krazydad.com", uri.Host);
+                return TestData.Ok("""
+                    mesh={dots:[{id:0,x: .125,y:-.25},{id:1,x:2.5,y:2},{id:2,x:0,y:.25e1}],cells:[{id:0,dots:[0,1,2]}]};
+                    """);
+            }));
+            services.AddSingleton(provider => new KrazyDadRequests(database.Store, KrazyDadClock(),
+                provider.GetRequiredService<IHttpClientFactory>().CreateClient(KrazyDadRequests.ClientName)));
+            services.AddHttpClient<SlitherlinkCollectionRefresh>().ConfigurePrimaryHttpMessageHandler(() => new CollectionHandler(request =>
             {
                 var uri = request.RequestUri!;
                 if (uri.Host == "ulhaque.co.uk")
@@ -136,19 +149,14 @@ public sealed class SlitherlinkCollectionRefreshTests
                         """);
                 if (uri.Host == "api.grandgames.net")
                     return TestData.Ok("""{"level":{"id":1,"game":"chinawall","sx":3,"sy":2,"p":"[[\"\",\"\",\"\"],[\"\",4,\"\"]]"}}""");
-                if (uri.Host == "krazydad.com")
-                    return TestData.Ok(KrazyDadPage);
-                if (uri.Host == "files.krazydad.com")
-                    return TestData.Ok("""
-                        mesh={dots:[{id:0,x: .125,y:-.25},{id:1,x:2.5,y:2},{id:2,x:0,y:.25e1}],cells:[{id:0,dots:[0,1,2]}]};
-                        """);
                 Assert.Equal("api.github.com", uri.Host);
                 if (uri.AbsolutePath.EndsWith($"/git/blobs/{First}", StringComparison.Ordinal))
                     return TestData.Ok("""
                         {"name":"Slitherlink","data":{"one":{"problem":"1 2\n4 -"}}}
                         """);
                 return TestData.Ok($$"""[{"name":"Slitherlink_dataset.json","type":"file","sha":"{{First}}"}]""");
-            })));
+            }));
+        });
         await app.StartAsync();
 
         string[] sources = ["grandgames", "janko", "krazydad", "mindgames", "puzzlekit"];
@@ -179,7 +187,7 @@ public sealed class SlitherlinkCollectionRefreshTests
         using var http = new HttpClient(new CollectionHandler(request => request.RequestUri!.Host == "krazydad.com"
             ? TestData.Ok(KrazyDadPage)
             : TestData.Ok("mesh={dots:[{id:0,x:0,y:.}]};")));
-        var refresh = CreateRefresh(database.Store, http, TimeProvider.System);
+        var refresh = CreateRefresh(database.Store, http, KrazyDadClock());
 
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => refresh.RefreshKrazyDadAsync(default));
 
@@ -204,15 +212,21 @@ public sealed class SlitherlinkCollectionRefreshTests
             builder.Configuration["CatalogRefresh:Sources:krazydad"] = enabled.ToString();
             foreach (var publisher in new[] { "janko", "grandgames", "puzzlekit" })
                 builder.Configuration[$"CatalogRefresh:Sources:{publisher}"] = "false";
-        }, services => services.AddHttpClient<SlitherlinkCollectionRefresh>().ConfigurePrimaryHttpMessageHandler(() =>
-            new CollectionHandler(request =>
-            {
-                if (request.RequestUri!.Host == "ulhaque.co.uk")
+        }, services =>
+        {
+            services.AddHttpClient<SlitherlinkCollectionRefresh>().ConfigurePrimaryHttpMessageHandler(() =>
+                new CollectionHandler(request =>
+                {
+                    Assert.Equal("ulhaque.co.uk", request.RequestUri!.Host);
                     return MindgamesArchive();
-                Assert.Equal("krazydad.com", request.RequestUri.Host);
+                }));
+            services.AddHttpClient(KrazyDadRequests.ClientName).ConfigurePrimaryHttpMessageHandler(() => new CollectionHandler(request =>
+            {
+                Assert.Equal("krazydad.com", request.RequestUri!.Host);
                 Interlocked.Increment(ref attempts);
                 throw new TaskCanceledException("HTTP request timed out after 45 seconds.");
-            })));
+            }));
+        });
         await app.StartAsync();
 
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -234,6 +248,11 @@ public sealed class SlitherlinkCollectionRefreshTests
             Assert.Contains("45 seconds", feed.GetProperty("error").GetString());
             var attempted = feed.GetProperty("lastAttempt").GetDateTimeOffset();
             Assert.True(feed.GetProperty("nextCheck").GetDateTimeOffset() >= attempted.AddHours(1));
+            var pause = snapshot.GetProperty("refreshes").GetProperty("pausedUntil").GetProperty("krazydad").GetDateTimeOffset();
+            Assert.True(pause >= attempted.Add(KrazyDadRequests.DefaultCooldown).AddMilliseconds(-1));
+            await Assert.ThrowsAsync<KrazyDadPaused>(() => app.Services.GetRequiredService<KrazyDadRequests>()
+                .GetTextAsync(new Uri("https://krazydad.com/play/bridges/"), default));
+            Assert.Equal(1, Volatile.Read(ref attempts));
         }
         else
             Assert.Equal(JsonValueKind.Null, feed.GetProperty("nextCheck").ValueKind);
@@ -245,8 +264,11 @@ public sealed class SlitherlinkCollectionRefreshTests
     {
         var options = new SlitherlinkOptions();
         var importer = new SlitherlinkImporter(store, new LoopyGenerator(options), options, NullLogger<SlitherlinkImporter>.Instance);
-        return new(store, importer, http, time, new GrandGamesRequests(store, time), NullLogger<SlitherlinkCollectionRefresh>.Instance);
+        return new(store, importer, http, time, new GrandGamesRequests(store, time), new KrazyDadRequests(store, time, http),
+            NullLogger<SlitherlinkCollectionRefresh>.Instance);
     }
+
+    private static FakeTimeProvider KrazyDadClock() => new(Start) { AutoAdvanceAmount = KrazyDadRequests.RequestInterval };
 
     private static HttpResponseMessage MindgamesArchive()
     {

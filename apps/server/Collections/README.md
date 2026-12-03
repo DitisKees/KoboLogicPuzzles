@@ -41,6 +41,8 @@ These imports are intended for noncommercial offline play on a private server. T
 
 Set `PersonalCollections__Enabled=true` to enable the bundled examples and the remote catalogs above. Remote scans resume in batches of up to eight boards per game, with five minutes between passes while more pages remain. Each completed scan refreshes after a week. Set a source key to false to disable its personal feeds, for example `PersonalCollections__Sources__krazydad=false`. `CatalogRefresh__Sources__krazydad=false` disables both the personal feeds and Variety Slitherlink. The older GrayCell Link-a-Pix refresh is optional when the personal worker scans GrayCell.
 
+All KrazyDad feeds and manual commands using the same database share one request at a time, with at least ten seconds between starts. This includes Variety Slitherlink geometry files. A timeout pauses all requests to KrazyDad for ten minutes. HTTP 429 and 503 responses use the publisher's `Retry-After` delay, with a one-minute minimum and a ten-minute fallback when the header is absent.
+
 Run individual imports in the server environment using the same `Storage__DatabasePath` as the server. Omit `--game` to include every supported type for a source. An individual puzzle page can be paired with `--puzzle-url` if the publisher only exposes the shared editor URL in the browser. Compatible editor links cover Nonogram, Hashi, Slitherlink, Nurikabe, Galaxies, Tents, Shikaku, and Shakashaka.
 
 ```sh
