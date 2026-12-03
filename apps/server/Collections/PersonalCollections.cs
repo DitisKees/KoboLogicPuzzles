@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace KoboLogicPuzzles.Server;
 
-internal sealed class PersonalCollections(PuzzleStore store, IHttpClientFactory clients, PersonalCollectionImporter importer,
+internal sealed partial class PersonalCollections(PuzzleStore store, IHttpClientFactory clients, PersonalCollectionImporter importer,
     TimeProvider time, ILogger<PersonalCollections> logger)
 {
     internal const string Section = "PersonalCollections";
@@ -16,6 +16,7 @@ internal sealed class PersonalCollections(PuzzleStore store, IHttpClientFactory 
         {
             "nonograms-ru" when game is null or PuzzleGame.Nonogram => NonogramsAsync(source, force, token, activity),
             "graycell" => GrayCellAsync(source, game, force, token, activity),
+            PersonalSource.KrazyDad => KrazyDadAsync(source, game, force, token, activity),
             "ivan-koswara" => IvanAsync(source, game, force, token, activity),
             "puzzle-square-jp" => PuzzleSquareExamplesAsync(source, game, force, token, activity),
             _ => throw new InvalidDataException("Use a local puzzle pack or a supported individual puzzle URL for this source and game."),
@@ -269,7 +270,7 @@ internal sealed class PersonalCollectionsWorker(PersonalCollections collections,
         if (!config.GetValue($"{PersonalCollections.Section}:Enabled", false))
             return;
 
-        var sources = PersonalSource.All.Where(source => (source.Slug is "puzzle-square-jp" or "nonograms-ru" or "graycell" or "ivan-koswara") &&
+        var sources = PersonalSource.All.Where(source => (source.Slug is "puzzle-square-jp" or "nonograms-ru" or "graycell" or "ivan-koswara" or PersonalSource.KrazyDad) &&
             config.GetValue($"{PersonalCollections.Section}:Sources:{source.Slug}", true) && activity?.Allowed(source.Slug) != false).ToArray();
         while (!token.IsCancellationRequested)
         {
@@ -279,6 +280,7 @@ internal sealed class PersonalCollectionsWorker(PersonalCollections collections,
                 var games = source.Slug switch
                 {
                     "graycell" => GrayCellCollections.Feeds.Select(feed => feed.Game).ToArray(),
+                    PersonalSource.KrazyDad => KrazyDadFormats.Feeds.Select(feed => feed.Game).ToArray(),
                     "ivan-koswara" => new[] { "nurikabe", "slitherlink" },
                     "puzzle-square-jp" => new[] { "nurikabe", "slitherlink", "battleships" },
                     _ => new[] { "nonogram" },
@@ -286,7 +288,12 @@ internal sealed class PersonalCollectionsWorker(PersonalCollections collections,
                 // Keep the embedded pack's existing shared checkpoint. Remote catalogs are independent per game.
                 foreach (var kind in source.Slug == "puzzle-square-jp" ? new[] { "nurikabe" } : games)
                 {
-                    var edition = kind == "link-a-pix" && source.Slug == "graycell" ? "Vector catalog" : null;
+                    var edition = source.Slug switch
+                    {
+                        "graycell" when kind == "link-a-pix" => "Vector catalog",
+                        PersonalSource.KrazyDad => KrazyDadFormats.Feeds.Single(feed => feed.Game == kind).Edition,
+                        _ => null,
+                    };
                     if (activity?.Eligible(kind, source.Slug, edition) == false)
                         continue;
                     if (!PuzzleFilter.TryParseGame(kind, out var game))

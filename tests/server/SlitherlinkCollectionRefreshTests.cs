@@ -17,6 +17,14 @@ public sealed class SlitherlinkCollectionRefreshTests
     private static readonly DateTimeOffset Start = new(2026, 11, 21, 8, 0, 0, TimeSpan.Zero);
     private const string First = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Second = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    private const string KrazyDadPage = """
+        <select id="kind"><option value="altair_sm_d2">Altair Small</option></select>
+        <script src="https://files.krazydad.com/play/js/tiling_altair.min.js"></script>
+        <script>
+        const prevPuz = '?kind=altair_sm_d2&volumeNumber=1&bookNumber=1&puzzleNumber=1';
+        const pRec = {"puzzle_id":"KD_VSlitherlink_altair_sm_d2_V1-B1-P1","puzzle_data":{"puzz":"3"}}; const displayName = "Altair";
+        </script>
+        """;
 
     [Fact]
     public async Task PuzzleKitRetrySkipsShardsAlreadyImportedAndPreservesOriginalSource()
@@ -129,17 +137,10 @@ public sealed class SlitherlinkCollectionRefreshTests
                 if (uri.Host == "api.grandgames.net")
                     return TestData.Ok("""{"level":{"id":1,"game":"chinawall","sx":3,"sy":2,"p":"[[\"\",\"\",\"\"],[\"\",4,\"\"]]"}}""");
                 if (uri.Host == "krazydad.com")
-                    return TestData.Ok("""
-                        <select id="kind"><option value="altair_sm_d2">Altair Small</option></select>
-                        <script src="https://files.krazydad.com/play/js/tiling_altair.min.js"></script>
-                        <script>
-                        const prevPuz = '?kind=altair_sm_d2&volumeNumber=1&bookNumber=1&puzzleNumber=1';
-                        const pRec = {"puzzle_id":"KD_VSlitherlink_altair_sm_d2_V1-B1-P1","puzzle_data":{"puzz":"3"}}; const displayName = "Altair";
-                        </script>
-                        """);
+                    return TestData.Ok(KrazyDadPage);
                 if (uri.Host == "files.krazydad.com")
                     return TestData.Ok("""
-                        mesh={dots:[{id:0,x:1.25,y:0},{id:1,x:2.5,y:2},{id:2,x:0,y:2}],cells:[{id:0,dots:[0,1,2]}]};
+                        mesh={dots:[{id:0,x: .125,y:-.25},{id:1,x:2.5,y:2},{id:2,x:0,y:.25e1}],cells:[{id:0,dots:[0,1,2]}]};
                         """);
                 Assert.Equal("api.github.com", uri.Host);
                 if (uri.AbsolutePath.EndsWith($"/git/blobs/{First}", StringComparison.Ordinal))
@@ -166,7 +167,26 @@ public sealed class SlitherlinkCollectionRefreshTests
         var wall = ReadPuzzle("grandgames");
         var clue = Assert.Single(wall.Faces, face => face.Clue == 4);
         Assert.Equal((15, 15), (clue.X, clue.Y));
-        Assert.Equal("###", ReadPuzzle("krazydad", "altair").Solution);
+        var altair = ReadPuzzle("krazydad", "altair");
+        Assert.Equal("###", altair.Solution);
+        Assert.Equal([new LoopVertex(0, 2750), new LoopVertex(125, 0), new LoopVertex(2500, 2250)], altair.Vertices);
+    }
+
+    [Fact]
+    public async Task KrazyDadMalformedMeshReportsSourceUrls()
+    {
+        using var database = new TestDatabase();
+        using var http = new HttpClient(new CollectionHandler(request => request.RequestUri!.Host == "krazydad.com"
+            ? TestData.Ok(KrazyDadPage)
+            : TestData.Ok("mesh={dots:[{id:0,x:0,y:.}]};")));
+        var refresh = CreateRefresh(database.Store, http, TimeProvider.System);
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => refresh.RefreshKrazyDadAsync(default));
+
+        Assert.Contains("https://krazydad.com/play/vslitherlink/?kind=altair_sm_d2&volumeNumber=1&bookNumber=1&puzzleNumber=1", error.Message);
+        Assert.Contains("https://files.krazydad.com/play/js/tiling_altair.min.js", error.Message);
+        Assert.Contains("$.dots[0].y", error.Message);
+        Assert.IsType<JsonException>(error.InnerException);
     }
 
     [Theory]
@@ -202,7 +222,8 @@ public sealed class SlitherlinkCollectionRefreshTests
         using var http = app.GetTestClient();
         var snapshot = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
         var feed = Assert.Single(snapshot.GetProperty("refreshes").GetProperty("feeds").EnumerateArray(),
-            item => item.GetProperty("game").GetString() == "slitherlink" && item.GetProperty("source").GetString() == "krazydad");
+            item => item.GetProperty("game").GetString() == "slitherlink" && item.GetProperty("source").GetString() == "krazydad" &&
+                item.GetProperty("edition").ValueKind == JsonValueKind.Null);
         Assert.Equal(enabled ? "automatic" : "disabled", feed.GetProperty("mode").GetString());
         Assert.Equal(enabled ? "retry scheduled" : "disabled", feed.GetProperty("operationalStatus").GetString());
         Assert.Equal(0, feed.GetProperty("catalogTotal").GetInt32());

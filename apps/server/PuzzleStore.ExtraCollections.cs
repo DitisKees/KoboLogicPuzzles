@@ -101,15 +101,21 @@ public sealed partial class PuzzleStore
 
     internal (int Cursor, long CompletedAt) ReadExtraCollectionRefresh(string resource)
     {
+        var (cursor, completedAt) = ReadCollectionPosition(resource);
+        return (checked((int)cursor), completedAt);
+    }
+
+    internal (long Cursor, long CompletedAt) ReadCollectionPosition(string resource)
+    {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT cursor, completed_at FROM extra_collection_refresh WHERE resource = $resource";
         command.Parameters.AddWithValue("$resource", resource);
         using var reader = command.ExecuteReader();
-        return reader.Read() ? (reader.GetInt32(0), reader.GetInt64(1)) : (0, 0);
+        return reader.Read() ? (reader.GetInt64(0), reader.GetInt64(1)) : (0, 0);
     }
 
-    internal void SaveExtraCollectionRefresh(string resource, int cursor, long completedAt)
+    internal void SaveExtraCollectionRefresh(string resource, long cursor, long completedAt)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();

@@ -33,7 +33,7 @@ services:
       PuzzleTeamCollections__Enabled: "true" # Refresh the low-volume Puzzle Team feeds.
       # Skip Puzzle Team's non-picture Nonograms, Fill-a-Pix, Link-a-Pix, and Galaxies.
       # PuzzleTeamCollections__NonPictureVariantsEnabled: "false"
-      # Enable Puzzle Square JP examples and the Ivan Koswara, Nonograms.ru, and GrayCell refreshes.
+      # Enable Puzzle Square JP examples and the Ivan Koswara, Nonograms.ru, GrayCell, and KrazyDad refreshes.
       # PersonalCollections__Enabled: "true"
       # Enables Artist's Block and Janko Galaxies imports for noncommercial use.
       # GalaxiesCollections__AllowNonCommercial: "true"

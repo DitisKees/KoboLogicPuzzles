@@ -132,6 +132,12 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
             Add(game, source, PersonalEnabled(source), Date(checkedAt), PageCheckpoint(cursor),
                 source == "graycell" && game == "link-a-pix" ? "Vector catalog" : null);
         }
+        foreach (var feed in KrazyDadFormats.Feeds)
+        {
+            var (cursor, checkedAt) = store.ReadExtraCollectionRefresh($"personal-krazydad-{feed.Game}");
+            Add(feed.Game, PersonalSource.KrazyDad, PersonalEnabled(PersonalSource.KrazyDad), Date(checkedAt),
+                cursor == 0 ? null : "Checkpoint saved", feed.Edition);
+        }
         var puzzleSquare = store.ReadExtraCollectionRefresh("personal-puzzle-square-jp-examples").CompletedAt;
         foreach (var game in new[] { "nurikabe", "slitherlink", "battleships" })
             Bundled(game, "puzzle-square-jp", PersonalEnabled("puzzle-square-jp"), puzzleSquare);
@@ -148,7 +154,9 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
         {
             if (!(feed.Mode == "manual" && feed.Result == "Imported") && !activity.Allowed(feed.Source))
                 feed = feed with { Mode = "disabled" };
-            var key = RefreshActivity.Key(feed.Game, feed.Source, feed.Source == "puzzle-team" || feed.Source == "graycell" && feed.Game == "link-a-pix" ? feed.Edition : null);
+            var edition = feed.Source is "puzzle-team" or PersonalSource.KrazyDad || feed.Source == "graycell" && feed.Game == "link-a-pix"
+                ? feed.Edition : null;
+            var key = RefreshActivity.Key(feed.Game, feed.Source, edition);
             var attempt = attempts.GetValueOrDefault(key);
             var success = feed.Source == "puzzle-team"
                 ? attempt?.SuccessfulAt ?? (feed.Result == "verified" ? feed.CheckedAt : null)

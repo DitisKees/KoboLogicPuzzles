@@ -15,6 +15,7 @@ namespace KoboLogicPuzzles.Server;
 internal sealed record PersonalSource(string Slug, string Name, string Host, string Terms)
 {
     internal const string PersonalUse = "Personal noncommercial offline use";
+    internal const string KrazyDad = "krazydad";
 
     internal static readonly PersonalSource[] All =
     [
@@ -22,6 +23,7 @@ internal sealed record PersonalSource(string Slug, string Name, string Host, str
         new("ivan-koswara", "Ivan Koswara", "chaoticiak.github.io", "https://chaoticiak.github.io/logic#copyright"),
         new("nonograms-ru", "Nonograms.ru", "www.nonograms.ru", "https://www.nonograms.ru/questions"),
         new("graycell", "GrayCell", "www.graycell.ru", "https://www.graycell.ru/FAQ.html"),
+        new(KrazyDad, "KrazyDad", "krazydad.com", "https://krazydad.com/about/"),
         new("logic-masters-de", "Logic Masters Deutschland", "logic-masters.de", "https://logic-masters.de/nutzungsbedingungen.php"),
         new("hanjie-star", "Hanjie Star", "www.hanjie-star.com", "https://www.hanjie-star.com/en-us/terms"),
         new(PzlArchive.Source, "PZL", "pzl.org.uk", PzlArchive.Downloads),

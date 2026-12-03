@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Net;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
@@ -31,9 +28,7 @@ internal sealed partial class SlitherlinkCollectionRefresh
     public async Task RefreshKrazyDadAsync(CancellationToken token)
     {
         var catalog = await ReadHtmlAsync(KrazyDadPlayer, PuzzlePageDelay, token);
-        var kinds = catalog.QuerySelectorAll("select#kind option[value]")
-            .Select(option => (Kind: option.GetAttribute("value")!, Name: option.TextContent.Trim()))
-            .Where(option => KrazyDadKind().IsMatch(option.Kind)).DistinctBy(option => option.Kind).ToArray();
+        var kinds = KrazyDadPages.ReadKinds(catalog).Where(option => KrazyDadKind().IsMatch(option.Kind)).ToArray();
         if (kinds.Length == 0)
             throw new InvalidDataException("KrazyDad did not publish its list of Slitherlink tilings.");
 
@@ -47,7 +42,7 @@ internal sealed partial class SlitherlinkCollectionRefresh
                 continue;
             }
             var resource = $"{KrazyDad}/{kind}";
-            var first = KrazyDadUrl($"?kind={kind}&volumeNumber=1&bookNumber=1&puzzleNumber=1", kind);
+            var first = new Uri(KrazyDadPlayer, KrazyDadPosition.First.Query(kind));
             var head = await ReadHtmlAsync(first, PuzzlePageDelay, token);
             var last = ReadKrazyDadNavigation(head, "prevPuz", kind);
             var completed = store.GetSlitherlinkCollectionRefreshState(resource)?.Version;
@@ -80,12 +75,10 @@ internal sealed partial class SlitherlinkCollectionRefresh
         Queue<KrazyDadCursor> queue, CancellationToken token)
     {
         var resource = $"{KrazyDad}/{scan.Kind}";
-        var position = KrazyDadQuery().Match(scan.Current.Query);
-        var expectedId = $"KD_VSlitherlink_{scan.Kind}_V{position.Groups[2].Value}-B{position.Groups[3].Value}-P{position.Groups[4].Value}";
-        using var data = ReadKrazyDadRecord(document, scan.Current);
-        if (!data.RootElement.TryGetProperty("puzzle_id", out var id) || id.GetString() != expectedId ||
-            !data.RootElement.TryGetProperty("puzzle_data", out var puzzle) ||
-            !puzzle.TryGetProperty("puzz", out var grid) || grid.GetString() is not { } clues)
+        var position = KrazyDadPages.ReadPosition(scan.Current.Query, scan.Kind);
+        using var data = KrazyDadPages.ReadRecord(document, scan.Current);
+        var puzzle = KrazyDadPages.ReadPuzzleData(data.RootElement, position.PuzzleId("VSlitherlink", scan.Kind), scan.Current);
+        if (!puzzle.TryGetProperty("puzz", out var grid) || grid.ValueKind != JsonValueKind.String || grid.GetString() is not { } clues)
             throw new InvalidDataException($"Unexpected KrazyDad puzzle record at {scan.Current}.");
 
         var meshUri = document.Scripts.Select(script => script.GetAttribute("src"))
@@ -97,10 +90,19 @@ internal sealed partial class SlitherlinkCollectionRefresh
         {
             using var response = await http.GetAsync(meshUri, token);
             response.EnsureSuccessStatusCode();
-            mesh = KrazyDadMesh.Parse(await response.Content.ReadAsStringAsync(token));
+            var script = await response.Content.ReadAsStringAsync(token);
+            try
+            {
+                mesh = KrazyDadMesh.Parse(script);
+            }
+            catch (Exception exception) when (exception is JsonException or InvalidDataException)
+            {
+                throw new InvalidDataException(
+                    $"Could not parse KrazyDad geometry at {meshUri} for puzzle {scan.Current}. {exception.Message}", exception);
+            }
             meshes.Add(meshUri, mesh);
         }
-        var title = $"Slitherlink {scan.Name} {position.Groups[2].Value}-{position.Groups[3].Value}-{position.Groups[4].Value}";
+        var title = $"Slitherlink {scan.Name} {position}";
         var outcome = await importer.ImportBoardAsync(mesh.CreateBoard(clues), mesh.Width, mesh.Height, new(scan.Tiling, KrazyDad,
             "KrazyDad", 0, SourceUrl: scan.Current.AbsoluteUri, License: "Personal or school use"), title, "Jim Bumgardner", token);
         ReportOutcome(KrazyDad, outcome, title);
@@ -112,67 +114,24 @@ internal sealed partial class SlitherlinkCollectionRefresh
             return;
         }
         var next = ReadKrazyDadNavigation(document, "nextPuz", scan.Kind);
-        if (CompareKrazyDadPositions(scan.Current, next) >= 0 || CompareKrazyDadPositions(next, scan.Last) > 0)
+        var nextPosition = KrazyDadPages.ReadPosition(next.Query, scan.Kind);
+        if (position.Cursor >= nextPosition.Cursor || nextPosition.Cursor > KrazyDadPages.ReadPosition(scan.Last.Query, scan.Kind).Cursor)
             throw new InvalidDataException($"KrazyDad returned an invalid next puzzle at {scan.Current}.");
         MarkChecked($"{resource}/next", next.Query);
         queue.Enqueue(scan with { Current = next });
     }
 
-    private static JsonDocument ReadKrazyDadRecord(IDocument document, Uri url)
-    {
-        foreach (var script in document.Scripts)
-        {
-            var text = script.TextContent;
-            var assignment = KrazyDadRecord().Match(text);
-            if (assignment.Success)
-            {
-                var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(text[(assignment.Index + assignment.Length)..]));
-                return JsonDocument.ParseValue(ref reader);
-            }
-        }
-        throw new InvalidDataException($"Missing KrazyDad puzzle record at {url}.");
-    }
-
-    private static Uri ReadKrazyDadNavigation(IDocument document, string name, string kind)
-    {
-        var link = document.Scripts.SelectMany(script => KrazyDadNavigation().Matches(script.TextContent))
-            .FirstOrDefault(match => match.Groups[1].Value == name);
-        return KrazyDadUrl(WebUtility.HtmlDecode(link?.Groups[2].Value ?? ""), kind);
-    }
+    private static Uri ReadKrazyDadNavigation(IDocument document, string name, string kind) =>
+        new(KrazyDadPlayer, KrazyDadPages.ReadNavigation(document, name, kind).Query(kind));
 
     private static Uri KrazyDadUrl(string query, string kind)
     {
-        var match = KrazyDadQuery().Match(query);
-        if (!match.Success || match.Groups[1].Value != kind)
-            throw new InvalidDataException("Unexpected KrazyDad puzzle link.");
-        return new Uri(KrazyDadPlayer, query);
-    }
-
-    private static int CompareKrazyDadPositions(Uri first, Uri second)
-    {
-        var left = KrazyDadQuery().Match(first.Query);
-        var right = KrazyDadQuery().Match(second.Query);
-        for (var part = 2; part <= 4; part++)
-        {
-            var order = int.Parse(left.Groups[part].Value, CultureInfo.InvariantCulture)
-                .CompareTo(int.Parse(right.Groups[part].Value, CultureInfo.InvariantCulture));
-            if (order != 0)
-                return order;
-        }
-        return 0;
+        var position = KrazyDadPages.ReadPosition(query, kind);
+        return new Uri(KrazyDadPlayer, position.Query(kind));
     }
 
     [GeneratedRegex(@"\A[a-z][a-z0-9_]*_d\d+\z")]
     private static partial Regex KrazyDadKind();
-
-    [GeneratedRegex(@"\A\?kind=([a-z0-9_]+)&volumeNumber=([1-9]\d{0,4})&bookNumber=([1-9]\d{0,4})&puzzleNumber=([1-9]\d{0,4})\z")]
-    private static partial Regex KrazyDadQuery();
-
-    [GeneratedRegex(@"\b(prevPuz|nextPuz)\s*=\s*['""]([^'""]+)['""]")]
-    private static partial Regex KrazyDadNavigation();
-
-    [GeneratedRegex(@"\bconst\s+pRec\s*=\s*(?=\{)")]
-    private static partial Regex KrazyDadRecord();
 
     [GeneratedRegex(@"\A/play/js/tiling_[a-zA-Z0-9_]+(?:\.min)?\.js\z")]
     private static partial Regex KrazyDadMeshPath();
@@ -193,8 +152,9 @@ internal sealed partial class KrazyDadMesh(int[][] vertices, int[][] edges, Nati
         var match = MeshAssignment().Match(script);
         if (!match.Success)
             throw new InvalidDataException("Unexpected KrazyDad geometry format.");
-        // Geometry is a JavaScript object literal. Convert its identifiers to JSON without executing it.
+        // Normalize JavaScript property names and leading-dot coordinates without executing the script.
         var json = MeshProperty().Replace(match.Groups[1].Value, "\"$1\":");
+        json = LeadingDotCoordinate().Replace(json, "${prefix}0");
         var mesh = JsonSerializer.Deserialize<Mesh>(json, Json);
         if (mesh?.Dots is not { Length: >= 3 and <= 60000 } dots || mesh.Cells is not { Length: >= 1 and <= 40000 } cells)
             throw new InvalidDataException("Unexpected KrazyDad mesh dimensions.");
@@ -258,4 +218,7 @@ internal sealed partial class KrazyDadMesh(int[][] vertices, int[][] edges, Nati
 
     [GeneratedRegex(@"(?<=[{,])\s*([a-zA-Z][a-zA-Z0-9_]*)\s*:")]
     private static partial Regex MeshProperty();
+
+    [GeneratedRegex("""(?<prefix>"[xXyY]"\s*:\s*-?)(?=\.[0-9])""")]
+    private static partial Regex LeadingDotCoordinate();
 }

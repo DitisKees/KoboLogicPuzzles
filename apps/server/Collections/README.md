@@ -34,16 +34,18 @@ These imports are intended for noncommercial offline play on a private server. T
 | `ivan-koswara` | Nurikabe and Slitherlink | Classic boards with published editor links in the author's archive. [Author's archive and terms](https://chaoticiak.github.io/logic#copyright) |
 | `nonograms-ru` | Black-and-white Nonogram | Public catalog refresh or a single public board page. [Catalog](https://www.nonograms.ru/nonograms) |
 | `graycell` | Black-and-white Nonogram, Hashi, Slitherlink, Galaxies, Tents, Battleships, Fill-a-Pix, and Link-a-Pix | Public vector-download catalogs. [Publisher](https://www.graycell.ru/) |
+| `krazydad` | Black-and-white Konograms, Hashi, Galaxies, Battleships, and square-grid Slitherlink | Public web player catalogs. The server resumes each edition across books and volumes. Only the black-and-white Konogram editions fit the current Nonogram game. [Publisher](https://krazydad.com/) · [Terms](https://krazydad.com/about/) |
 | `logic-masters-de` | Supported classic games | Selected public detail pages with compatible editor links or local packs. [Puzzle portal](https://logic-masters.de/Raetselportal/) |
 | `hanjie-star` | Black-and-white Nonogram | Locally prepared clue packs for personal offline play. [Publisher's terms](https://www.hanjie-star.com/en-us/terms) |
 | `pzl` | Shikaku and Shakashaka | Local import from the original Python 3 ZIP. [PZL downloads](https://pzl.org.uk/Downloads.html) |
 
-Set `PersonalCollections__Enabled=true` to enable the first four rows. The remote scans resume in batches of up to eight boards per game, with five minutes between passes while more pages remain. Each completed scan refreshes after a week. To disable one feed, set its source key to false, for example `PersonalCollections__Sources__graycell=false`. The older GrayCell Link-a-Pix refresh is optional when this feed is enabled because the personal collection worker also scans those boards.
+Set `PersonalCollections__Enabled=true` to enable the bundled examples and the remote catalogs above. Remote scans resume in batches of up to eight boards per game, with five minutes between passes while more pages remain. Each completed scan refreshes after a week. Set a source key to false to disable its personal feeds, for example `PersonalCollections__Sources__krazydad=false`. `CatalogRefresh__Sources__krazydad=false` disables both the personal feeds and Variety Slitherlink. The older GrayCell Link-a-Pix refresh is optional when the personal worker scans GrayCell.
 
 Run individual imports in the server environment using the same `Storage__DatabasePath` as the server. Omit `--game` to include every supported type for a source. An individual puzzle page can be paired with `--puzzle-url` if the publisher only exposes the shared editor URL in the browser. Compatible editor links cover Nonogram, Hashi, Slitherlink, Nurikabe, Galaxies, Tents, Shikaku, and Shakashaka.
 
 ```sh
 dotnet run --project apps/server -- personal-collections --source graycell --game hashi
+dotnet run --project apps/server -- personal-collections --source krazydad --game hashi
 dotnet run --project apps/server -- personal-collections --source puzzle-square-jp
 dotnet run --project apps/server -- personal-collections --source logic-masters-de \
   --url 'https://logic-masters.de/Raetselportal/Raetsel/zeigen.php?id=0003QQ'
