@@ -241,11 +241,13 @@ public sealed partial class PuzzleStore
             FROM representatives r JOIN fill_a_pix_puzzles p ON p.id = r.id
             LEFT JOIN progress_revisions s ON s.progress_key = 'fill-a-pix:' || coalesce(p.content_key, p.id)
             WHERE ($before IS NULL OR p.id < $before) AND ($unstarted = 0 OR s.completed IS NULL)
+                AND ($completed IS NULL OR coalesce(s.completed, 0) = $completed)
             ORDER BY p.id DESC LIMIT $limit
             """;
         command.Parameters.AddWithValue("$before", (object?)before?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", (object?)exactId?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
+        command.Parameters.AddWithValue("$completed", (object?)filter.CatalogCompleted ?? DBNull.Value);
         command.Parameters.AddWithValue("$source", FilterValues(filter.Sources));
         command.Parameters.AddWithValue("$width", FilterRanges(filter.FillAPixWidths));
         command.Parameters.AddWithValue("$height", FilterRanges(filter.FillAPixHeights));

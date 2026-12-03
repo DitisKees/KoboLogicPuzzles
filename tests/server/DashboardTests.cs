@@ -75,6 +75,7 @@ public sealed class DashboardTests
         Assert.False(puzzleTeam.GetProperty("automaticRefresh").GetBoolean());
         var slots = puzzleTeam.GetProperty("slots");
         Assert.Equal(10, slots.EnumerateObject().Select(slot => slot.Value.GetProperty("game").GetString()).Distinct().Count());
+        Assert.All(slots.EnumerateObject(), slot => Assert.Equal(enabled, slot.Value.GetProperty("enabled").GetBoolean()));
         Assert.Equal("picture", slots.GetProperty("nonogram-picture-daily").GetProperty("series").GetString());
         var nurikabe = slots.GetProperty("nurikabe-daily");
         Assert.Equal("proof timed out", nurikabe.GetProperty("result").GetString());

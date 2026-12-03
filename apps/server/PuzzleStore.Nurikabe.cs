@@ -68,6 +68,7 @@ public sealed partial class PuzzleStore
             FROM nurikabe_puzzles p LEFT JOIN nurikabe_progress s ON s.puzzle_id = p.id
             WHERE ($before IS NULL OR p.id < $before)
                 AND ($unstarted = 0 OR s.puzzle_id IS NULL)
+                AND ($completed IS NULL OR coalesce(s.completed, 0) = $completed)
                 AND ($width IS NULL OR p.width IN (SELECT value FROM json_each($width)))
                 AND ($height IS NULL OR p.height IN (SELECT value FROM json_each($height)))
                 AND ($difficulty IS NULL OR p.difficulty IN (SELECT value FROM json_each($difficulty)))
@@ -77,6 +78,7 @@ public sealed partial class PuzzleStore
             """;
         command.Parameters.AddWithValue("$before", (object?)before?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
+        command.Parameters.AddWithValue("$completed", (object?)filter.CatalogCompleted ?? DBNull.Value);
         command.Parameters.AddWithValue("$width", FilterValues(filter.Widths));
         command.Parameters.AddWithValue("$height", FilterValues(filter.Heights));
         command.Parameters.AddWithValue("$difficulty", FilterValues(filter.NurikabeDifficulties));

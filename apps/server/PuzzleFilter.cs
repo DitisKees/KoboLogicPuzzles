@@ -42,6 +42,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
     internal string[]? Tilings { get; init; }
     internal string[]? Sources { get; init; }
     internal bool SquareOnly { get; init; }
+    internal bool? CatalogCompleted { get; init; }
 
     public static bool TryParseGame(string? value, out PuzzleGame game)
     {

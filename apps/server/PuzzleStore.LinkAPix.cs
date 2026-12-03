@@ -69,6 +69,7 @@ public sealed partial class PuzzleStore
             WHERE ($before IS NULL OR (p.catalog_rank, p.id) < (coalesce(
                 (SELECT catalog_rank FROM link_a_pix_puzzles WHERE id = $before), 3), $before))
                 AND ($unstarted = 0 OR s.puzzle_id IS NULL)
+                AND ($completed IS NULL OR coalesce(s.completed, 0) = $completed)
                 AND ($square = 0 OR p.width = p.height)
                 AND ($width IS NULL OR p.width IN (SELECT value FROM json_each($width)))
                 AND ($height IS NULL OR p.height IN (SELECT value FROM json_each($height)))
@@ -80,6 +81,7 @@ public sealed partial class PuzzleStore
             """;
         command.Parameters.AddWithValue("$before", (object?)before?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
+        command.Parameters.AddWithValue("$completed", (object?)filter.CatalogCompleted ?? DBNull.Value);
         command.Parameters.AddWithValue("$square", filter.SquareOnly);
         command.Parameters.AddWithValue("$width", FilterValues(filter.Widths));
         command.Parameters.AddWithValue("$height", FilterValues(filter.Heights));

@@ -51,6 +51,12 @@ public sealed class CatalogDeduplicationTests
         progress.EnsureSuccessStatusCode();
         var grayCatalog = (await http.GetFromJsonAsync<GameCatalogPage>(catalog + $"&source={graycell}"))!;
         Assert.Equal("solved", Assert.Single(grayCatalog.Puzzles, puzzle => puzzle.Id == duplicate).Status);
+        var orderedPath = catalog + $"&source={graycell}&unsolvedFirst=true&limit=1";
+        var unsolvedPage = (await http.GetFromJsonAsync<GameCatalogPage>(orderedPath))!;
+        Assert.Equal(unique, Assert.Single(unsolvedPage.Puzzles).Id);
+        var solvedPage = (await http.GetFromJsonAsync<GameCatalogPage>(orderedPath + $"&beforeId={unsolvedPage.NextBeforeId}"))!;
+        Assert.Equal(duplicate, Assert.Single(solvedPage.Puzzles).Id);
+        Assert.Null(solvedPage.NextBeforeId);
         var dashboard = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
         var dashboardSources = dashboard.GetProperty("catalog").EnumerateArray()
             .Where(row => row.GetProperty("game").GetString() == game)

@@ -16,7 +16,11 @@ public sealed record GamePuzzleSummary(string Id, string Game, int Width, int He
     internal static string PlayStatus(bool? completed) => completed switch { true => "solved", false => "started", null => "unstarted" };
 }
 
-public sealed record GameCatalogPage(IReadOnlyList<GamePuzzleSummary> Puzzles, string? NextBeforeId);
+public sealed record GameCatalogPage(IReadOnlyList<GamePuzzleSummary> Puzzles, string? NextBeforeId)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NextBeforeSolved { get; init; }
+}
 
 public sealed record GameOfflineQueueRequest(string? Game, [property: JsonRequired] int TargetCount,
     string[]? CachedUnstartedPuzzleIds, string[]? ExcludedPuzzleIds, int? Width, int? Height, string? Difficulty, string? Solvability,
@@ -27,11 +31,21 @@ public sealed record GameOfflineQueueResponse(IReadOnlyList<GamePuzzleDefinition
 
 public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOptions hashiOptions, PuzzleStore store)
 {
-    public GameCatalogPage List(PuzzleFilter filter, PuzzleId? before, int limit)
+    public GameCatalogPage List(PuzzleFilter filter, PuzzleId? before, int limit, bool unsolvedFirst = false, bool beforeSolved = false)
     {
-        var entries = providers.For(filter.Game).ListCatalog(filter, before, limit + 1, unstartedOnly: false);
-        return entries.Count <= limit ? new GameCatalogPage(entries, null) :
-            new GameCatalogPage(entries.Take(limit).ToArray(), entries[limit - 1].Id);
+        var provider = providers.For(filter.Game);
+        var entries = provider.ListCatalog(filter with { CatalogCompleted = unsolvedFirst ? beforeSolved : null },
+            before, limit + 1, unstartedOnly: false);
+        if (unsolvedFirst && !beforeSolved && entries.Count <= limit)
+        {
+            var solved = provider.ListCatalog(filter with { CatalogCompleted = true }, null, limit + 1, unstartedOnly: false);
+            // Progress can change between the two reads. Keep one row per puzzle within the page.
+            entries = entries.Concat(solved).DistinctBy(puzzle => puzzle.Id).Take(limit + 1).ToArray();
+        }
+        if (entries.Count <= limit)
+            return new(entries, null);
+        var last = entries[limit - 1];
+        return new(entries.Take(limit).ToArray(), last.Id) { NextBeforeSolved = unsolvedFirst && last.Status == "solved" };
     }
 
     public async Task<GameOfflineQueueResponse> TopUpAsync(GameOfflineQueueRequest request, CancellationToken cancellationToken)

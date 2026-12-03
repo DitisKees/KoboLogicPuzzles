@@ -1178,22 +1178,27 @@ local function testCatalogRecovery()
     local store = assert(Store.open(home .. "/catalog-recovery"))
     assert(store:updateSettings({ server = "http://example.test:8080" }))
     assert(Sync.restore(store, function() return {} end, true) == 0)
-    assert(store:download(smallPuzzle(2)))
-    local missing, cached = wireNonogram(1), wireNonogram(2)
+    assert(store:download(smallPuzzle(3)))
+    local missing, cached, older = wireNonogram(1), wireNonogram(3), wireNonogram(2)
     missing.status, cached.status = "started", "solved"
+    older.status = "solved"
     local backups = {
         { puzzle = missing, progress = { schemaVersion = 1, puzzleId = missing.id, marks = "#x....", completed = false } },
         { puzzle = cached, progress = { schemaVersion = 1, puzzleId = cached.id, marks = "#x#x##", completed = true } },
     }
     local fail = true
+    local catalogPath = "/puzzles?limit=25&unsolvedFirst=true&game=nonogram&includeCollections=true"
     local plugin = dofile(pluginRoot .. "/main.lua"):new{
         ui = { menu = { registerToMainMenu = function() end } },
         store = store,
         online = function(_, operation)
             operation(function(method, path)
                 assert(method == "GET")
-                if path == "/puzzles?limit=25&game=nonogram&includeCollections=true" then
-                    return { puzzles = { missing, cached } }
+                if path == catalogPath then
+                    return { puzzles = { missing, cached }, nextBeforeId = cached.id, nextBeforeSolved = true }
+                end
+                if path == catalogPath .. "&beforeId=" .. cached.id .. "&beforeSolved=true" then
+                    return { puzzles = { older } }
                 end
                 assert(path == "/restore?game=nonogram&includeCollections=true", path)
                 if fail then return nil, "Server unavailable." end
@@ -1205,13 +1210,18 @@ local function testCatalogRecovery()
     plugin:browse()
     assert(plugin.catalog.item_table[2].mandatory == "3×2  In progress")
     assert(plugin.catalog.item_table[3].mandatory == "3×2  Solved")
+    assert(plugin.catalog.item_table[4].text == "More puzzles")
+    plugin.catalog.item_table[4].callback()
+    assert(plugin.catalog.item_table[2].mandatory == "3×2  Solved")
+    assert(plugin.catalog.item_table[3].text == "Back to newest puzzles")
+    plugin.catalog.item_table[3].callback()
     plugin.catalog.item_table[2].callback()
     assert(not plugin.game and not store.records[1])
     assert(UI:getTopmostVisibleWidget().text == "Server unavailable.")
     UI:close(UI:getTopmostVisibleWidget())
     fail = false
     plugin.catalog.item_table[2].callback()
-    assert(plugin.game.board:marks() == "#x...." and not store.records[2].marks)
+    assert(plugin.game.board:marks() == "#x...." and not store.records[3].marks)
     plugin.game:onClose()
     plugin:browse()
     plugin.catalog.item_table[3].callback()
@@ -1220,7 +1230,7 @@ local function testCatalogRecovery()
     plugin.library:onClose()
     plugin.home:onClose()
     store = assert(Store.open(store.root))
-    assert(store.records[1].marks == "#x...." and store.records[2].completed)
+    assert(store.records[1].marks == "#x...." and store.records[3].completed)
 end
 
 local function testHomeUI()
@@ -1427,7 +1437,7 @@ local function testGameUI()
         operation(function(method, path)
             assert(method == "GET")
             if path == "/restore" then return {} end
-            assert(path == "/puzzles?limit=25&game=nonogram")
+            assert(path == "/puzzles?limit=25&unsolvedFirst=true&game=nonogram")
             local puzzle = wireNonogram(1)
             puzzle.metadata = metadata
             return { puzzles = { puzzle } }
@@ -1639,7 +1649,7 @@ local function testHashiUI()
     checklist.buttons[3][1].callback()
     checklist.buttons[5][3].callback()
 
-    local catalogPath = "/puzzles?limit=25&game=hashi&sizeFilter=40-50&difficultyFilter=medium,hard"
+    local catalogPath = "/puzzles?limit=25&unsolvedFirst=true&game=hashi&sizeFilter=40-50&difficultyFilter=medium,hard"
     local hashiSummary = { id = large.id, game = "hashi", width = 50, height = 50, metadata = large.metadata }
     local calls = {}
     plugin.online = function(_, operation)
@@ -1886,7 +1896,7 @@ local function testFillAPixUI()
         operation(function(method, path)
             assert(method == "GET")
             if path == "/restore" then return {} end
-            if path == "/puzzles?limit=25&game=fill-a-pix&widthFilter=101-125" then return { puzzles = { large } } end
+            if path == "/puzzles?limit=25&unsolvedFirst=true&game=fill-a-pix&widthFilter=101-125" then return { puzzles = { large } } end
             assert(path == "/puzzles/" .. large.id .. "?includeSolution=true")
             return large
         end, games)
@@ -2057,7 +2067,7 @@ local function testSlitherlinkUI()
         operation(function(method, path)
             assert(method == "GET")
             if path == "/restore" then return {} end
-            if path == "/puzzles?limit=25&game=slitherlink&difficulty=tricky&tiling=snub-square&source=test-library" then
+            if path == "/puzzles?limit=25&unsolvedFirst=true&game=slitherlink&difficulty=tricky&tiling=snub-square&source=test-library" then
                 return { puzzles = { puzzle } }
             end
             assert(path == "/puzzles/" .. puzzle.id .. "?includeSolution=true")

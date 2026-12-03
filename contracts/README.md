@@ -20,8 +20,10 @@ Kobo Logic Puzzles uses `/api/v2`. Nonogram definitions and saves use their WebP
 | `GET /api/v2/nurikabe/status` | Show available sources, stock by size and difficulty, proof and generation outcomes, and Janko refresh progress. |
 | `GET /api/v2/tents/status`, `GET /api/v2/battleships/status` | Show generator availability, targets and unstarted stock by size and difficulty, generation activity, and Janko refresh progress. |
 | `GET /api/v2/link-a-pix/status` | Show opt-in Link-a-Pix refresh state and proof outcomes for each web collection. |
-| `GET /api/v2/puzzle-team/status` | Show whether Puzzle Team imports and automatic refresh are enabled, with the game, cadence, last check, next eligible check, and last outcome for each publisher feed. |
+| `GET /api/v2/puzzle-team/status` | Show whether Puzzle Team imports and automatic refresh are enabled, with the game, cadence, enabled state, last check, next eligible check, and last outcome for each publisher feed. |
 | `GET /api/v2/dashboard` | Read puzzle counts by source, generation statuses, and the server's sampling time. `importedGrids` gives distinct Shikaku and Shakashaka counts across sources. `refreshes` reports configured feeds, stored outcomes and scan checkpoints, and publisher pauses. The read-only web dashboard at `/` uses this endpoint. |
+
+Pass `unsolvedFirst=true` to list matching unstarted and started puzzles ahead of solved puzzles for any game. Each group uses the game's usual catalog order. Repeat `unsolvedFirst=true` with the filters when paging. If the response includes `nextBeforeSolved: true`, send `beforeSolved=true` alongside `beforeId` to continue through the solved puzzles.
 
 Catalog order is descending WebPBN ID for Nonogram and descending content hash for Hashi. Summaries carry `id`, `game`, dimensions, available metadata, and a `status` of `unstarted`, `started`, or `solved`. Nonogram filters use difficulty on a 1–5 scale in quarter-star increments and numeric WebPBN solvability levels 1–6. Metadata may also include quality on the same star scale. Hashi filters use `easy`, `medium`, `hard`, or `expert` and `basic_logic`, `advanced_logic`, `bounded_lookahead`, `requires_search`, or `unknown`. Malformed filters and cursors from the other game return `400`.
 

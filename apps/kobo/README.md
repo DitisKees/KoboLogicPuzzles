@@ -107,6 +107,8 @@ Hold any puzzle in its offline library and choose **Delete local puzzle** to rem
 
 Set each game's target under **Game settings → Offline queue size** in its library. **Catalog and queue filters** apply to browsing and downloads. Sync reports open queue slots when the server has fewer matching puzzles available. Downloaded boards remain playable offline. The home screen shows the last successful progress backup.
 
+With an updated home server, **Browse server catalog** shows matching unsolved puzzles first in every game. Solved puzzles fill any remaining space once the unsolved matches run out. The order uses progress backed up to the server.
+
 For Nonogram width, height, and difficulty, Hashi grid size, or Fill-a-Pix width and height, type one value, an inclusive range such as `20-30`, or comma-separated values such as `20,30,50`. You can combine ranges and values in one field, for example `20-30,50`. Hashi sizes use steps of 5 and Nonogram difficulty uses quarter-star steps. For Nonogram or Hashi solvability and Hashi difficulty, select the entries you want and tap **Save**. A puzzle must match one choice in every configured field. Use **Any** or leave a numeric field blank to clear it. Ranges and multiple selections require a home server that supports them.
 
 On a clean KOReader installation, install the plugin, enter the same server URL, and choose **Sync now** to restore your boards. Local settings and board files live in the `kobologicpuzzles/` folder in KOReader’s data directory.

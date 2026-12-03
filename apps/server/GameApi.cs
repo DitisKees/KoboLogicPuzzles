@@ -80,7 +80,8 @@ internal static class GameApi
 
         api.MapGet("/puzzles", (GameCatalog catalog, string? game, int? width, int? height, string? difficulty, string? solvability,
             string? widthFilter, string? heightFilter, string? difficultyFilter, string? solvabilityFilter, string? sizeFilter,
-            string? beforeId, string? tiling, string? tilingFilter, string? source, string? sourceFilter, int limit = 50, bool includeCollections = false) =>
+            string? beforeId, string? tiling, string? tilingFilter, string? source, string? sourceFilter, int limit = 50, bool includeCollections = false,
+            bool unsolvedFirst = false, bool beforeSolved = false) =>
         {
             var filter = PuzzleFilter.Parse(game, width, height, difficulty, solvability,
                 widthFilter, heightFilter, difficultyFilter, solvabilityFilter, sizeFilter, tiling, tilingFilter, source, sourceFilter, includeCollections);
@@ -89,7 +90,9 @@ internal static class GameApi
             PuzzleId? before = null;
             if (beforeId is not null && (!PuzzleId.TryParse(beforeId, out before) || before.Game != filter.Game))
                 return Server.BadRequest("The catalog cursor must belong to the requested game.");
-            return Results.Ok(catalog.List(filter, before, limit));
+            if (beforeSolved && (!unsolvedFirst || before is null))
+                return Server.BadRequest("A solved cursor requires unsolvedFirst and beforeId.");
+            return Results.Ok(catalog.List(filter, before, limit, unsolvedFirst, beforeSolved));
         });
 
         api.MapGet("/puzzles/{id}", async (string id, bool? includeSolution, PuzzleProviders providers,

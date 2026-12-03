@@ -245,7 +245,7 @@ function LogicPuzzles:showGame(id)
         board = rules:new(record.puzzle, record.marks),
         record = record,
         store = self.store,
-        cycleTapDelay = game == "nonogram" and 0.25 or nil,
+        cycleTapDelay = game == "nonogram" and 0.15 or nil,
         showGridNumbers = game == "nonogram" and self.store.settings.nonogramNumbers,
         fetchSolution = fetchSolution and function(active) self:fetchSolution(active) end or nil,
         onExit = function()
@@ -668,7 +668,7 @@ function LogicPuzzles:sync()
     end)
 end
 
-function LogicPuzzles:browse(beforeId)
+function LogicPuzzles:browse(beforeId, beforeSolved)
     local game = self.store.settings.lastGame
     self:online(function(request, games)
         if not games[game] then return notice("The home server does not currently offer " .. Puzzle.gameNames[game] .. ".") end
@@ -684,7 +684,8 @@ function LogicPuzzles:browse(beforeId)
             if restored > 0 then self:updateLibrary() end
         end
         local matches = Puzzle.filterMatcher(game, filters)
-        local page, err = request("GET", "/puzzles?limit=25&" .. query .. (beforeId and "&beforeId=" .. beforeId or ""),
+        local continuation = beforeId and "&beforeId=" .. beforeId .. (beforeSolved and "&beforeSolved=true" or "") or ""
+        local page, err = request("GET", "/puzzles?limit=25&unsolvedFirst=true&" .. query .. continuation,
             nil, "Loading the puzzle catalog…")
         if not page then return notice(err) end
         if type(page.puzzles) ~= "table" or #page.puzzles > 25 then return notice("The server returned an invalid catalog page.") end
@@ -720,8 +721,10 @@ function LogicPuzzles:browse(beforeId)
         local cursor = page.nextBeforeId
         if cursor ~= nil then
             local id = Puzzle.localId(cursor)
-            if not id or Puzzle.game(id) ~= game then return notice("The server returned an invalid catalog cursor.") end
-            items[#items + 1] = { text = "More puzzles", callback = function() self:browse(cursor) end }
+            if not id or Puzzle.game(id) ~= game or (page.nextBeforeSolved ~= nil and type(page.nextBeforeSolved) ~= "boolean") then
+                return notice("The server returned an invalid catalog cursor.")
+            end
+            items[#items + 1] = { text = "More puzzles", callback = function() self:browse(cursor, page.nextBeforeSolved) end }
         elseif #page.puzzles == 0 then
             items[#items + 1] = { text = "No matching puzzles available", select_enabled = false }
         end

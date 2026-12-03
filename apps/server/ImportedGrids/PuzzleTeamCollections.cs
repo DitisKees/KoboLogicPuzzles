@@ -15,7 +15,7 @@ internal sealed record PuzzleTeamSlot(PuzzleGame Game, string Host, string Path,
 
 internal sealed record PuzzleTeamPage(int Width, int Height, string Task, string Title, GridAttribution Attribution,
     string Reference, DateOnly? EditionDate);
-internal sealed record PuzzleTeamFeedStatus(string Game, string Cadence, string? Series, string Result, DateTimeOffset? NextCheck,
+internal sealed record PuzzleTeamFeedStatus(string Game, string Cadence, string? Series, bool Enabled, string Result, DateTimeOffset? NextCheck,
     DateTimeOffset? CheckedAt);
 internal sealed record PuzzleTeamRefreshStatus(bool Enabled, bool AutomaticRefresh, IReadOnlyDictionary<string, PuzzleTeamFeedStatus> Slots,
     DateTimeOffset? BackoffUntil);
@@ -55,6 +55,14 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
     private bool AutomaticRefresh => Enabled && configuration.GetValue("CatalogRefresh:Enabled", true) &&
         RefreshActivity.Allowed(configuration, "puzzle-team");
 
+    private bool IsSlotEnabled(PuzzleTeamSlot slot) => Enabled &&
+        (configuration.GetValue("PuzzleTeamCollections:NonPictureVariantsEnabled", true) || slot.Game switch
+        {
+            PuzzleGame.Nonogram => slot.Series == "picture",
+            PuzzleGame.FillAPix or PuzzleGame.LinkAPix or PuzzleGame.Galaxies => false,
+            _ => true,
+        });
+
     internal PuzzleTeamRefreshStatus Status()
     {
         var (nextRequest, result, _) = store.ReadPuzzleTeamRefresh(RequestBudget);
@@ -63,7 +71,7 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
         var slots = Slots.ToDictionary(slot => slot.Key, slot =>
         {
             var state = store.ReadPuzzleTeamRefresh(slot.Key);
-            return new PuzzleTeamFeedStatus(slot.Slug, slot.Cadence, slot.Series, state.Result,
+            return new PuzzleTeamFeedStatus(slot.Slug, slot.Cadence, slot.Series, IsSlotEnabled(slot), state.Result,
                 state.NextCheck == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(state.NextCheck),
                 state.CheckedAt == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(state.CheckedAt));
         }, StringComparer.Ordinal);
@@ -100,7 +108,8 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
         foreach (var slot in Slots)
         {
             token.ThrowIfCancellationRequested();
-            if (game is not null && slot.Game != game || store.ReadPuzzleTeamRefresh(slot.Key).NextCheck > time.GetUtcNow().ToUnixTimeSeconds())
+            if (game is not null && slot.Game != game || !IsSlotEnabled(slot) ||
+                store.ReadPuzzleTeamRefresh(slot.Key).NextCheck > time.GetUtcNow().ToUnixTimeSeconds())
                 continue;
             var requestState = store.ReadPuzzleTeamRefresh(RequestBudget);
             var wait = DateTimeOffset.FromUnixTimeSeconds(requestState.NextCheck) - time.GetUtcNow();

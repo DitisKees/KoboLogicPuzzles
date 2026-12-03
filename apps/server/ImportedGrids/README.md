@@ -2,6 +2,8 @@
 
 Puzzle Team refresh is enabled by default. Set `PuzzleTeamCollections__Enabled=false` to turn it off. Verified boards appear under Puzzle Team in the dashboard and are available through the Kobo catalog and offline queue.
 
+Set `PuzzleTeamCollections__NonPictureVariantsEnabled=false` in the server environment and restart the server to skip Puzzle Team feeds for non-picture Nonograms, Fill-a-Pix, and Galaxies during automatic and manual refreshes. The switch also covers Link-a-Pix from Puzzle Team. The server currently gets Link-a-Pix from other publishers. Puzzle Team's picture Nonograms still refresh, and you can play previously imported boards. The setting defaults to `true`.
+
 The server checks each daily, weekly, and monthly special after its edition rolls over and requests one regular board per game per week. All sites share a single request budget. A deployment makes one request at a time, about 20 seconds apart. A `429` or `503` pauses checks across the network for six hours or a longer publisher `Retry-After` delay. The dashboard’s **Refreshes** section and `/api/v2/puzzle-team/status` show the last result and next eligible check for each feed.
 
 If `CatalogRefresh__Enabled` is false, run the manual refresh against the server's database. Omit `--game` to check all due feeds. The command shares the background worker's schedule, pacing, and backoff.
@@ -24,7 +26,7 @@ dotnet run --project apps/server -- puzzle-team-refresh --game fill-a-pix
 | Shikaku | 25×25 | [Shikaku](https://www.puzzle-shikaku.com/) |
 | Shakashaka | 25×25 | [Shakashaka](https://www.puzzle-shakashaka.com/) |
 
-Nonograms also include the separate daily, weekly, and monthly picture series. Puzzle Team's shaped Nurikabe boards contain holes, which require support for a different board layout. Link-a-Pix uses its existing collections. Puzzle Team's shared game menu does not list a Link-a-Pix catalog.
+Nonograms also include the separate daily, weekly, and monthly picture series. Puzzle Team's shaped Nurikabe boards contain holes, which require support for a different board layout.
 
 ## Other Shikaku and Shakashaka sources
 

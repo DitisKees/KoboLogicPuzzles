@@ -49,6 +49,44 @@ public sealed class GameApiTests
     }
 
     [Fact]
+    public async Task UnsolvedFirstFillsPagesBeforeContinuingIntoSolvedMatches()
+    {
+        using var database = new TestDatabase();
+        database.SeedCatalog([.. Enumerable.Range(11, 5).Select(id => TestData.Summary(id)), TestData.Summary(16, 9, 9)]);
+        database.Store.CachePuzzle(TestData.Puzzle(15));
+        database.Store.CachePuzzle(TestData.Puzzle(14) with { RowClues = [[2], [1]], ColumnClues = [[2], [1], []] });
+        database.Store.CachePuzzle(TestData.Puzzle(13) with { RowClues = [[1], [1]], ColumnClues = [[2], [], []] });
+        database.Store.SaveProgress([new(15, "#x#x##", true), new(14, "##x#xx", true), new(13, "#.....", false)], DateTimeOffset.UtcNow);
+        var collection = CollectionNonogram.Create(3, 2, "#.##..",
+            new("sen-ltd", "Sen Ltd", "fixture", "https://example.test/", "MIT", "Collection puzzle", "Author"), default);
+        Assert.True(database.Store.SaveCollectionNonogram(collection));
+        using var source = UnavailableSource();
+        await using var app = ApiTests.CreateApp(database, source);
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        using var backup = await http.PostAsJsonAsync("/api/v2/progress", new
+        {
+            schemaVersion = 1,
+            boards = new[] { new { puzzleId = collection.Id, marks = "#x##xx", completed = true } },
+        });
+        backup.EnsureSuccessStatusCode();
+
+        const string path = "/api/v2/puzzles?game=nonogram&includeCollections=true&width=3&limit=2&unsolvedFirst=true";
+        var first = (await http.GetFromJsonAsync<GameCatalogPage>(path))!;
+        Assert.Equal(["nonogram-webpbn-13", "nonogram-webpbn-12"], first.Puzzles.Select(puzzle => puzzle.Id));
+        Assert.Equal(["started", "unstarted"], first.Puzzles.Select(puzzle => puzzle.Status));
+        Assert.False(first.NextBeforeSolved);
+        var second = (await http.GetFromJsonAsync<GameCatalogPage>($"{path}&beforeId={first.NextBeforeId}"))!;
+        Assert.Equal(["nonogram-webpbn-11", collection.Id], second.Puzzles.Select(puzzle => puzzle.Id));
+        Assert.Equal(["unstarted", "solved"], second.Puzzles.Select(puzzle => puzzle.Status));
+        Assert.True(second.NextBeforeSolved);
+        var third = (await http.GetFromJsonAsync<GameCatalogPage>($"{path}&beforeId={second.NextBeforeId}&beforeSolved=true"))!;
+        Assert.Equal(["nonogram-webpbn-15", "nonogram-webpbn-14"], third.Puzzles.Select(puzzle => puzzle.Id));
+        Assert.All(third.Puzzles, puzzle => Assert.Equal("solved", puzzle.Status));
+        Assert.Null(third.NextBeforeId);
+    }
+
+    [Fact]
     public async Task NonogramRangesAndChoicesApplyToCatalogPagesAndQueueCounts()
     {
         using var database = new TestDatabase();

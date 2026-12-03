@@ -43,7 +43,7 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
         foreach (var slot in puzzleTeam.Slots.Values)
         {
             var edition = slot.Cadence + (slot.Series == "picture" ? " picture" : "");
-            feeds.Add(new(ImportedGrid.PuzzleTeam, Names[ImportedGrid.PuzzleTeam], slot.Game, puzzleTeam.Enabled
+            feeds.Add(new(ImportedGrid.PuzzleTeam, Names[ImportedGrid.PuzzleTeam], slot.Game, slot.Enabled
                 ? puzzleTeam.AutomaticRefresh ? "automatic" : "manual" : "disabled", edition,
                 slot.CheckedAt, slot.NextCheck, Result: slot.Result.Length > 0 ? slot.Result : null));
         }

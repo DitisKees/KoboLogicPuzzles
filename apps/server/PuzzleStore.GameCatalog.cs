@@ -19,6 +19,7 @@ public sealed partial class PuzzleStore
                 AND ($width IS NULL OR c.width IN (SELECT value FROM json_each($width)))
                 AND ($height IS NULL OR c.height IN (SELECT value FROM json_each($height)))
                 AND ($unstarted = 0 OR s.puzzle_id IS NULL)
+                AND ($completed IS NULL OR coalesce(s.completed, 0) = $completed)
                 AND ($difficulty IS NULL OR CAST(CASE WHEN m.metadata IS NULL
                     THEN json_extract(p.definition, '$.metadata.difficulty') ELSE json_extract(m.metadata, '$.difficulty') END AS REAL)
                     * 4 IN (SELECT value FROM json_each($difficulty)))
@@ -30,6 +31,7 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$width", FilterValues(filter.Widths));
         command.Parameters.AddWithValue("$height", FilterValues(filter.Heights));
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
+        command.Parameters.AddWithValue("$completed", (object?)filter.CatalogCompleted ?? DBNull.Value);
         command.Parameters.AddWithValue("$difficulty", FilterValues(filter.Difficulties));
         command.Parameters.AddWithValue("$solvability", FilterValues(filter.Solvabilities));
         command.Parameters.AddWithValue("$limit", limit);
@@ -71,6 +73,7 @@ public sealed partial class PuzzleStore
                 AND ($width IS NULL OR p.width IN (SELECT value FROM json_each($width)))
                 AND ($height IS NULL OR p.height IN (SELECT value FROM json_each($height)))
                 AND ($unstarted = 0 OR s.content_hash IS NULL)
+                AND ($completed IS NULL OR coalesce(s.completed, 0) = $completed)
                 AND ($source IS NULL OR coalesce(json_extract(p.metadata, '$.attribution.source'), 'bridges') IN (SELECT value FROM json_each($source)))
                 AND ($difficulty IS NULL OR json_extract(p.metadata, '$.rating.difficulty') IN (SELECT value FROM json_each($difficulty)))
                 AND ($solvability IS NULL OR json_extract(p.metadata, '$.rating.solvability') IN (SELECT value FROM json_each($solvability)))
@@ -80,6 +83,7 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$width", FilterValues(filter.Widths));
         command.Parameters.AddWithValue("$height", FilterValues(filter.Heights));
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
+        command.Parameters.AddWithValue("$completed", (object?)filter.CatalogCompleted ?? DBNull.Value);
         command.Parameters.AddWithValue("$square", filter.SquareOnly);
         command.Parameters.AddWithValue("$source", FilterValues(filter.Sources));
         command.Parameters.AddWithValue("$difficulty", FilterValues(filter.Difficulties));
