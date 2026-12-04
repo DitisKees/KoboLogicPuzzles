@@ -95,6 +95,7 @@ function Store.open(root)
         settings.slitherlinkEndpoints = "off"
     end
     settings.nonogramNumbers = settings.nonogramNumbers == true
+    settings.hideSolved = settings.hideSolved == true
     if type(settings.filters) ~= "table" then settings.filters = {} end
     for _, game in ipairs(Puzzle.games) do settings.filters[game] = Puzzle.filters(game, settings.filters[game]) end
     local clueLimit = settings.clueLimit

@@ -774,6 +774,34 @@ local function testClueLayout()
     assert(dense.leftSlots > limited.leftSlots and dense.topSlots > limited.topSlots)
     assert(dense.rows >= 4 and dense.columns >= 4)
     assert(dense.gridY + dense.rows * dense.cell < dense.footerY - dense.status)
+
+    local Game = require("kobologicpuzzles/game")
+    local seenLeft, seenTop = {}, {}
+    for reveal = 0, 50 do
+        local l = Viewport:new(600, 360, puzzle, Viewport.maxZoom, 1, true, reveal, reveal)
+        assert(l.rows >= 4 and l.columns >= 4)
+        assert(l.gridX + l.columns * l.cell + l.numberGutter < l.width)
+        assert(l.gridY + l.rows * l.cell + l.numberGutter < l.footerY - l.status)
+        for slot = 1, l.leftSlots do
+            local _, index = Game.clueLabel(clues, slot, l.leftSlots, l.leftEllipsis, l.leftShift)
+            if index then seenLeft[index] = true end
+        end
+        for slot = 1, l.topSlots do
+            local _, index = Game.clueLabel(clues, slot, l.topSlots, l.topEllipsis, l.topShift)
+            if index then seenTop[index] = true end
+        end
+    end
+    for i = 1, #clues do
+        assert(seenLeft[i] and seenTop[i], "Every clue must be reachable by extended panning")
+    end
+    local expanded = Viewport:new(600, 360, puzzle, Viewport.maxZoom, 1, false, 50, 50)
+    assert(expanded.leftShift > 0 and expanded.topShift > 0)
+    assert(expanded.leftReveal == expanded.maxLeftReveal and expanded.topReveal == expanded.maxTopReveal)
+    local first = Game.clueLabel({1, 2, 3, 4}, 1, 3, false, 1)
+    assert(first == "1", "Earlier clues retain their original ordering")
+    local small = Viewport:new(600, 360, {width = 2, height = 2, rowClues = {{1}}, columnClues = {{1}}},
+        Viewport.defaultZoom, 5, false, 20, 20)
+    assert(small.leftReveal == 0 and small.topReveal == 0, "No overpan when no clues are hidden")
 end
 
 local function testPluginDiscovery()
@@ -1211,6 +1239,12 @@ local function testCatalogRecovery()
     assert(plugin.catalog.item_table[2].mandatory == "3×2  In progress")
     assert(plugin.catalog.item_table[3].mandatory == "3×2  Solved")
     assert(plugin.catalog.item_table[4].text == "More puzzles")
+    assert(store:updateSettings({ hideSolved = true }))
+    plugin:browse()
+    assert(#plugin.catalog.item_table == 2 and plugin.catalog.item_table[2].mandatory == "3×2  In progress",
+        "Hidden solved catalog entries must not lead into the solved-only tail")
+    assert(store:updateSettings({ hideSolved = false }))
+    plugin:browse()
     plugin.catalog.item_table[4].callback()
     assert(plugin.catalog.item_table[2].mandatory == "3×2  Solved")
     assert(plugin.catalog.item_table[3].text == "Back to newest puzzles")
@@ -1293,8 +1327,18 @@ local function testHomeUI()
     plugin.game:onClose()
     assert(plugin.store:saveGame(FillAPix:new(fill, "#..#.#"), { row = 1, column = 1, zoom = 0 }, true))
     assert(plugin.store.records[fill.id].completed)
+    assert(plugin.store:updateSettings({ hideSolved = true }))
+    plugin:updateLibrary()
+    assert(plugin.library.item_table[3].text == "No unsolved offline puzzles")
+    assert(plugin.store.records[fill.id].completed and #plugin.store:list("fill-a-pix") == 1,
+        "Hiding solved boards must not remove stored progress")
     plugin.library:onClose()
+    assert(not plugin.home.counts["fill-a-pix"] and plugin.home.counts.nonogram == 1)
     assert(plugin.home.resume.puzzle.id == nonogram.id)
+    assert(assert(Store.open(root)).settings.hideSolved)
+    assert(plugin.store:updateSettings({ hideSolved = false }))
+    plugin:updateHome()
+    assert(plugin.home.counts["fill-a-pix"] == 1 and plugin:libraryItems("fill-a-pix")[3].mandatory == "3×2  Solved")
     plugin.home:onClose()
     screen:setRotationMode(rotation)
 end
@@ -1422,6 +1466,25 @@ local function testGameUI()
     assert(items[3].mandatory == "3×2  16%" and plugin.library.item_group[3].thumbnail.preview)
     assert(items[4].mandatory == "3×2  0%" and not plugin.library.item_group[4].thumbnail)
     assert(items[5].mandatory == "3×2  83%  Solved" and plugin.library.item_group[5].thumbnail.preview)
+    plugin:settings()
+    local hide = UI:getTopmostVisibleWidget()
+    assert(hide.buttons[4][1].text == "Hide solved puzzles  ·  Off")
+    hide.buttons[4][1].callback()
+    assert(assert(Store.open(plugin.store.root)).settings.hideSolved)
+    assert(#plugin.library.item_table == 4 and plugin.home.counts.nonogram == 2)
+    assert(not plugin:showPuzzle(plugin.store.records[2], "unstarted"))
+    assert(plugin:showPuzzle(plugin.store.records[1], "solved"), "Local unfinished progress takes precedence")
+    assert(not plugin:showPuzzle(nil, "solved") and plugin:showPuzzle(nil, "started"))
+    assert(plugin:showPuzzle({completed = true, marks = "#x#.##", syncConflict = {}}, "solved"),
+        "Conflicts must remain visible")
+    hide = UI:getTopmostVisibleWidget()
+    assert(hide.buttons[4][1].text == "Hide solved puzzles  ·  On")
+    hide.buttons[4][1].callback()
+    UI:close(UI:getTopmostVisibleWidget())
+    assert(not assert(Store.open(plugin.store.root)).settings.hideSolved)
+    assert(#plugin.library.item_table == 5 and plugin.home.counts.nonogram == 3)
+    assert(plugin.store.records[2].completed and plugin.store.records[2].marks == "#x#.##")
+    items = plugin.library.item_table
     local metadata = { difficulty = 3.75, quality = 4.25, solvability = 3 }
     local details = "WebPBN · Difficulty 3.75/5 · Quality 4.25/5 · Moderate lookahead"
     assert(items[3].details:find("Solvability unknown", 1, true))
@@ -1597,6 +1660,38 @@ local function testGameUI()
     assert(game.layout.cell == math.floor(29 * game.layout.scale))
     assert(game.layout.leftSlots == 3 and game.layout.leftEllipsis)
     assert(game.layout.topSlots == 3 and game.layout.topEllipsis)
+
+    -- Reveal hidden clues with both single-finger Pan and two-finger panning.
+    local original = game.board:marks()
+    game:moveViewport(1, 3)
+    game:onButton("pan")
+    local normal = game.layout
+    local function point(x, y) return Geom:new{ x = x, y = y, w = 0, h = 0 } end
+    local start = point(normal.gridX + 5, normal.gridY + 5)
+    local finish = point(start.x + 4 * normal.cell, start.y)
+    game:onGesture{ ges = "pan", start_pos = start, pos = finish }
+    game:onGesture{ ges = "pan_release", pos = finish }
+    assert(game.column == 1 and game.row == 1 and game.layout.leftReveal == 2)
+    assert(game.layout.gridX > normal.gridX and game.layout.topSlots == normal.topSlots)
+    UI:forceRePaint()
+    start = point(game.layout.gridX + 5, game.layout.gridY + 5)
+    finish = point(start.x, start.y + 2 * normal.cell)
+    game:onGesture{ ges = "two_finger_pan", start_pos = start, pos = finish }
+    game:onGesture{ ges = "two_finger_pan_release", pos = finish }
+    assert(game.layout.leftReveal == 2 and game.layout.topReveal == 2 and game.layout.gridY > normal.gridY)
+    UI:forceRePaint()
+    local BB = require("ffi/blitbuffer")
+    local pixels = BB.tostring(device.screen.bb)
+    game.frame = nil
+    UI:setDirty(game, "ui")
+    UI:forceRePaint()
+    assert(BB.tostring(device.screen.bb) == pixels, "Expanded clues differ from a full redraw")
+    start = point(game.layout.gridX + 5, game.layout.gridY + 5)
+    finish = point(start.x - 3 * normal.cell, start.y - 3 * normal.cell)
+    game:onGesture{ ges = "two_finger_pan", start_pos = start, pos = finish }
+    game:onGesture{ ges = "two_finger_pan_release", pos = finish }
+    assert(game.layout.leftReveal == 0 and game.layout.topReveal == 0 and game.row == 2 and game.column == 2)
+    assert(game.layout.gridX == normal.gridX and game.layout.gridY == normal.gridY and game.board:marks() == original)
     for zoom = 1, Viewport.minZoom, -1 do
         local before = game.layout.cell
         game:onButton("minus")
