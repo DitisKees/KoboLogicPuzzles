@@ -19,10 +19,22 @@ local function clueSlots(lines, limit, available)
     local slots = math.min(longest, limit, available)
     local ellipsis = longest > slots and available > 1
     if ellipsis then slots = math.min(slots + 1, available) end
-    return slots, ellipsis
+    return slots, ellipsis, longest
 end
 
-function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers)
+-- Extra panning first grows the gutter, then scrolls its clue window if the
+-- longest line cannot fit while leaving room for playable cells.
+local function revealClues(lines, limit, available, requested)
+    local base, ellipsis, longest = clueSlots(lines, limit, available)
+    local maximum = math.max(0, longest - base)
+    local reveal = clamp(requested or 0, 0, maximum)
+    if reveal == 0 then return base, ellipsis, 0, 0, maximum end
+    local slots = math.min(base + reveal, available, longest)
+    local shift = base + reveal - slots
+    return slots, longest > slots + shift and slots > 1, shift, reveal, maximum
+end
+
+function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers, leftReveal, topReveal)
     local scale = math.min(width, height) / 720
     local pad = math.max(5, math.floor(9 * scale))
     local button = math.max(32, math.floor(42 * scale))
@@ -48,11 +60,15 @@ function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers)
     local maxLeft = math.max(1, math.floor((availableW - math.min(4, puzzle.width) * cell) / step))
     local maxTop = math.max(1, math.floor((availableH - math.min(4, puzzle.height) * cell) / step))
     local leftSlots, leftEllipsis, topSlots, topEllipsis = 0, false, 0, false
+    local leftShift, topShift, maxLeftReveal, maxTopReveal = 0, 0, 0, 0
+    local actualLeftReveal, actualTopReveal = 0, 0
     if puzzle.game ~= "hashi" and puzzle.game ~= "fill-a-pix" and puzzle.game ~= "slitherlink"
         and puzzle.game ~= "nurikabe" and puzzle.game ~= "galaxies" and puzzle.game ~= "link-a-pix"
         and puzzle.game ~= "shikaku" and puzzle.game ~= "shakashaka" then
-        leftSlots, leftEllipsis = clueSlots(puzzle.rowClues, clueLimit, maxLeft)
-        topSlots, topEllipsis = clueSlots(puzzle.columnClues, clueLimit, maxTop)
+        leftSlots, leftEllipsis, leftShift, actualLeftReveal, maxLeftReveal =
+            revealClues(puzzle.rowClues, clueLimit, maxLeft, leftReveal)
+        topSlots, topEllipsis, topShift, actualTopReveal, maxTopReveal =
+            revealClues(puzzle.columnClues, clueLimit, maxTop, topReveal)
     end
     local gridX, gridY = sidePad + leftSlots * step, headerY + bridgeGutter + topSlots * step
     local columns = clamp(math.floor((availableW - leftSlots * step) / cell), 1, puzzle.width)
@@ -64,6 +80,9 @@ function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers)
         headerY = headerY, footerY = footerY, step = step, numberGutter = numberGutter,
         leftSlots = leftSlots, topSlots = topSlots,
         leftEllipsis = leftEllipsis, topEllipsis = topEllipsis,
+        leftShift = leftShift, topShift = topShift,
+        leftReveal = actualLeftReveal, topReveal = actualTopReveal,
+        maxLeftReveal = maxLeftReveal, maxTopReveal = maxTopReveal,
         gridX = gridX, gridY = gridY, columns = columns, rows = rows, cell = cell,
     }, self)
 end
