@@ -17,6 +17,7 @@ public static class Server
     public static void AddServices(WebApplicationBuilder builder)
     {
         var services = builder.Services;
+        RemoteAccess.AddServices(builder);
         services.AddProblemDetails();
         services.AddHealthChecks().AddCheck<StorageHealthCheck>("sqlite");
         services.AddOptions<WebPbnOptions>().BindConfiguration("WebPbn").ValidateDataAnnotations().ValidateOnStart();
@@ -216,6 +217,7 @@ public static class Server
             },
         });
 
+        RemoteAccess.Configure(app);
         app.UseDefaultFiles();
         app.UseStaticFiles();
         app.MapHealthChecks("/health");
