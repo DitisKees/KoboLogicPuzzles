@@ -2073,6 +2073,56 @@ local function testSlitherlinkRendering()
     bb:free()
 end
 
+local function testSlitherlinkFulfilledGuides()
+    local BB = require("ffi/blitbuffer")
+    local Render = require("kobologicpuzzles/slitherlinkrender")
+    local face = require("ui/font"):getFace("cfont", 12)
+    local bb = BB.new(112, 100, BB.TYPE_BB8)
+    local puzzle = {
+        vertices = { {x = 10, y = 20}, {x = 10, y = 60}, {x = 50, y = 20},
+            {x = 50, y = 60}, {x = 90, y = 20}, {x = 90, y = 60} },
+        edges = { {first = 0, second = 1}, {first = 0, second = 2}, {first = 1, second = 3},
+            {first = 2, second = 3}, {first = 2, second = 4}, {first = 3, second = 5},
+            {first = 4, second = 5} },
+        faces = { {x = 30, y = 40, clue = 1, edges = {0, 1, 2, 3}},
+            {x = 70, y = 40, clue = 2, edges = {3, 4, 5, 6}} },
+    }
+    local board = Slitherlink:new(puzzle, ".......")
+    local function paint() Render.paint(bb, board, 0, 0, 1, face) end
+    local function pixel(x, y) return bb:getPixel(x, y):getColor8().a end
+    paint()
+    local guide = pixel(30, 60)
+    assert(guide <= 0x66 and pixel(30, 59) == guide)
+    board:setMark(2, "#")
+    paint()
+    local faded = pixel(30, 60)
+    assert(faded > guide and faded < 0xFF and pixel(30, 59) == 0xFF,
+        "Undecided guides around fulfilled clues must be lighter and thinner")
+    assert(pixel(50, 40) == faded and pixel(49, 40) == 0xFF,
+        "A guide shared with an unfulfilled clue still must fade")
+    assert(pixel(70, 20) == guide and pixel(70, 19) == guide,
+        "Unrelated undecided guides must retain their contrast")
+    assert(pixel(30, 20) == 0 and board:marks() == ".#.....",
+        "Walls and underlying puzzle marks must remain unchanged")
+    board:setMark(3, "x")
+    paint()
+    assert(pixel(30, 60) == 0, "Crosses must remain black around fulfilled clues")
+    board:setMark(1, "#")
+    paint()
+    assert(pixel(50, 40) == guide, "Overfilled clues must not fade remaining guides")
+    assert(board:undoStroke())
+    paint()
+    assert(pixel(50, 40) == faded, "Undo must restore the fulfilled appearance")
+    assert(board:undoStroke())
+    assert(board:undoStroke())
+    paint()
+    assert(pixel(50, 40) == guide, "Undo must restore normal guides when a clue is unfulfilled")
+    puzzle.faces[2].clue = 0
+    paint()
+    assert(pixel(70, 20) == faded, "Zero clues also fulfill the fading rule")
+    bb:free()
+end
+
 local function testSlitherlinkUI()
     local puzzle = {
         id = "slitherlink-" .. string.rep("a", 64), game = "slitherlink", schemaVersion = 1,
@@ -2659,6 +2709,7 @@ testGameUI()
 testHashiUI()
 testFillAPixUI()
 testSlitherlinkRendering()
+testSlitherlinkFulfilledGuides()
 testSlitherlinkUI()
 testNurikabe()
 testGalaxiesRendering()
