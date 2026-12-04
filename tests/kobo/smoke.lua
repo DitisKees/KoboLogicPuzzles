@@ -774,6 +774,34 @@ local function testClueLayout()
     assert(dense.leftSlots > limited.leftSlots and dense.topSlots > limited.topSlots)
     assert(dense.rows >= 4 and dense.columns >= 4)
     assert(dense.gridY + dense.rows * dense.cell < dense.footerY - dense.status)
+
+    local Game = require("kobologicpuzzles/game")
+    local seenLeft, seenTop = {}, {}
+    for reveal = 0, 50 do
+        local l = Viewport:new(600, 360, puzzle, Viewport.maxZoom, 1, true, reveal, reveal)
+        assert(l.rows >= 4 and l.columns >= 4)
+        assert(l.gridX + l.columns * l.cell + l.numberGutter < l.width)
+        assert(l.gridY + l.rows * l.cell + l.numberGutter < l.footerY - l.status)
+        for slot = 1, l.leftSlots do
+            local _, index = Game.clueLabel(clues, slot, l.leftSlots, l.leftEllipsis, l.leftShift)
+            if index then seenLeft[index] = true end
+        end
+        for slot = 1, l.topSlots do
+            local _, index = Game.clueLabel(clues, slot, l.topSlots, l.topEllipsis, l.topShift)
+            if index then seenTop[index] = true end
+        end
+    end
+    for i = 1, #clues do
+        assert(seenLeft[i] and seenTop[i], "Every clue must be reachable by extended panning")
+    end
+    local expanded = Viewport:new(600, 360, puzzle, Viewport.maxZoom, 1, false, 50, 50)
+    assert(expanded.leftShift > 0 and expanded.topShift > 0)
+    assert(expanded.leftReveal == expanded.maxLeftReveal and expanded.topReveal == expanded.maxTopReveal)
+    local first = Game.clueLabel({1, 2, 3, 4}, 1, 3, false, 1)
+    assert(first == "1", "Earlier clues retain their original ordering")
+    local small = Viewport:new(600, 360, {width = 2, height = 2, rowClues = {{1}}, columnClues = {{1}}},
+        Viewport.defaultZoom, 5, false, 20, 20)
+    assert(small.leftReveal == 0 and small.topReveal == 0, "No overpan when no clues are hidden")
 end
 
 local function testPluginDiscovery()
@@ -1597,6 +1625,37 @@ local function testGameUI()
     assert(game.layout.cell == math.floor(29 * game.layout.scale))
     assert(game.layout.leftSlots == 3 and game.layout.leftEllipsis)
     assert(game.layout.topSlots == 3 and game.layout.topEllipsis)
+
+    -- Reveal hidden clues with both single-finger Pan and two-finger panning.
+    local original = game.board:marks()
+    game:moveViewport(1, 3)
+    game:onButton("pan")
+    local normal = game.layout
+    local function point(x, y) return Geom:new{ x = x, y = y, w = 0, h = 0 } end
+    local start = point(normal.gridX + 5, normal.gridY + 5)
+    local finish = point(start.x + 4 * normal.cell, start.y)
+    game:onGesture{ ges = "pan", start_pos = start, pos = finish }
+    game:onGesture{ ges = "pan_release", pos = finish }
+    assert(game.column == 1 and game.row == 1 and game.layout.leftReveal == 2)
+    assert(game.layout.gridX > normal.gridX and game.layout.topSlots == normal.topSlots)
+    UI:forceRePaint()
+    start = point(game.layout.gridX + 5, game.layout.gridY + 5)
+    finish = point(start.x, start.y + 2 * normal.cell)
+    game:onGesture{ ges = "two_finger_pan", start_pos = start, pos = finish }
+    game:onGesture{ ges = "two_finger_pan_release", pos = finish }
+    assert(game.layout.leftReveal == 2 and game.layout.topReveal == 2 and game.layout.gridY > normal.gridY)
+    UI:forceRePaint()
+    local BB = require("ffi/blitbuffer")
+    local pixels = BB.tostring(device.screen.bb)
+    game.frame = nil
+    UI:forceRePaint()
+    assert(BB.tostring(device.screen.bb) == pixels, "Expanded clues differ from a full redraw")
+    start = point(game.layout.gridX + 5, game.layout.gridY + 5)
+    finish = point(start.x - 3 * normal.cell, start.y - 3 * normal.cell)
+    game:onGesture{ ges = "two_finger_pan", start_pos = start, pos = finish }
+    game:onGesture{ ges = "two_finger_pan_release", pos = finish }
+    assert(game.layout.leftReveal == 0 and game.layout.topReveal == 0 and game.row == 2 and game.column == 2)
+    assert(game.layout.gridX == normal.gridX and game.layout.gridY == normal.gridY and game.board:marks() == original)
     for zoom = 1, Viewport.minZoom, -1 do
         local before = game.layout.cell
         game:onButton("minus")
