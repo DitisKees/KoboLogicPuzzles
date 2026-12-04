@@ -31,18 +31,39 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
     local detail = board.edgeSize * scale
     local screen = Device.screen
     local guide = detail >= 16 and 2 or 1
-    local thick = math.max(guide + 1, math.min(screen:scaleBySize(5), math.floor(detail / 12)))
+    -- Keep undecided guides legible on irregular grids; increase the contrast of marks instead.
+    local thick = math.max(guide + 2, math.min(math.max(5, screen:scaleBySize(7)), math.floor(detail / 8)))
     local dot = math.min(screen:scaleBySize(4), math.max(2, math.floor(detail / 14)))
-    local cross = math.min(screen:scaleBySize(7), math.max(3, math.floor(detail / 8)))
+    local cross = math.min(math.max(5, screen:scaleBySize(9)), math.max(5, math.floor(detail / 6)))
+    local stroke = math.max(2, math.min(3, math.floor(detail / 18)))
     local function endpoints(edge)
         local a, b = puzzle.vertices[edge.first + 1], puzzle.vertices[edge.second + 1]
         return originX + a.x * scale, originY + a.y * scale, originX + b.x * scale, originY + b.y * scale
     end
+    local function crossGeometry(x1, y1, x2, y2)
+        local dx, dy = x2 - x1, y2 - y1
+        local length = math.sqrt(dx * dx + dy * dy)
+        if length == 0 then return end
+        -- Individual edge lengths vary substantially on some tilings.
+        local size = math.min(cross, length / 4)
+        local gap = math.min(length * 0.45, size + stroke + 1)
+        return (x1 + x2) / 2, (y1 + y2) / 2, dx / length, dy / length, size, gap
+    end
     if not thumbnail then
         for i, edge in ipairs(puzzle.edges) do
-            if board.state[i] ~= "#" then
+            local mark = board.state[i]
+            if mark ~= "#" then
                 local x1, y1, x2, y2 = endpoints(edge)
-                line(bb, x1, y1, x2, y2, guide, BB.COLOR_GRAY_5)
+                if mark == "x" and face then
+                    local x, y, ux, uy, _, gap = crossGeometry(x1, y1, x2, y2)
+                    if x then
+                        -- Break only this guide, rather than erasing nearby edges or vertices.
+                        line(bb, x1, y1, x - ux * gap, y - uy * gap, 1, BB.COLOR_GRAY_9)
+                        line(bb, x + ux * gap, y + uy * gap, x2, y2, 1, BB.COLOR_GRAY_9)
+                    end
+                else
+                    line(bb, x1, y1, x2, y2, guide, BB.COLOR_GRAY_5)
+                end
             end
         end
         for _, vertex in ipairs(puzzle.vertices) do
@@ -50,17 +71,26 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
             bb:paintRect(x - math.floor(dot / 2), y - math.floor(dot / 2), dot, dot, BB.COLOR_GRAY_3)
         end
     end
+    if face then
+        for i, edge in ipairs(puzzle.edges) do
+            if board.state[i] == "x" then
+                local x1, y1, x2, y2 = endpoints(edge)
+                local x, y, ux, uy, size = crossGeometry(x1, y1, x2, y2)
+                if x then
+                    -- Arms are at 45 degrees to the edge, including diagonal edges.
+                    local ax, ay = (ux - uy) * size, (uy + ux) * size
+                    local bx, by = (ux + uy) * size, (uy - ux) * size
+                    line(bb, x - ax, y - ay, x + ax, y + ay, stroke, BB.COLOR_BLACK)
+                    line(bb, x - bx, y - by, x + bx, y + by, stroke, BB.COLOR_BLACK)
+                end
+            end
+        end
+    end
+    -- Walls are painted last so they stay continuous at shared vertices.
     for i, edge in ipairs(puzzle.edges) do
-        local mark = board.state[i]
-        if mark == "#" then
+        if board.state[i] == "#" then
             local x1, y1, x2, y2 = endpoints(edge)
             line(bb, x1, y1, x2, y2, thumbnail and 1 or thick, BB.COLOR_BLACK)
-        elseif mark == "x" and face then
-            local x1, y1, x2, y2 = endpoints(edge)
-            local x, y = (x1 + x2) / 2, (y1 + y2) / 2
-            local stroke = math.max(1, math.floor(dot / 2))
-            line(bb, x - cross, y - cross, x + cross, y + cross, stroke, BB.COLOR_BLACK)
-            line(bb, x - cross, y + cross, x + cross, y - cross, stroke, BB.COLOR_BLACK)
         end
     end
     if not face then return end
