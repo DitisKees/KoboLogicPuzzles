@@ -360,6 +360,66 @@ local function testQueueFilters()
     assert(result.added == 0 and not store.records[wrong.id] and err:find("invalid puzzle", 1, true))
 end
 
+local function testSecureApiTransport()
+    local TLS = require("kobologicpuzzles/tls")
+    local http = require("socket.http")
+    local socket = require("socket")
+    local trapper = require("ui/trapper")
+    local token = string.rep("a", 64)
+    local server = "https://puzzles.example.test"
+    assert(API.normalize(server .. "/api/v2/") == server)
+    assert(API.normalize("http://192.168.1.1:8080"))
+    assert(not API.normalize("https://user@puzzles.example.test"))
+    assert(not API.normalize("https://puzzles.example.test/../other"))
+    assert(not API.normalize("https://127.0.0.1"))
+    assert(TLS.origin("https://PUZZLES.example.test:443/foo") == server)
+    assert(TLS.origin(server .. ":8443") == server .. ":8443")
+    local function cert(name)
+        return { extensions = function() return { ["2.5.29.17"] = { dNSName = { name } } } end }
+    end
+    assert(TLS.certificateMatches(cert("puzzles.example.test"), "puzzles.example.test"))
+    assert(TLS.certificateMatches(cert("*.example.test"), "puzzles.example.test"))
+    assert(not TLS.certificateMatches(cert("*.example.test"), "a.puzzles.example.test"))
+    assert(not TLS.certificateMatches(cert("other.example.test"), "puzzles.example.test"))
+    local original = http.request
+    local status = 200
+    http.request = function(options)
+        assert(options.url == server .. "/api/v2/progress")
+        assert(options.headers.authorization == "Bearer " .. token)
+        assert(options.redirect == false and type(options.create) == "function")
+        options.sink('{"boards":[]}')
+        return 1, status
+    end
+    local passed, failure
+    trapper:wrap(function()
+        passed, failure = pcall(function()
+            assert(API.request(server, "GET", "/progress", nil, nil, token, pluginRoot .. "/ca-bundle.pem"))
+            local reply, errorMessage = API.request("http://puzzles.example.test", "GET", "/progress", nil, nil, token)
+            assert(not reply and errorMessage:find("HTTPS", 1, true))
+            status = 401
+            local _, _, code = API.request(server, "GET", "/progress", nil, nil, token, pluginRoot .. "/ca-bundle.pem")
+            assert(code == 401)
+            status = 302
+            local _, _, redirectCode = API.request(server, "GET", "/progress", nil, nil, token, pluginRoot .. "/ca-bundle.pem")
+            assert(redirectCode == 302)
+        end)
+    end)
+    for _ = 1, 160 do
+        if passed ~= nil then break end
+        UI:_checkTasks()
+        socket.sleep(0.025)
+    end
+    http.request = original
+    assert(passed, failure or "Secure transport subprocess did not return")
+
+    local store = assert(Store.open(home .. "/secure-token-test"))
+    assert(store:saveServerCredential(server, token))
+    local reopened = assert(Store.open(store.root))
+    assert(reopened:serverCredential().origin == server and reopened:serverCredential().token == token)
+    assert(reopened:clearServerCredential())
+    assert(not reopened:serverCredential())
+end
+
 local function testApiTransport()
     local http = require("socket.http")
     local json = require("json")
@@ -2863,6 +2923,7 @@ testHashiSync()
 testFillAPixRulesAndSync()
 testQueueFilters()
 testApiTransport()
+testSecureApiTransport()
 testPluginDiscovery()
 testPluginUpdate()
 testClueLayout()
