@@ -49,6 +49,29 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
         local gap = math.min(length * 0.45, size + stroke + 1)
         return (x1 + x2) / 2, (y1 + y2) / 2, dx / length, dy / length, size, gap
     end
+    -- A fulfilled clue excludes every remaining undecided edge, including a shared
+    -- edge next to an unfulfilled clue. Keep this a visual cue, not an automatic mark.
+    local fulfilledEdges, clueStates = {}, {}
+    if face then
+        for _, polygon in ipairs(puzzle.faces) do
+            local clue = polygon.clue
+            if clue then
+                local drawn, undecided = 0, 0
+                for _, index in ipairs(polygon.edges) do
+                    local mark = board.state[index + 1]
+                    if mark == "#" then drawn = drawn + 1
+                    elseif mark == "." then undecided = undecided + 1 end
+                end
+                local fulfilled = drawn == clue
+                clueStates[polygon] = { fulfilled = fulfilled, conflict = drawn > clue or drawn + undecided < clue }
+                if fulfilled then
+                    for _, index in ipairs(polygon.edges) do
+                        if board.state[index + 1] == "." then fulfilledEdges[index + 1] = true end
+                    end
+                end
+            end
+        end
+    end
     if not thumbnail then
         for i, edge in ipairs(puzzle.edges) do
             local mark = board.state[i]
@@ -61,6 +84,8 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
                         line(bb, x1, y1, x - ux * gap, y - uy * gap, 1, BB.COLOR_GRAY_9)
                         line(bb, x + ux * gap, y + uy * gap, x2, y2, 1, BB.COLOR_GRAY_9)
                     end
+                elseif fulfilledEdges[i] then
+                    line(bb, x1, y1, x2, y2, 1, BB.COLOR_GRAY_9)
                 else
                     line(bb, x1, y1, x2, y2, guide, BB.COLOR_GRAY_5)
                 end
@@ -100,14 +125,8 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
         if clue then
             local x, y = math.floor(originX + polygon.x * scale + 0.5), math.floor(originY + polygon.y * scale + 0.5)
             if x >= 0 and x < w and y >= 0 and y < h then
-                local drawn, undecided = 0, 0
-                for _, index in ipairs(polygon.edges) do
-                    local mark = board.state[index + 1]
-                    if mark == "#" then drawn = drawn + 1
-                    elseif mark == "." then undecided = undecided + 1 end
-                end
-                local conflict = drawn > clue or drawn + undecided < clue
-                local fulfilled = drawn == clue
+                local state = clueStates[polygon]
+                local conflict, fulfilled = state.conflict, state.fulfilled
                 local label = tostring(clue)
                 local size = RenderText:sizeUtf8Text(0, false, face, label, true, not fulfilled)
                 local left = x - math.floor(size.x / 2)
