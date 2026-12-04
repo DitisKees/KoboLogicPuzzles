@@ -111,8 +111,7 @@ internal sealed class TestDatabase : IDisposable
 
     public void Dispose()
     {
-        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path, ForeignKeys = true }.ToString());
-        SqliteConnection.ClearPool(connection);
+        SqliteConnection.ClearAllPools();
         directory.Delete(recursive: true);
     }
 }
