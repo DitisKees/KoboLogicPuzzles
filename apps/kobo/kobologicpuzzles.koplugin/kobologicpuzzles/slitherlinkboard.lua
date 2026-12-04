@@ -134,6 +134,65 @@ function Slitherlink:new(puzzle, marks)
     return board
 end
 
+-- Derive wall components solely from player marks. Cache until an edit/undo/redo.
+function Slitherlink:apply(changes, key)
+    self.wallGraph = nil
+    return EdgeHistory.apply(self, changes, key)
+end
+
+local function componentLabel(n)
+    local label = ""
+    repeat
+        n = n - 1
+        label = string.char(65 + n % 26) .. label
+        n = math.floor(n / 26)
+    until n == 0
+    return label
+end
+
+function Slitherlink:wallComponents()
+    if self.wallGraph then return self.wallGraph end
+    local incident, byEdge, components = {}, {}, {}
+    local edges = self.puzzle.edges
+    for i, edge in ipairs(edges) do
+        if self.state[i] == "#" then
+            local a, b = edge.first + 1, edge.second + 1
+            incident[a], incident[b] = incident[a] or {}, incident[b] or {}
+            table.insert(incident[a], i)
+            table.insert(incident[b], i)
+        end
+    end
+    for i, edge in ipairs(edges) do
+        if self.state[i] == "#" and not byEdge[i] then
+            local component = { label = componentLabel(#components + 1), edgeCount = 0, endpoints = {}, junctions = {} }
+            components[#components + 1] = component
+            local queue, visited, head = {edge.first + 1}, {[edge.first + 1] = true}, 1
+            while head <= #queue do
+                local vertex = queue[head]
+                head = head + 1
+                local links = incident[vertex]
+                if #links == 1 then component.endpoints[#component.endpoints + 1] = vertex
+                elseif #links > 2 then component.junctions[#component.junctions + 1] = vertex end
+                for _, index in ipairs(links) do
+                    if not byEdge[index] then
+                        byEdge[index] = component
+                        component.edgeCount = component.edgeCount + 1
+                        local e = edges[index]
+                        local other = e.first + 1 == vertex and e.second + 1 or e.first + 1
+                        if not visited[other] then
+                            visited[other] = true
+                            queue[#queue + 1] = other
+                        end
+                    end
+                end
+            end
+            component.closed = #component.endpoints == 0 and #component.junctions == 0
+        end
+    end
+    self.wallGraph = { components = components, byEdge = byEdge }
+    return self.wallGraph
+end
+
 function Slitherlink:isComplete()
     if self.completed == nil then self.completed = complete(self.puzzle, self.state) end
     return self.completed
