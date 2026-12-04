@@ -72,6 +72,41 @@ jobs:
           KO_MULTIUSER: '1'
         run: |
           export KO_HOME="$(mktemp -d)"
+          # Private test CA and loopback TLS fixture; no external DNS or live credentials.
+          fixture="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Puzzle test CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' -keyout "$fixture/ca.key" -out "$fixture/ca.pem"
+          openssl req -new -newkey rsa:2048 -nodes -subj '/CN=puzzles.example.test' \
+            -keyout "$fixture/server.key" -out "$fixture/server.csr"
+          printf '%s\n' 'subjectAltName=DNS:puzzles.example.test' 'extendedKeyUsage=serverAuth' \
+            'basicConstraints=critical,CA:FALSE' > "$fixture/extensions"
+          openssl x509 -req -in "$fixture/server.csr" -CA "$fixture/ca.pem" -CAkey "$fixture/ca.key" \
+            -CAcreateserial -days 1 -extfile "$fixture/extensions" -out "$fixture/server.pem"
+          openssl x509 -req -in "$fixture/server.csr" -CA "$fixture/ca.pem" -CAkey "$fixture/ca.key" \
+            -CAserial "$fixture/ca.srl" -days 0 -extfile "$fixture/extensions" -out "$fixture/expired.pem"
+          sleep 1
+          if openssl x509 -checkend 0 -noout -in "$fixture/expired.pem"; then exit 1; fi
+          printf '%s\n' '127.0.0.1 puzzles.example.test wrong.example.test' | sudo tee -a /etc/hosts >/dev/null
+          python3 "$GITHUB_WORKSPACE/tests/kobo/tls_fixture.py" "$fixture/server.pem" "$fixture/server.key" &
+          fixture_pid=$!
+          python3 "$GITHUB_WORKSPACE/tests/kobo/tls_fixture.py" "$fixture/expired.pem" "$fixture/server.key" --port 9444 &
+          expired_pid=$!
+          trap 'kill "$fixture_pid" "$expired_pid" 2>/dev/null || true; rm -rf "$fixture"' EXIT
+          export PUZZLE_TLS_TEST_CA="$fixture/ca.pem"
+          # Wait for the loopback fixture to accept a correctly authenticated request.
+          curl --noproxy '*' --cacert "$PUZZLE_TLS_TEST_CA" --retry 10 --retry-delay 1 --retry-connrefused \
+            --fail --silent --show-error -H "Authorization: Bearer $(printf 'a%.0s' {1..64})" \
+            https://puzzles.example.test:9443/api/v2/progress >/dev/null
+          # Verify the expired fixture is listening, without disabling TLS validation.
+          python3 -c 'import socket,time
+          for _ in range(20):
+              try:
+                  socket.create_connection(("127.0.0.1", 9444), timeout=1).close()
+                  break
+              except OSError:
+                  time.sleep(0.25)
+          else:
+              raise SystemExit("Expired TLS fixture did not start")'
           ./luajit "$GITHUB_WORKSPACE/tests/kobo/smoke.lua" "$RUNNER_TEMP/kobo-plugin/kobologicpuzzles.koplugin"
 
       - name: Upload the installable ZIP

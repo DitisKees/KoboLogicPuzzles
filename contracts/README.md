@@ -2,7 +2,7 @@
 
 ## Version 2
 
-Kobo Logic Puzzles uses `/api/v2`. Nonogram definitions and saves use their WebPBN IDs in SQLite. The API exposes those IDs with the `nonogram-webpbn-` prefix.
+Kobo Logic Puzzles uses `/api/v2`. In optional Token deployment mode, every client endpoint requires `Authorization: Bearer <64-character-hex-device-token>` over HTTPS through a trusted reverse proxy. Invalid or missing tokens return 401; rate limits return 429 with Retry-After. The dashboard, status and health routes are on a separate private management listener. See [secure remote access](../apps/server/SECURE-REMOTE-ACCESS.md). The default trusted LAN mode remains unauthenticated. Nonogram definitions and saves use their WebPBN IDs in SQLite. The API exposes those IDs with the `nonogram-webpbn-` prefix.
 
 | Method and path | Purpose |
 | --- | --- |

@@ -1,0 +1,47 @@
+# Standalone secure alternative to compose.example.yaml. Do not run both against one volume.
+name: kobo-logic-puzzles
+services:
+  server:
+    image: ${KOBOLOGICPUZZLES_IMAGE:-ghcr.io/ditiskees/kobologicpuzzles:latest}
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080;8081"
+      Authentication__Mode: "Token"
+      Authentication__ManagementPort: "8081"
+      Authentication__TokenFile: "/run/secrets/puzzle_tokens"
+      Storage__DatabasePath: "/data/kobologicpuzzles.db"
+      CatalogRefresh__Enabled: "true"
+      # Copy any existing custom source, generator and filter settings here.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:8081:8081"
+    networks:
+      default: {}
+      proxy:
+        aliases:
+          - puzzle-server
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "3", "--output", "/dev/null", "http://127.0.0.1:8081/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    volumes:
+      - data:/data
+      - type: bind
+        source: ${PUZZLE_TOKEN_FILE:-./puzzle_tokens}
+        target: /run/secrets/puzzle_tokens
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  data:
+    name: ${KOBOLOGICPUZZLES_VOLUME:-kobo-kobologicpuzzles-data}
+    external: true
+networks:
+  proxy:
+    name: ${PUZZLE_PROXY_NETWORK:-puzzle-proxy}
+    external: true

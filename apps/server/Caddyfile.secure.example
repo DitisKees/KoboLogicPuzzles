@@ -1,0 +1,30 @@
+# Import into the existing official Caddy configuration. Replace the hostname.
+puzzles.myhome.duckdns.org {
+    @read {
+        method GET
+        path /api/v2/capabilities /api/v2/puzzles /api/v2/puzzles/metadata /api/v2/progress /api/v2/restore
+    }
+    @definition {
+        method GET
+        path_regexp definition ^/api/v2/puzzles/[^/]+$
+    }
+    @write {
+        method POST
+        path /api/v2/offline-queue /api/v2/progress /api/v2/progress/read
+    }
+    handle @read {
+        reverse_proxy puzzle-server:8080
+    }
+    handle @definition {
+        reverse_proxy puzzle-server:8080
+    }
+    handle @write {
+        request_body {
+            max_size 16MB
+        }
+        reverse_proxy puzzle-server:8080
+    }
+    handle {
+        respond 404
+    }
+}

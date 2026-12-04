@@ -360,6 +360,88 @@ local function testQueueFilters()
     assert(result.added == 0 and not store.records[wrong.id] and err:find("invalid puzzle", 1, true))
 end
 
+local function testSecureApiTransport()
+    local TLS = require("kobologicpuzzles/tls")
+    local http = require("socket.http")
+    local socket = require("socket")
+    local trapper = require("ui/trapper")
+    local token = string.rep("a", 64)
+    local server = "https://puzzles.example.test"
+    assert(API.normalize(server .. "/api/v2/") == server)
+    assert(API.normalize("http://192.168.1.1:8080"))
+    assert(not API.normalize("https://user@puzzles.example.test"))
+    assert(not API.normalize("https://puzzles.example.test/../other"))
+    assert(not API.normalize("https://127.0.0.1"))
+    assert(TLS.origin("https://PUZZLES.example.test:443/foo") == server)
+    assert(TLS.origin(server .. ":8443") == server .. ":8443")
+    local function cert(name)
+        return { extensions = function() return { ["2.5.29.17"] = { dNSName = { name } } } end }
+    end
+    assert(TLS.certificateMatches(cert("puzzles.example.test"), "puzzles.example.test"))
+    assert(TLS.certificateMatches(cert("*.example.test"), "puzzles.example.test"))
+    assert(not TLS.certificateMatches(cert("*.example.test"), "a.puzzles.example.test"))
+    assert(not TLS.certificateMatches(cert("other.example.test"), "puzzles.example.test"))
+    local original = http.request
+    local status = 200
+    http.request = function(options)
+        assert(options.url == server .. "/api/v2/progress")
+        assert(options.headers.authorization == "Bearer " .. token)
+        assert(options.redirect == false and type(options.create) == "function")
+        options.sink('{"boards":[]}')
+        return 1, status
+    end
+    local passed, failure
+    trapper:wrap(function()
+        passed, failure = pcall(function()
+            assert(API.request(server, "GET", "/progress", nil, nil, token, pluginRoot .. "/ca-bundle.pem"))
+            local reply, errorMessage = API.request("http://puzzles.example.test", "GET", "/progress", nil, nil, token)
+            assert(not reply and errorMessage:find("HTTPS", 1, true))
+            status = 401
+            local _, _, code = API.request(server, "GET", "/progress", nil, nil, token, pluginRoot .. "/ca-bundle.pem")
+            assert(code == 401)
+            status = 302
+            local _, _, redirectCode = API.request(server, "GET", "/progress", nil, nil, token, pluginRoot .. "/ca-bundle.pem")
+            assert(redirectCode == 302)
+        end)
+    end)
+    for _ = 1, 160 do
+        if passed ~= nil then break end
+        UI:_checkTasks()
+        socket.sleep(0.025)
+    end
+    http.request = original
+    assert(passed, failure or "Secure transport subprocess did not return")
+
+    local fixtureCA = os.getenv("PUZZLE_TLS_TEST_CA")
+    if fixtureCA then
+        passed, failure = nil, nil
+        trapper:wrap(function()
+            passed, failure = pcall(function()
+                local validURL = server .. ":9443"
+                assert(API.request(validURL, "GET", "/progress", nil, nil, token, fixtureCA))
+                local invalid, _, code = API.request(validURL, "GET", "/progress", nil, nil, string.rep("b", 64), fixtureCA)
+                assert(not invalid and code == 401)
+                assert(not API.request("https://wrong.example.test:9443", "GET", "/progress", nil, nil, token, fixtureCA))
+                assert(not API.request(validURL, "GET", "/progress", nil, nil, token, pluginRoot .. "/ca-bundle.pem"))
+                assert(not API.request(server .. ":9444", "GET", "/progress", nil, nil, token, fixtureCA))
+            end)
+        end)
+        for _ = 1, 400 do
+            if passed ~= nil then break end
+            UI:_checkTasks()
+            socket.sleep(0.025)
+        end
+        assert(passed, failure or "TLS integration subprocess did not return")
+    end
+
+    local store = assert(Store.open(home .. "/secure-token-test"))
+    assert(store:saveServerCredential(server, token))
+    local reopened = assert(Store.open(store.root))
+    assert(reopened:serverCredential().origin == server and reopened:serverCredential().token == token)
+    assert(reopened:clearServerCredential())
+    assert(not reopened:serverCredential())
+end
+
 local function testApiTransport()
     local http = require("socket.http")
     local json = require("json")
@@ -1366,17 +1448,44 @@ local function testGameUI()
         input._input_widget:setText(value)
         input.buttons[1][2].callback()
     end
-    settings.buttons[1][1].callback()
+    local function settingsButton(dialog, label)
+        for _, row in ipairs(dialog.buttons) do
+            for _, button in ipairs(row) do
+                if button.text:sub(1, #label) == label then return button end
+            end
+        end
+        error("Settings button not found: " .. label)
+    end
+    settingsButton(settings, "Home server URL").callback()
     enterValue("Home server URL", "http://example.test:8080")
     assert(plugin.store.settings.server == "http://example.test:8080" and UI:getTopmostVisibleWidget() == plugin.home)
+    assert(not plugin:saveApiToken(string.rep("a", 64)), "Do not store tokens for HTTP")
+    homeButton(plugin, "settings").callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Home server URL").callback()
+    enterValue("Home server URL", "https://puzzles.example.test")
+    local token = string.rep("a", 64)
+    local file = assert(io.open(plugin.store.root .. "/server-token.txt", "wb"))
+    file:write(token .. "\n")
+    file:close()
+    plugin:importApiToken()
+    assert(plugin.store:serverCredential().token == token)
+    assert(not io.open(plugin.store.root .. "/server-token.txt", "rb"))
+    UI:close(UI:getTopmostVisibleWidget())
+    homeButton(plugin, "settings").callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Home server URL").callback()
+    enterValue("Home server URL", "https://other.example.test")
+    assert(not plugin.store:serverCredential(), "Origin change must clear credential")
+    homeButton(plugin, "settings").callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Home server URL").callback()
+    enterValue("Home server URL", "http://example.test:8080")
     assert(plugin.store.settings.clueLimit == Viewport.defaultClueLimit)
     local checked
     plugin.checkPluginUpdate = function() checked = true end
     homeButton(plugin, "settings").callback()
-    UI:getTopmostVisibleWidget().buttons[2][1].callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Update plugin").callback()
     assert(checked and UI:getTopmostVisibleWidget() == plugin.home)
     homeButton(plugin, "settings").callback()
-    UI:getTopmostVisibleWidget().buttons[3][1].callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Autosave interval").callback()
     enterValue("Autosave interval in minutes", "0")
     assert(UI:getTopmostVisibleWidget().text:find("Enter a whole number", 1, true))
     UI:close(UI:getTopmostVisibleWidget())
@@ -1468,8 +1577,8 @@ local function testGameUI()
     assert(items[5].mandatory == "3×2  83%  Solved" and plugin.library.item_group[5].thumbnail.preview)
     plugin:settings()
     local hide = UI:getTopmostVisibleWidget()
-    assert(hide.buttons[4][1].text == "Hide solved puzzles  ·  Off")
-    hide.buttons[4][1].callback()
+    assert(settingsButton(hide, "Hide solved puzzles").text == "Hide solved puzzles  ·  Off")
+    settingsButton(hide, "Hide solved puzzles").callback()
     assert(assert(Store.open(plugin.store.root)).settings.hideSolved)
     assert(#plugin.library.item_table == 4 and plugin.home.counts.nonogram == 2)
     assert(not plugin:showPuzzle(plugin.store.records[2], "unstarted"))
@@ -1478,8 +1587,8 @@ local function testGameUI()
     assert(plugin:showPuzzle({completed = true, marks = "#x#.##", syncConflict = {}}, "solved"),
         "Conflicts must remain visible")
     hide = UI:getTopmostVisibleWidget()
-    assert(hide.buttons[4][1].text == "Hide solved puzzles  ·  On")
-    hide.buttons[4][1].callback()
+    assert(settingsButton(hide, "Hide solved puzzles").text == "Hide solved puzzles  ·  On")
+    settingsButton(hide, "Hide solved puzzles").callback()
     UI:close(UI:getTopmostVisibleWidget())
     assert(not assert(Store.open(plugin.store.root)).settings.hideSolved)
     assert(#plugin.library.item_table == 5 and plugin.home.counts.nonogram == 3)
@@ -2863,6 +2972,7 @@ testHashiSync()
 testFillAPixRulesAndSync()
 testQueueFilters()
 testApiTransport()
+testSecureApiTransport()
 testPluginDiscovery()
 testPluginUpdate()
 testClueLayout()

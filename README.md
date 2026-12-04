@@ -61,7 +61,7 @@ docker exec kobo-logic-puzzles dotnet KoboLogicPuzzles.Server.dll refresh
 
 The local equivalent is `dotnet run --project apps/server -- refresh`. Set `CatalogRefresh__Enabled=false` to run in manual-only mode.
 
-The API is intended for a trusted home LAN. See the [API and client sync formats](contracts/README.md).
+The default LAN deployment is unauthenticated and must never be exposed to the internet. For remote synchronization use the [secure HTTPS deployment guide](apps/server/SECURE-REMOTE-ACCESS.md), including device tokens, a restricted reverse proxy and optional Pi-hole split DNS. See the [API and client sync formats](contracts/README.md).
 
 ## GrandGames collections
 

@@ -12,7 +12,10 @@ internal static class GameApi
 {
     public static void MapEndpoints(WebApplication app)
     {
-        var api = app.MapGroup("/api/v2");
+        var api = app.MapGroup("/api/v2").WithMetadata(new PuzzleClientEndpoint());
+        if (app.Services.GetRequiredService<RemoteAccess>().Enabled)
+            api.RequireAuthorization(RemoteAccess.Policy);
+        var management = app.MapGroup("/api/v2");
         api.MapGet("/capabilities", (HashiGenerationOptions options, SlitherlinkOptions slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, PuzzleStore store) =>
         {
             var sources = store.ListSlitherlinkSources();
@@ -70,13 +73,13 @@ internal static class GameApi
             Dictionary<string, PuzzleSource> Sources(string game) => catalog.Where(row => row.Game == game && (row.Total > 0 || row.Source == "webpbn"))
                 .ToDictionary(row => row.Source, row => new PuzzleSource(row.SourceName, row.SourceKind), StringComparer.Ordinal);
         });
-        api.MapGet("/link-a-pix/status", (LinkAPixCollections collections) => collections.Status());
-        api.MapGet("/puzzle-team/status", (PuzzleTeamCollections collections) => collections.Status());
-        api.MapGet("/hashi/status", (HashiInventory inventory) => inventory.GetStatus());
-        api.MapGet("/slitherlink/status", (SlitherlinkInventory inventory) => inventory.GetStatus());
-        api.MapGet("/nurikabe/status", (NurikabeInventory inventory) => inventory.GetStatus());
-        api.MapGet("/tents/status", (PlacementInventory inventory) => inventory.GetStatus(PuzzleGame.Tents));
-        api.MapGet("/battleships/status", (PlacementInventory inventory) => inventory.GetStatus(PuzzleGame.Battleships));
+        management.MapGet("/link-a-pix/status", (LinkAPixCollections collections) => collections.Status());
+        management.MapGet("/puzzle-team/status", (PuzzleTeamCollections collections) => collections.Status());
+        management.MapGet("/hashi/status", (HashiInventory inventory) => inventory.GetStatus());
+        management.MapGet("/slitherlink/status", (SlitherlinkInventory inventory) => inventory.GetStatus());
+        management.MapGet("/nurikabe/status", (NurikabeInventory inventory) => inventory.GetStatus());
+        management.MapGet("/tents/status", (PlacementInventory inventory) => inventory.GetStatus(PuzzleGame.Tents));
+        management.MapGet("/battleships/status", (PlacementInventory inventory) => inventory.GetStatus(PuzzleGame.Battleships));
 
         api.MapGet("/puzzles", (GameCatalog catalog, string? game, int? width, int? height, string? difficulty, string? solvability,
             string? widthFilter, string? heightFilter, string? difficultyFilter, string? solvabilityFilter, string? sizeFilter,

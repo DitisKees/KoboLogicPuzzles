@@ -17,6 +17,7 @@ public static class Server
     public static void AddServices(WebApplicationBuilder builder)
     {
         var services = builder.Services;
+        RemoteAccess.AddServices(builder);
         services.AddProblemDetails();
         services.AddHealthChecks().AddCheck<StorageHealthCheck>("sqlite");
         services.AddOptions<WebPbnOptions>().BindConfiguration("WebPbn").ValidateDataAnnotations().ValidateOnStart();
@@ -210,12 +211,14 @@ public static class Server
         {
             StatusCodeSelector = exception => exception switch
             {
+                BadHttpRequestException badRequest => badRequest.StatusCode,
                 HttpRequestException or InvalidDataException => StatusCodes.Status502BadGateway,
                 TimeoutException or OperationCanceledException => StatusCodes.Status504GatewayTimeout,
                 _ => StatusCodes.Status500InternalServerError,
             },
         });
 
+        RemoteAccess.Configure(app);
         app.UseDefaultFiles();
         app.UseStaticFiles();
         app.MapHealthChecks("/health");

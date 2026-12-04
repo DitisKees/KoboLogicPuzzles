@@ -11,3 +11,8 @@ TestResults/
 .vs/
 *.user
 .DS_Store
+
+# Remote access credentials (never commit these)
+puzzle_tokens
+server-token.txt
+server-credential.json*
