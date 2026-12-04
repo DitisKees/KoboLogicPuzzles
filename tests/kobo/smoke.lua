@@ -1447,17 +1447,25 @@ local function testGameUI()
         input._input_widget:setText(value)
         input.buttons[1][2].callback()
     end
-    settings.buttons[1][1].callback()
+    local function settingsButton(dialog, label)
+        for _, row in ipairs(dialog.buttons) do
+            for _, button in ipairs(row) do
+                if button.text:sub(1, #label) == label then return button end
+            end
+        end
+        error("Settings button not found: " .. label)
+    end
+    settingsButton(settings, "Home server URL").callback()
     enterValue("Home server URL", "http://example.test:8080")
     assert(plugin.store.settings.server == "http://example.test:8080" and UI:getTopmostVisibleWidget() == plugin.home)
     assert(plugin.store.settings.clueLimit == Viewport.defaultClueLimit)
     local checked
     plugin.checkPluginUpdate = function() checked = true end
     homeButton(plugin, "settings").callback()
-    UI:getTopmostVisibleWidget().buttons[2][1].callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Update plugin").callback()
     assert(checked and UI:getTopmostVisibleWidget() == plugin.home)
     homeButton(plugin, "settings").callback()
-    UI:getTopmostVisibleWidget().buttons[3][1].callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Autosave interval").callback()
     enterValue("Autosave interval in minutes", "0")
     assert(UI:getTopmostVisibleWidget().text:find("Enter a whole number", 1, true))
     UI:close(UI:getTopmostVisibleWidget())
@@ -1549,8 +1557,8 @@ local function testGameUI()
     assert(items[5].mandatory == "3×2  83%  Solved" and plugin.library.item_group[5].thumbnail.preview)
     plugin:settings()
     local hide = UI:getTopmostVisibleWidget()
-    assert(hide.buttons[4][1].text == "Hide solved puzzles  ·  Off")
-    hide.buttons[4][1].callback()
+    assert(settingsButton(hide, "Hide solved puzzles").text == "Hide solved puzzles  ·  Off")
+    settingsButton(hide, "Hide solved puzzles").callback()
     assert(assert(Store.open(plugin.store.root)).settings.hideSolved)
     assert(#plugin.library.item_table == 4 and plugin.home.counts.nonogram == 2)
     assert(not plugin:showPuzzle(plugin.store.records[2], "unstarted"))
@@ -1559,8 +1567,8 @@ local function testGameUI()
     assert(plugin:showPuzzle({completed = true, marks = "#x#.##", syncConflict = {}}, "solved"),
         "Conflicts must remain visible")
     hide = UI:getTopmostVisibleWidget()
-    assert(hide.buttons[4][1].text == "Hide solved puzzles  ·  On")
-    hide.buttons[4][1].callback()
+    assert(settingsButton(hide, "Hide solved puzzles").text == "Hide solved puzzles  ·  On")
+    settingsButton(hide, "Hide solved puzzles").callback()
     UI:close(UI:getTopmostVisibleWidget())
     assert(not assert(Store.open(plugin.store.root)).settings.hideSolved)
     assert(#plugin.library.item_table == 5 and plugin.home.counts.nonogram == 3)
