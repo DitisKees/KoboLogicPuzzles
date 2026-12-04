@@ -1648,6 +1648,7 @@ local function testGameUI()
     local BB = require("ffi/blitbuffer")
     local pixels = BB.tostring(device.screen.bb)
     game.frame = nil
+    UI:setDirty(game, "ui")
     UI:forceRePaint()
     assert(BB.tostring(device.screen.bb) == pixels, "Expanded clues differ from a full redraw")
     start = point(game.layout.gridX + 5, game.layout.gridY + 5)
