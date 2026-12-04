@@ -139,7 +139,7 @@ function Store:serverCredential()
 end
 
 function Store:saveServerCredential(origin, token)
-    return write(self.root .. "/server-credential.json", { origin = origin, token = token })
+    return write(self.root .. "/server-credential.json", { format = 1, origin = origin, token = token })
 end
 
 function Store:clearServerCredential()
