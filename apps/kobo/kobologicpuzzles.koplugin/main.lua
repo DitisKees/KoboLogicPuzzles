@@ -58,11 +58,21 @@ function LogicPuzzles:addToMainMenu(menu_items)
     }
 end
 
+-- A display preference only; never filter the underlying store or sync queue.
+function LogicPuzzles:showPuzzle(record, serverStatus)
+    if not self.store.settings.hideSolved then return true end
+    if record and record.syncConflict then return true end
+    if record and record.marks then return not record.completed end
+    return serverStatus ~= "solved"
+end
+
 function LogicPuzzles:homeStatus()
     local counts = {}
-    for id in pairs(self.store.records) do
-        local game = Puzzle.game(id)
-        counts[game] = (counts[game] or 0) + 1
+    for id, record in pairs(self.store.records) do
+        if self:showPuzzle(record) then
+            local game = Puzzle.game(id)
+            counts[game] = (counts[game] or 0) + 1
+        end
     end
     local resume = self.store.records[self.store.settings.lastPlayedId]
     if not resume or not resume.marks or resume.completed then
@@ -118,43 +128,49 @@ function LogicPuzzles:libraryItems(game)
         { text = "Game settings", callback = function() self:gameSettings(game) end },
     }
     for _, record in ipairs(self.store:list(game)) do
-        local puzzle = record.puzzle
-        local progressLabel
-        if game ~= "nonogram" and not record.marks then
-            progressLabel = "Not started"
-        elseif game ~= "nonogram" and record.completed then
-            progressLabel = "Solved"
-        else
-            local marks = record.marks or ""
-            local placed, total
-            if game == "hashi" then
-                placed, total = Puzzle.rules(puzzle.id).bridgeTotals(puzzle, marks)
-            elseif game == "slitherlink" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game) then
-                placed, total = Puzzle.rules(puzzle.id).progress(puzzle, marks)
+        if self:showPuzzle(record) then
+            local puzzle = record.puzzle
+            local progressLabel
+            if game ~= "nonogram" and not record.marks then
+                progressLabel = "Not started"
+            elseif game ~= "nonogram" and record.completed then
+                progressLabel = "Solved"
             else
-                local _, marked = marks:gsub("[#x]", "")
-                placed, total = marked, puzzle.width * puzzle.height
+                local marks = record.marks or ""
+                local placed, total
+                if game == "hashi" then
+                    placed, total = Puzzle.rules(puzzle.id).bridgeTotals(puzzle, marks)
+                elseif game == "slitherlink" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game) then
+                    placed, total = Puzzle.rules(puzzle.id).progress(puzzle, marks)
+                else
+                    local _, marked = marks:gsub("[#x]", "")
+                    placed, total = marked, puzzle.width * puzzle.height
+                end
+                local progress = math.min(100, math.floor(100 * placed / total))
+                progressLabel = placed > 0 and progress == 0 and "<1%" or progress .. "%"
+                if record.completed then progressLabel = progressLabel .. "  Solved" end
             end
-            local progress = math.min(100, math.floor(100 * placed / total))
-            progressLabel = placed > 0 and progress == 0 and "<1%" or progress .. "%"
-            if record.completed then progressLabel = progressLabel .. "  Solved" end
+            items[#items + 1] = {
+                text = Puzzle.title(puzzle),
+                details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
+                mandatory = game == "slitherlink" and string.format("%d cells  %s", puzzle.metadata.faceCount, progressLabel)
+                    or string.format("%d×%d  %s", puzzle.width, puzzle.height, progressLabel),
+                preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or game == "shakashaka" or Puzzle.isPlacement(game)) and record,
+                callback = function()
+                    local current = self.store.records[puzzle.id]
+                    if current and current.syncConflict then self:reviewConflict(puzzle.id)
+                    else self:showGame(puzzle.id) end
+                end,
+                hold_callback = function() self:deleteLocalPuzzle(puzzle.id) end,
+            }
+            if record.syncConflict then items[#items].mandatory = "Sync conflict" end
         end
-        items[#items + 1] = {
-            text = Puzzle.title(puzzle),
-            details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
-            mandatory = game == "slitherlink" and string.format("%d cells  %s", puzzle.metadata.faceCount, progressLabel)
-                or string.format("%d×%d  %s", puzzle.width, puzzle.height, progressLabel),
-            preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or game == "shakashaka" or Puzzle.isPlacement(game)) and record,
-            callback = function()
-                local current = self.store.records[puzzle.id]
-                if current and current.syncConflict then self:reviewConflict(puzzle.id)
-                else self:showGame(puzzle.id) end
-            end,
-            hold_callback = function() self:deleteLocalPuzzle(puzzle.id) end,
-        }
-        if record.syncConflict then items[#items].mandatory = "Sync conflict" end
     end
-    if #items == 2 then items[#items + 1] = { text = "No offline puzzles yet", select_enabled = false } end
+    if #items == 2 then
+        local message = self.store.settings.hideSolved and #self.store:list(game) > 0
+            and "No unsolved offline puzzles" or "No offline puzzles yet"
+        items[#items + 1] = { text = message, select_enabled = false }
+    end
     return items
 end
 
@@ -481,6 +497,15 @@ function LogicPuzzles:settings()
                         return self.store:updateSettings({ autosaveMinutes = minutes })
                     end)
             end }},
+            {{ text = "Hide solved puzzles  ·  " .. (self.store.settings.hideSolved and "On" or "Off"),
+                callback = function()
+                    UIManager:close(dialog)
+                    local ok, err = self.store:updateSettings({ hideSolved = not self.store.settings.hideSolved })
+                    if not ok then return notice(tostring(err)) end
+                    self:updateHome()
+                    self:updateLibrary()
+                    self:settings()
+                end }},
             {{ text = "Close", callback = function() UIManager:close(dialog) end }},
         },
     }
@@ -698,25 +723,27 @@ function LogicPuzzles:browse(beforeId, beforeSolved)
                 return notice("The server returned an invalid catalog entry.")
             end
             local record = self.store.records[id]
-            local hasBackup = puzzle.status == "solved" or puzzle.status == "started"
-            local status = ""
-            if record and record.marks then
-                status = record.completed and "  Solved" or "  In progress"
-            elseif hasBackup then
-                status = puzzle.status == "solved" and "  Solved" or "  In progress"
-            elseif record then
-                status = "  Offline"
+            if self:showPuzzle(record, puzzle.status) then
+                local hasBackup = puzzle.status == "solved" or puzzle.status == "started"
+                local status = ""
+                if record and record.marks then
+                    status = record.completed and "  Solved" or "  In progress"
+                elseif hasBackup then
+                    status = puzzle.status == "solved" and "  Solved" or "  In progress"
+                elseif record then
+                    status = "  Offline"
+                end
+                local size = string.format("%d×%d", puzzle.width, puzzle.height)
+                if game == "slitherlink" and type(puzzle.metadata) == "table" and type(puzzle.metadata.faceCount) == "number" then
+                    size = string.format("%d cells", puzzle.metadata.faceCount)
+                end
+                items[#items + 1] = {
+                    text = Puzzle.title(puzzle),
+                    details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
+                    mandatory = size .. status,
+                    callback = function() self:downloadAndPlay(id, matches, hasBackup) end,
+                }
             end
-            local size = string.format("%d×%d", puzzle.width, puzzle.height)
-            if game == "slitherlink" and type(puzzle.metadata) == "table" and type(puzzle.metadata.faceCount) == "number" then
-                size = string.format("%d cells", puzzle.metadata.faceCount)
-            end
-            items[#items + 1] = {
-                text = Puzzle.title(puzzle),
-                details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
-                mandatory = size .. status,
-                callback = function() self:downloadAndPlay(id, matches, hasBackup) end,
-            }
         end
         local cursor = page.nextBeforeId
         if cursor ~= nil then
@@ -724,9 +751,16 @@ function LogicPuzzles:browse(beforeId, beforeSolved)
             if not id or Puzzle.game(id) ~= game or (page.nextBeforeSolved ~= nil and type(page.nextBeforeSolved) ~= "boolean") then
                 return notice("The server returned an invalid catalog cursor.")
             end
-            items[#items + 1] = { text = "More puzzles", callback = function() self:browse(cursor, page.nextBeforeSolved) end }
-        elseif #page.puzzles == 0 then
-            items[#items + 1] = { text = "No matching puzzles available", select_enabled = false }
+            -- The server sorts solved puzzles last. Do not send the user through
+            -- an arbitrarily long tail of hidden solved entries.
+            if not (self.store.settings.hideSolved and page.nextBeforeSolved) then
+                items[#items + 1] = { text = "More puzzles", callback = function() self:browse(cursor, page.nextBeforeSolved) end }
+            end
+        end
+        if #items == 1 then
+            local message = self.store.settings.hideSolved and "No matching unsolved puzzles available"
+                or "No matching puzzles available"
+            items[#items + 1] = { text = message, select_enabled = false }
         end
         if beforeId then items[#items + 1] = { text = "Back to newest puzzles", callback = function() self:browse() end } end
         if self.catalog then
