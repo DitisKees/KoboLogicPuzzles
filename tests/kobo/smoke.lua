@@ -2027,6 +2027,52 @@ local function testFillAPixUI()
     plugin.home:onClose()
 end
 
+local function testSlitherlinkRendering()
+    local BB = require("ffi/blitbuffer")
+    local Render = require("kobologicpuzzles/slitherlinkrender")
+    local bb = BB.new(112, 100, BB.TYPE_BB8)
+    local board = {
+        edgeSize = 40,
+        puzzle = {
+            vertices = { {x = 10, y = 20}, {x = 70, y = 20},
+                {x = 10, y = 40}, {x = 50, y = 80}, {x = 90, y = 10}, {x = 90, y = 70} },
+            edges = { {first = 0, second = 1}, {first = 2, second = 3}, {first = 4, second = 5} },
+            faces = {},
+        },
+        state = { ".", ".", "." },
+    }
+    local function paint()
+        -- No clue faces in this fixture, so only a truthy face is needed.
+        Render.paint(bb, board, 0, 0, 1, true)
+    end
+    local function pixel(x, y)
+        return bb:getPixel(x, y):getColor8().a
+    end
+    paint()
+    local guide = pixel(20, 20)
+    assert(guide <= 0x66 and pixel(20, 19) == guide and pixel(20, 18) == 0xFF,
+        "Undecided guides must retain their original two-pixel contrast")
+    local diagonal = pixel(20, 50)
+    assert(diagonal == guide and pixel(19, 50) == guide,
+        "Undecided diagonal guides must retain their original two-pixel contrast")
+    board.state = { "x", "x", "#" }
+    paint()
+    assert(pixel(20, 20) > guide and pixel(20, 20) < 0xFF and pixel(20, 19) == 0xFF,
+        "Crossed guides should be lighter and one pixel wide")
+    assert(pixel(44, 20) == 0xFF and pixel(44, 24) == 0,
+        "Horizontal crosses should interrupt the guide and retain visible arms")
+    assert(pixel(34, 60) == 0 and pixel(34, 59) == 0 and pixel(30, 64) == 0
+        and pixel(33, 63) == 0xFF,
+        "Diagonal crosses should rotate with the edge and have a thick stroke and a clear gap")
+    assert(pixel(88, 30) == 0 and pixel(89, 30) == 0 and pixel(90, 30) == 0 and pixel(91, 30) == 0,
+        "Walls should be at least four pixels wide at playing scale")
+    board.state = { "#", ".", "x" }
+    Render.paint(bb, board, 0, 0, 1, nil, true)
+    assert(pixel(20, 20) == 0 and pixel(20, 19) == 0xFF and pixel(30, 60) == 0xFF
+        and pixel(90, 40) == 0xFF, "Thumbnails should still show only thin walls")
+    bb:free()
+end
+
 local function testSlitherlinkUI()
     local puzzle = {
         id = "slitherlink-" .. string.rep("a", 64), game = "slitherlink", schemaVersion = 1,
@@ -2612,6 +2658,7 @@ testCatalogRecovery()
 testGameUI()
 testHashiUI()
 testFillAPixUI()
+testSlitherlinkRendering()
 testSlitherlinkUI()
 testNurikabe()
 testGalaxiesRendering()
