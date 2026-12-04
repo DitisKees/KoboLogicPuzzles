@@ -19,7 +19,7 @@ local function clueSlots(lines, limit, available)
     local slots = math.min(longest, limit, available)
     local ellipsis = longest > slots and available > 1
     if ellipsis then slots = math.min(slots + 1, available) end
-    return slots, ellipsis, longest
+    return slots, ellipsis and longest > slots, longest
 end
 
 -- Extra panning first grows the gutter, then scrolls its clue window if the
