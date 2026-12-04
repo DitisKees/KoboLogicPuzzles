@@ -132,6 +132,29 @@ function Store.open(root)
     return self
 end
 
+-- Credentials are separate from settings, puzzle records and their backups.
+function Store:serverCredential()
+    local credential = read(self.root .. "/server-credential.json")
+    return type(credential) == "table" and credential or nil
+end
+
+function Store:saveServerCredential(origin, token)
+    return write(self.root .. "/server-credential.json", { origin = origin, token = token })
+end
+
+function Store:clearServerCredential()
+    local path = self.root .. "/server-credential.json"
+    if lfs.attributes(path, "mode") then
+        local ok = os.remove(path)
+        if not ok then return nil, "Could not remove the stored API token." end
+    end
+    if lfs.attributes(path .. ".tmp", "mode") then
+        local ok = os.remove(path .. ".tmp")
+        if not ok then return nil, "Could not remove the temporary API token." end
+    end
+    return true
+end
+
 function Store:updateSettings(patch)
     local settings = copy(self.settings)
     local changed = false
