@@ -1,5 +1,6 @@
 local BB = require("ffi/blitbuffer")
 local Device = require("device")
+local Font = require("ui/font")
 local RenderText = require("ui/rendertext")
 
 local Render = {}
@@ -25,7 +26,7 @@ local function line(bb, x1, y1, x2, y2, width, color)
     end
 end
 
-function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
+function Render.paint(bb, board, originX, originY, scale, face, thumbnail, display)
     bb:fill(BB.COLOR_WHITE)
     local puzzle = board.puzzle
     local detail = board.edgeSize * scale
@@ -36,6 +37,9 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
     local dot = math.min(screen:scaleBySize(4), math.max(2, math.floor(detail / 14)))
     local cross = math.min(math.max(5, screen:scaleBySize(9)), math.max(5, math.floor(detail / 6)))
     local stroke = math.max(2, math.min(3, math.floor(detail / 18)))
+    local graph = not thumbnail and display and display.graph
+    local selected = graph and display.selected
+    local endpointMode = graph and display.endpointMode or "off"
     local function endpoints(edge)
         local a, b = puzzle.vertices[edge.first + 1], puzzle.vertices[edge.second + 1]
         return originX + a.x * scale, originY + a.y * scale, originX + b.x * scale, originY + b.y * scale
@@ -115,7 +119,39 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
     for i, edge in ipairs(puzzle.edges) do
         if board.state[i] == "#" then
             local x1, y1, x2, y2 = endpoints(edge)
-            line(bb, x1, y1, x2, y2, thumbnail and 1 or thick, BB.COLOR_BLACK)
+            local active = selected and graph.byEdge[i] == selected
+            local color = selected and not active and BB.COLOR_GRAY_6 or BB.COLOR_BLACK
+            line(bb, x1, y1, x2, y2, thumbnail and 1 or thick + (active and 1 or 0), color)
+        end
+    end
+    if graph then
+        local w, h = bb:getWidth(), bb:getHeight()
+        local radius = math.max(4, math.min(screen:scaleBySize(7), math.floor(detail / 5)))
+        local labelFace
+        if endpointMode == "labels" and not selected and detail >= 18 then
+            labelFace = Font:getFace("cfont", math.max(8, math.min(12, math.floor(detail / 4))))
+        end
+        for _, component in ipairs(graph.components) do
+            if component == selected or (not selected and endpointMode ~= "off") then
+                local label = labelFace and component.label
+                local size = label and RenderText:sizeUtf8Text(0, false, labelFace, label, true, true)
+                local r = size and math.max(radius, math.ceil(size.x / 2) + 2,
+                    math.ceil((size.y_top + size.y_bottom) / 2) + 2) or radius
+                for _, index in ipairs(component.endpoints) do
+                    local v = puzzle.vertices[index]
+                    local x, y = math.floor(originX + v.x * scale + 0.5), math.floor(originY + v.y * scale + 0.5)
+                    if x >= 0 and x < w and y >= 0 and y < h then
+                        bb:paintCircle(x, y, r, BB.COLOR_BLACK)
+                        if label and x - r >= 0 and x + r < w and y - r >= 0 and y + r < h then
+                            RenderText:renderUtf8Text(bb, x - math.floor(size.x / 2),
+                                y + math.floor((size.y_top - size.y_bottom) / 2), labelFace, label,
+                                true, true, BB.COLOR_WHITE)
+                        else
+                            bb:paintCircle(x, y, r - 2, BB.COLOR_WHITE)
+                        end
+                    end
+                end
+            end
         end
     end
     if not face then return end
