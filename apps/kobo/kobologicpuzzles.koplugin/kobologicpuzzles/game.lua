@@ -104,7 +104,8 @@ function Game:onShow()
 end
 
 function Game:makeLayout(w, h)
-    return Viewport:new(w, h, self.board.puzzle, self.zoom, self.store.settings.clueLimit, self.showGridNumbers)
+    return Viewport:new(w, h, self.board.puzzle, self.zoom, self.store.settings.clueLimit, self.showGridNumbers,
+        self.leftReveal, self.topReveal)
 end
 
 function Game:resize()
@@ -112,6 +113,7 @@ function Game:resize()
     local w, h = screen:getWidth(), screen:getHeight()
     local layout = self:makeLayout(w, h)
     self.layout = layout
+    self.leftReveal, self.topReveal = layout.leftReveal, layout.topReveal
     self.row, self.column = layout:origin(self.row, self.column)
     self.dimen = rectangle(0, 0, w, h)
     self.ges_events = {}
@@ -183,16 +185,18 @@ function Game:paintButtons(bb, frame, full)
     end
 end
 
-local function clueLabel(clues, index, slots, ellipsis)
+function Game.clueLabel(clues, index, slots, ellipsis, shift)
+    shift = shift or 0
     if #clues == 0 then return index == slots and "0" or nil end
-    if ellipsis and index == 1 and #clues >= slots then return "…" end
-    local clue = #clues + index - slots
+    if index == 1 and ellipsis and #clues > slots + shift and (shift == 0 or slots > 2) then return "…" end
+    if shift > 0 and index == slots and (slots > 2 or #clues <= shift) then return "…" end
+    local clue = #clues + index - slots - shift
     local value = clues[clue]
     return value and tostring(value), clue
 end
 
-local function paintClue(bb, face, region, clues, slot, slots, ellipsis, status)
-    local label, clue = clueLabel(clues, slot, slots, ellipsis)
+local function paintClue(bb, face, region, clues, slot, slots, ellipsis, status, shift)
+    local label, clue = Game.clueLabel(clues, slot, slots, ellipsis, shift)
     if label then
         local done = status.complete or status[clue]
         text(bb, label, face, region, done and BB.COLOR_GRAY_6 or BB.COLOR_BLACK, false, done)
@@ -226,7 +230,7 @@ function Game:paintRowClues(bb, row, y)
     strip:fill(row == self.selectedRow and BB.COLOR_GRAY_D or BB.COLOR_WHITE)
     for slot = 1, l.leftSlots do
         paintClue(strip, self.gridClueFace, rectangle((slot - 1) * l.step, 0, l.step, l.cell),
-            board.puzzle.rowClues[row], slot, l.leftSlots, l.leftEllipsis, status)
+            board.puzzle.rowClues[row], slot, l.leftSlots, l.leftEllipsis, status, l.leftShift)
     end
     if status.impossible then strip:paintRect(strip:getWidth() - 4, 2, 3, l.cell - 4, BB.COLOR_BLACK) end
     bb:blitFrom(strip, l.pad, y)
@@ -238,7 +242,7 @@ function Game:paintColumnClues(bb, column, x)
     strip:fill(column == self.selectedColumn and BB.COLOR_GRAY_D or BB.COLOR_WHITE)
     for slot = 1, l.topSlots do
         paintClue(strip, self.gridClueFace, rectangle(0, (slot - 1) * l.step, l.cell, l.step),
-            board.puzzle.columnClues[column], slot, l.topSlots, l.topEllipsis, status)
+            board.puzzle.columnClues[column], slot, l.topSlots, l.topEllipsis, status, l.topShift)
     end
     if status.impossible then strip:paintRect(2, strip:getHeight() - 4, l.cell - 4, 3, BB.COLOR_BLACK) end
     bb:blitFrom(strip, x, l.headerY)
@@ -599,7 +603,27 @@ function Game:refreshStroke(changes)
     end
 end
 
+-- Only explicit panning reveals hidden clues. Normal navigation and saved
+-- view coordinates continue to use positive puzzle cell indices.
+function Game:applyClueReveal(left, top)
+    local l = self.layout
+    left = math.max(0, math.min(l.maxLeftReveal or 0, left))
+    top = math.max(0, math.min(l.maxTopReveal or 0, top))
+    if left == (l.leftReveal or 0) and top == (l.topReveal or 0) then return false end
+    self.leftReveal, self.topReveal = left, top
+    local nextLayout = self:makeLayout(l.width, l.height)
+    self.layout = nextLayout
+    self.leftReveal, self.topReveal = nextLayout.leftReveal, nextLayout.topReveal
+    if nextLayout.leftSlots ~= l.leftSlots or nextLayout.topSlots ~= l.topSlots then
+        self:freeBuffers()
+    else
+        self.frame = nil
+    end
+    return true
+end
+
 function Game:moveViewport(row, column)
+    self:applyClueReveal(0, 0)
     self.row, self.column = self.layout:origin(row, column)
     self:scheduleAutosave()
     UIManager:setDirty(self, "ui")
@@ -830,6 +854,7 @@ function Game:beginMotion(start, multi)
     end
     local row, column = l:cellAt(start.x, start.y, self.row, self.column)
     self.motion = { start = start, row = self.row, column = self.column, multi = multi,
+        leftReveal = self.column == 1 and l.leftReveal or 0, topReveal = self.row == 1 and l.topReveal or 0,
         paint = not multi and row and self:markAt(row, column) }
     if self.motion.paint then
         self.motion.selectedRow, self.motion.selectedColumn = self.selectedRow, self.selectedColumn
@@ -917,9 +942,11 @@ local function round(value) return value >= 0 and math.floor(value + 0.5) or mat
 
 function Game:panMotion(motion, position)
     local cell = self.layout.cell
-    local row, column = self.layout:origin(motion.row + round((motion.start.y - position.y) / cell),
-        motion.column + round((motion.start.x - position.x) / cell))
-    if row ~= self.row or column ~= self.column then
+    local rawRow = motion.row - (motion.topReveal or 0) + round((motion.start.y - position.y) / cell)
+    local rawColumn = motion.column - (motion.leftReveal or 0) + round((motion.start.x - position.x) / cell)
+    local revealChanged = self:applyClueReveal(1 - rawColumn, 1 - rawRow)
+    local row, column = self.layout:origin(rawRow, rawColumn)
+    if revealChanged or row ~= self.row or column ~= self.column then
         self.row, self.column = row, column
         motion.scrolled = true
         UIManager:setDirty(self, motion.multi and "fast" or "ui")
