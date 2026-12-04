@@ -2073,6 +2073,106 @@ local function testSlitherlinkRendering()
     bb:free()
 end
 
+local function testSlitherlinkFulfilledGuides()
+    local BB = require("ffi/blitbuffer")
+    local Render = require("kobologicpuzzles/slitherlinkrender")
+    local face = require("ui/font"):getFace("cfont", 12)
+    local bb = BB.new(112, 100, BB.TYPE_BB8)
+    local puzzle = {
+        vertices = { {x = 10, y = 20}, {x = 10, y = 60}, {x = 50, y = 20},
+            {x = 50, y = 60}, {x = 90, y = 20}, {x = 90, y = 60} },
+        edges = { {first = 0, second = 1}, {first = 0, second = 2}, {first = 1, second = 3},
+            {first = 2, second = 3}, {first = 2, second = 4}, {first = 3, second = 5},
+            {first = 4, second = 5} },
+        faces = { {x = 30, y = 40, clue = 1, edges = {0, 1, 2, 3}},
+            {x = 70, y = 40, clue = 2, edges = {3, 4, 5, 6}} },
+    }
+    local board = Slitherlink:new(puzzle, ".......")
+    local function paint() Render.paint(bb, board, 0, 0, 1, face) end
+    local function pixel(x, y) return bb:getPixel(x, y):getColor8().a end
+    paint()
+    local guide = pixel(30, 60)
+    assert(guide <= 0x66 and pixel(30, 59) == guide)
+    board:setMark(2, "#")
+    paint()
+    local faded = pixel(30, 60)
+    assert(faded > guide and faded < 0xFF and pixel(30, 59) == 0xFF,
+        "Undecided guides around fulfilled clues must be lighter and thinner")
+    assert(pixel(50, 40) == faded and pixel(49, 40) == 0xFF,
+        "A guide shared with an unfulfilled clue still must fade")
+    assert(pixel(70, 20) == guide and pixel(70, 19) == guide,
+        "Unrelated undecided guides must retain their contrast")
+    assert(pixel(30, 20) == 0 and board:marks() == ".#.....",
+        "Walls and underlying puzzle marks must remain unchanged")
+    board:setMark(3, "x")
+    paint()
+    assert(pixel(30, 60) == 0, "Crosses must remain black around fulfilled clues")
+    board:setMark(1, "#")
+    paint()
+    assert(pixel(50, 40) == guide, "Overfilled clues must not fade remaining guides")
+    assert(board:undoStroke())
+    paint()
+    assert(pixel(50, 40) == faded, "Undo must restore the fulfilled appearance")
+    assert(board:undoStroke())
+    assert(board:undoStroke())
+    paint()
+    assert(pixel(50, 40) == guide, "Undo must restore normal guides when a clue is unfulfilled")
+    puzzle.faces[2].clue = 0
+    paint()
+    assert(pixel(70, 20) == faded, "Zero clues also fulfill the fading rule")
+    bb:free()
+end
+
+local function testSlitherlinkWallComponents()
+    local BB = require("ffi/blitbuffer")
+    local Render = require("kobologicpuzzles/slitherlinkrender")
+    local puzzle = {
+        vertices = { {x = 20, y = 20}, {x = 20, y = 60}, {x = 60, y = 20},
+            {x = 60, y = 60}, {x = 100, y = 40} },
+        edges = { {first = 0, second = 1}, {first = 0, second = 2}, {first = 1, second = 3},
+            {first = 2, second = 3}, {first = 2, second = 4}, {first = 3, second = 4} },
+        faces = {},
+    }
+    local board = Slitherlink:new(puzzle, "#....#")
+    local graph = board:wallComponents()
+    local a, b = graph.byEdge[1], graph.byEdge[6]
+    assert(#graph.components == 2 and a.label == "A" and b.label == "B")
+    assert(#a.endpoints == 2 and a.edgeCount == 1 and not a.closed)
+    assert(graph == board:wallComponents(), "Unchanged marks must reuse the component cache")
+    local bb = BB.new(124, 96, BB.TYPE_BB8)
+    local function pixel(x, y) return bb:getPixel(x, y):getColor8().a end
+    Render.paint(bb, board, 0, 0, 1, nil, false, {graph = graph, endpointMode = "circles"})
+    assert(pixel(20, 20) == 0xFF and pixel(20, 40) == 0 and pixel(100, 40) == 0xFF,
+        "Both components should show hollow endpoint circles")
+    Render.paint(bb, board, 0, 0, 1, nil, false, {graph = graph, endpointMode = "labels"})
+    assert(pixel(20, 40) == 0, "Endpoint labels should preserve wall interiors")
+    Render.paint(bb, board, 0, 0, 1, nil, false, {graph = graph, endpointMode = "labels", selected = a})
+    assert(pixel(20, 20) == 0xFF and pixel(20, 40) == 0 and pixel(80, 50) > 0
+        and pixel(80, 50) < 0xFF, "Tracing should mark selected endpoints and dim other walls")
+    Render.paint(bb, board, 0, 0, 1, nil, true, {graph = graph, endpointMode = "circles", selected = a})
+    assert(pixel(20, 20) == 0 and pixel(80, 50) == 0, "Thumbnails must ignore tracing overlays")
+    bb:free()
+
+    board:setMark(3, "#")
+    graph = board:wallComponents()
+    a = graph.byEdge[1]
+    assert(#graph.components == 1 and graph.byEdge[6] == a and a.edgeCount == 3 and #a.endpoints == 2)
+    board:setMark(4, "#")
+    a = board:wallComponents().byEdge[1]
+    assert(#a.junctions == 1 and #a.endpoints == 3 and not a.closed)
+    board:undoStroke()
+    assert(#board:wallComponents().byEdge[1].junctions == 0)
+    board:undoStroke()
+    assert(#board:wallComponents().components == 2)
+    board:redoStroke()
+    assert(#board:wallComponents().components == 1)
+    board:restoreCheckpoint("####..")
+    a = board:wallComponents().byEdge[1]
+    assert(a.closed and #a.endpoints == 0 and a.edgeCount == 4)
+    board:restoreCheckpoint("......")
+    assert(#board:wallComponents().components == 0)
+end
+
 local function testSlitherlinkUI()
     local puzzle = {
         id = "slitherlink-" .. string.rep("a", 64), game = "slitherlink", schemaVersion = 1,
@@ -2127,7 +2227,7 @@ local function testSlitherlinkUI()
     local function edgeAt(i)
         local edge = puzzle.edges[i]
         local a, b = puzzle.vertices[edge.first + 1], puzzle.vertices[edge.second + 1]
-        local x, y, scale = game:graphOrigin(false)
+        local x, y, scale = game:graphOrigin(game.overview)
         return Geom:new{ x = game.grid.x + x + (a.x + b.x) * scale / 2,
             y = game.grid.y + y + (a.y + b.y) * scale / 2 }
     end
@@ -2147,6 +2247,26 @@ local function testSlitherlinkUI()
     assert(game.board:marks() == "...#..")
     game:onButton("redo")
     assert(game.board:marks() == "...##.")
+    game:onButton("ends")
+    UI:getTopmostVisibleWidget().buttons[3][1].callback()
+    assert(store.settings.slitherlinkEndpoints == "labels")
+    assert(game:onGesture{ ges = "hold", pos = edgeAt(4) })
+    assert(game.mode == "trace" and game:traceComponent().edgeCount == 2)
+    assert(game:graphLabel():find("2 open ends", 1, true))
+    tapEdge(5)
+    assert(game.traceEdge == 5 and game.board:marks() == "...##.")
+    UI:forceRePaint()
+    game:onButton("overview")
+    UI:forceRePaint()
+    tapEdge(4)
+    assert(game.overview and game.traceEdge == 4 and game.board:marks() == "...##.")
+    game:onButton("overview")
+    game:onButton("undo")
+    assert(game:traceComponent().edgeCount == 1)
+    game:onButton("redo")
+    assert(game:traceComponent().edgeCount == 2)
+    game:onButton("trace")
+    assert(game.mode == "draw" and not game.traceEdge and game.board:marks() == "...##.")
     game:onButton("cross")
     tapEdge(1)
     game:onButton("check")
@@ -2167,6 +2287,7 @@ local function testSlitherlinkUI()
     local renamed = assert(Store.open(home .. "/slitherlink-ui"))
     assert(renamed.records[puzzle.id].checkpoint == "x..##.")
     assert(renamed.settings.filters.slitherlink.source == "test-library")
+    assert(renamed.settings.slitherlinkEndpoints == "labels")
     local fresh = assert(Store.open(home .. "/slitherlink-restore"))
     assert(Sync.restore(fresh, function(method, path)
         assert(method == "GET" and path == "/restore")
@@ -2659,6 +2780,8 @@ testGameUI()
 testHashiUI()
 testFillAPixUI()
 testSlitherlinkRendering()
+testSlitherlinkFulfilledGuides()
+testSlitherlinkWallComponents()
 testSlitherlinkUI()
 testNurikabe()
 testGalaxiesRendering()

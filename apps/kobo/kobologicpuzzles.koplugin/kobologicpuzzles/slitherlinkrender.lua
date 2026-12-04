@@ -1,5 +1,6 @@
 local BB = require("ffi/blitbuffer")
 local Device = require("device")
+local Font = require("ui/font")
 local RenderText = require("ui/rendertext")
 
 local Render = {}
@@ -25,7 +26,7 @@ local function line(bb, x1, y1, x2, y2, width, color)
     end
 end
 
-function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
+function Render.paint(bb, board, originX, originY, scale, face, thumbnail, display)
     bb:fill(BB.COLOR_WHITE)
     local puzzle = board.puzzle
     local detail = board.edgeSize * scale
@@ -36,6 +37,9 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
     local dot = math.min(screen:scaleBySize(4), math.max(2, math.floor(detail / 14)))
     local cross = math.min(math.max(5, screen:scaleBySize(9)), math.max(5, math.floor(detail / 6)))
     local stroke = math.max(2, math.min(3, math.floor(detail / 18)))
+    local graph = not thumbnail and display and display.graph
+    local selected = graph and display.selected
+    local endpointMode = graph and display.endpointMode or "off"
     local function endpoints(edge)
         local a, b = puzzle.vertices[edge.first + 1], puzzle.vertices[edge.second + 1]
         return originX + a.x * scale, originY + a.y * scale, originX + b.x * scale, originY + b.y * scale
@@ -49,6 +53,29 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
         local gap = math.min(length * 0.45, size + stroke + 1)
         return (x1 + x2) / 2, (y1 + y2) / 2, dx / length, dy / length, size, gap
     end
+    -- A fulfilled clue excludes every remaining undecided edge, including a shared
+    -- edge next to an unfulfilled clue. Keep this a visual cue, not an automatic mark.
+    local fulfilledEdges, clueStates = {}, {}
+    if face then
+        for _, polygon in ipairs(puzzle.faces) do
+            local clue = polygon.clue
+            if clue then
+                local drawn, undecided = 0, 0
+                for _, index in ipairs(polygon.edges) do
+                    local mark = board.state[index + 1]
+                    if mark == "#" then drawn = drawn + 1
+                    elseif mark == "." then undecided = undecided + 1 end
+                end
+                local fulfilled = drawn == clue
+                clueStates[polygon] = { fulfilled = fulfilled, conflict = drawn > clue or drawn + undecided < clue }
+                if fulfilled then
+                    for _, index in ipairs(polygon.edges) do
+                        if board.state[index + 1] == "." then fulfilledEdges[index + 1] = true end
+                    end
+                end
+            end
+        end
+    end
     if not thumbnail then
         for i, edge in ipairs(puzzle.edges) do
             local mark = board.state[i]
@@ -61,6 +88,8 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
                         line(bb, x1, y1, x - ux * gap, y - uy * gap, 1, BB.COLOR_GRAY_9)
                         line(bb, x + ux * gap, y + uy * gap, x2, y2, 1, BB.COLOR_GRAY_9)
                     end
+                elseif fulfilledEdges[i] then
+                    line(bb, x1, y1, x2, y2, 1, BB.COLOR_GRAY_9)
                 else
                     line(bb, x1, y1, x2, y2, guide, BB.COLOR_GRAY_5)
                 end
@@ -90,7 +119,39 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
     for i, edge in ipairs(puzzle.edges) do
         if board.state[i] == "#" then
             local x1, y1, x2, y2 = endpoints(edge)
-            line(bb, x1, y1, x2, y2, thumbnail and 1 or thick, BB.COLOR_BLACK)
+            local active = selected and graph.byEdge[i] == selected
+            local color = selected and not active and BB.COLOR_GRAY_6 or BB.COLOR_BLACK
+            line(bb, x1, y1, x2, y2, thumbnail and 1 or thick + (active and 1 or 0), color)
+        end
+    end
+    if graph then
+        local w, h = bb:getWidth(), bb:getHeight()
+        local radius = math.max(4, math.min(screen:scaleBySize(7), math.floor(detail / 5)))
+        local labelFace
+        if endpointMode == "labels" and not selected and detail >= 18 then
+            labelFace = Font:getFace("cfont", math.max(8, math.min(12, math.floor(detail / 4))))
+        end
+        for _, component in ipairs(graph.components) do
+            if component == selected or (not selected and endpointMode ~= "off") then
+                local label = labelFace and component.label
+                local size = label and RenderText:sizeUtf8Text(0, false, labelFace, label, true, true)
+                local r = size and math.max(radius, math.ceil(size.x / 2) + 2,
+                    math.ceil((size.y_top + size.y_bottom) / 2) + 2) or radius
+                for _, index in ipairs(component.endpoints) do
+                    local v = puzzle.vertices[index]
+                    local x, y = math.floor(originX + v.x * scale + 0.5), math.floor(originY + v.y * scale + 0.5)
+                    if x >= 0 and x < w and y >= 0 and y < h then
+                        bb:paintCircle(x, y, r, BB.COLOR_BLACK)
+                        if label and x - r >= 0 and x + r < w and y - r >= 0 and y + r < h then
+                            RenderText:renderUtf8Text(bb, x - math.floor(size.x / 2),
+                                y + math.floor((size.y_top - size.y_bottom) / 2), labelFace, label,
+                                true, true, BB.COLOR_WHITE)
+                        else
+                            bb:paintCircle(x, y, r - 2, BB.COLOR_WHITE)
+                        end
+                    end
+                end
+            end
         end
     end
     if not face then return end
@@ -100,14 +161,8 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail)
         if clue then
             local x, y = math.floor(originX + polygon.x * scale + 0.5), math.floor(originY + polygon.y * scale + 0.5)
             if x >= 0 and x < w and y >= 0 and y < h then
-                local drawn, undecided = 0, 0
-                for _, index in ipairs(polygon.edges) do
-                    local mark = board.state[index + 1]
-                    if mark == "#" then drawn = drawn + 1
-                    elseif mark == "." then undecided = undecided + 1 end
-                end
-                local conflict = drawn > clue or drawn + undecided < clue
-                local fulfilled = drawn == clue
+                local state = clueStates[polygon]
+                local conflict, fulfilled = state.conflict, state.fulfilled
                 local label = tostring(clue)
                 local size = RenderText:sizeUtf8Text(0, false, face, label, true, not fulfilled)
                 local left = x - math.floor(size.x / 2)

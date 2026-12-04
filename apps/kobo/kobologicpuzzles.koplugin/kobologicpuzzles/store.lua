@@ -91,6 +91,9 @@ function Store.open(root)
     end
     if not Puzzle.gameNames[settings.lastGame] then settings.lastGame = "nonogram" end
     settings.hashiGuides = settings.hashiGuides ~= false
+    if settings.slitherlinkEndpoints ~= "circles" and settings.slitherlinkEndpoints ~= "labels" then
+        settings.slitherlinkEndpoints = "off"
+    end
     settings.nonogramNumbers = settings.nonogramNumbers == true
     if type(settings.filters) ~= "table" then settings.filters = {} end
     for _, game in ipairs(Puzzle.games) do settings.filters[game] = Puzzle.filters(game, settings.filters[game]) end
