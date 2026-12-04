@@ -412,6 +412,27 @@ local function testSecureApiTransport()
     http.request = original
     assert(passed, failure or "Secure transport subprocess did not return")
 
+    local fixtureCA = os.getenv("PUZZLE_TLS_TEST_CA")
+    if fixtureCA then
+        passed, failure = nil, nil
+        trapper:wrap(function()
+            passed, failure = pcall(function()
+                local validURL = server .. ":9443"
+                assert(API.request(validURL, "GET", "/progress", nil, nil, token, fixtureCA))
+                local invalid, _, code = API.request(validURL, "GET", "/progress", nil, nil, string.rep("b", 64), fixtureCA)
+                assert(not invalid and code == 401)
+                assert(not API.request("https://wrong.example.test:9443", "GET", "/progress", nil, nil, token, fixtureCA))
+                assert(not API.request(validURL, "GET", "/progress", nil, nil, token, pluginRoot .. "/ca-bundle.pem"))
+            end)
+        end)
+        for _ = 1, 400 do
+            if passed ~= nil then break end
+            UI:_checkTasks()
+            socket.sleep(0.025)
+        end
+        assert(passed, failure or "TLS integration subprocess did not return")
+    end
+
     local store = assert(Store.open(home .. "/secure-token-test"))
     assert(store:saveServerCredential(server, token))
     local reopened = assert(Store.open(store.root))
