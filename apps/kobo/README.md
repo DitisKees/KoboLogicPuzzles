@@ -9,6 +9,8 @@
 
 The home screen groups Nonogram, Fill-a-Pix, Nurikabe, and Shakashaka under **Cell shading** and Hashi, Slitherlink, and Link-a-Pix under **Line drawing**. Galaxies and Shikaku are under **Region partitioning**. Tents and Trees and Battleships are under **Object placement**. Tap a game to open its offline library. **Continue** opens an unfinished puzzle directly when one is available. Use the back arrow in the catalog to return to the game library, and the back arrow in the library to return home.
 
+Enable **Settings → Hide solved puzzles** to hide completed puzzles across all game libraries and server catalogs. Home counts reflect visible offline puzzles. The setting is off by default; toggling it off restores the solved entries. All puzzle data, progress and backups remain intact, and puzzles with unresolved sync conflicts remain accessible in the offline library.
+
 Catalog browsing and sync require a home server with API v2. You can open any of the game libraries offline.
 
 Download `kobologicpuzzles.koplugin.zip` from the release and extract its `kobologicpuzzles.koplugin` folder. The workflow also publishes test ZIPs as build artifacts. [Plugin releases](https://github.com/DitisKees/KoboLogicPuzzles/releases) · [Build workflow](https://github.com/DitisKees/KoboLogicPuzzles/actions/workflows/kobo-plugin.yml)
