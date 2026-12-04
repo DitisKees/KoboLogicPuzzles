@@ -6,6 +6,7 @@ import ssl
 parser = argparse.ArgumentParser()
 parser.add_argument("cert")
 parser.add_argument("key")
+parser.add_argument("--port", type=int, default=9443)
 args = parser.parse_args()
 
 
@@ -28,7 +29,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 9443), Handler)
+server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(args.cert, args.key)

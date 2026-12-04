@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
 using KoboLogicPuzzles.Server;
@@ -129,8 +131,83 @@ public sealed class RemoteAccessTests
             Assert.Null(reloaded.Authenticate(Token));
             Assert.Equal("second", reloaded.Authenticate(Second));
             Assert.Null(reloaded.Authenticate("invalid"));
+            configuration["Authentication:Mode"] = "Lan";
+            Assert.Throws<InvalidOperationException>(() => new RemoteAccess(configuration));
             configuration["Authentication:Mode"] = "Typo";
             Assert.Throws<InvalidOperationException>(() => new RemoteAccess(configuration));
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public async Task AuthenticatedClientCanDownloadSaveReadAndRestoreProgress()
+    {
+        using var database = new TestDatabase();
+        database.Store.CachePuzzle(TestData.Puzzle(12) with { Solution = "#.#.##" });
+        using var source = TestData.Source(_ => throw new InvalidOperationException("Unexpected upstream call."));
+        var file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(file, $"kobo:{Digest(Token)}");
+            await using var app = ApiTests.CreateApp(database, source, builder =>
+            {
+                builder.Configuration["Authentication:Mode"] = "Token";
+                builder.Configuration["Authentication:TokenFile"] = file;
+            });
+            await app.StartAsync();
+            using var client = app.GetTestClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+            using var catalog = await client.GetAsync("/api/v2/puzzles?game=nonogram");
+            Assert.Equal(HttpStatusCode.OK, catalog.StatusCode);
+            using var definition = await client.GetAsync("/api/v2/puzzles/nonogram-webpbn-12?includeSolution=true");
+            Assert.Equal(HttpStatusCode.OK, definition.StatusCode);
+            var upload = new GameProgressUpload(1,
+                [new GameProgressUpdate("nonogram-webpbn-12", JsonSerializer.SerializeToElement("#....."), false)]);
+            using var saved = await client.PostAsJsonAsync("/api/v2/progress", upload);
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            Assert.Single(database.Store.ReadProgressIndex());
+            using var read = await client.PostAsJsonAsync("/api/v2/progress/read",
+                new ProgressSyncRead([new ProgressReadRequest("nonogram-webpbn-12", true)]));
+            Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            var restored = await client.GetFromJsonAsync<JsonElement>("/api/v2/restore");
+            Assert.Single(restored.EnumerateArray());
+            Assert.Equal("#.....", restored[0].GetProperty("progress").GetProperty("marks").GetString());
+            using var oversized = await client.PostAsync("/api/v2/offline-queue",
+                new StringContent(new string(' ', 1024 * 1024 + 1), Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+            using var malformed = await client.PostAsync("/api/v2/progress",
+                new StringContent("{", Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+            Assert.Single(database.Store.ReadProgressIndex());
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public async Task AnonymousRateLimitCannotBeBypassedWithForwardedHeaders()
+    {
+        using var database = new TestDatabase();
+        using var source = TestData.Source(_ => throw new InvalidOperationException("Unexpected upstream call."));
+        var file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(file, $"kobo:{Digest(Token)}");
+            await using var app = ApiTests.CreateApp(database, source, builder =>
+            {
+                builder.Configuration["Authentication:Mode"] = "Token";
+                builder.Configuration["Authentication:TokenFile"] = file;
+                builder.Configuration["Authentication:AnonymousPerMinute"] = "1";
+            });
+            await app.StartAsync();
+            using var client = app.GetTestClient();
+            using var first = await client.GetAsync("/api/v2/progress");
+            Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
+            client.DefaultRequestHeaders.TryAddWithoutValidation("X-Forwarded-For", "192.168.1.3");
+            using var second = await client.GetAsync("/api/v2/progress");
+            Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+            using var valid = await client.GetAsync("/api/v2/progress");
+            Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
         }
         finally { File.Delete(file); }
     }

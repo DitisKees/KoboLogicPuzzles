@@ -211,6 +211,7 @@ public static class Server
         {
             StatusCodeSelector = exception => exception switch
             {
+                BadHttpRequestException badRequest => badRequest.StatusCode,
                 HttpRequestException or InvalidDataException => StatusCodes.Status502BadGateway,
                 TimeoutException or OperationCanceledException => StatusCodes.Status504GatewayTimeout,
                 _ => StatusCodes.Status500InternalServerError,

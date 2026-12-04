@@ -29,7 +29,7 @@ For a public repository, the updater can use published releases anonymously. If 
 
 Bump `version` in `kobologicpuzzles.koplugin/_meta.lua` and push or merge the change to `main`. After the smoke tests pass, the workflow creates the `kobo-v<VERSION>` tag on the tested commit and publishes the ZIP to its GitHub Release. Changes that keep an already published version still produce a downloadable workflow artifact. [Build KOReader plugin workflow](../../.github/workflows/kobo-plugin.yml)
 
-The updater and HTTPS puzzle transport verify the server's TLS certificate; the updater verifies GitHub’s TLS certificate using the bundled Mozilla CA store from curl, dated 2026-11-05. The bundle is licensed under MPL 2.0, included beside it. [CA bundle source](https://curl.se/docs/caextract.html)
+The updater and HTTPS puzzle transport validate the server certificate using the bundled Mozilla CA store from curl, dated 2026-11-05, and verify the requested hostname. The bundle is licensed under MPL 2.0, included beside it. [CA bundle source](https://curl.se/docs/caextract.html)
 
 ## Play Nonogram
 

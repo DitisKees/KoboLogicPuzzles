@@ -26,7 +26,12 @@ internal sealed class RemoteAccess
         if (mode is not ("Lan" or "Token"))
             throw new InvalidOperationException("Authentication:Mode must be Lan or Token.");
         Enabled = mode == "Token";
-        if (!Enabled) return;
+        if (!Enabled)
+        {
+            if (!string.IsNullOrWhiteSpace(configuration["Authentication:TokenFile"]))
+                throw new InvalidOperationException("A configured token file requires Authentication:Mode=Token.");
+            return;
+        }
         ManagementPort = configuration.GetValue("Authentication:ManagementPort", 8081);
         if (ManagementPort is < 1 or > 65535)
             throw new InvalidOperationException("Invalid management listener port.");
@@ -126,6 +131,9 @@ internal sealed class RemoteAccess
         });
     }
 
+    private static long BodyLimit(HttpContext context) => context.Request.Path == "/api/v2/progress"
+        ? 16L * 1024 * 1024 : 1024L * 1024;
+
     internal static void Configure(WebApplication app)
     {
         var access = app.Services.GetRequiredService<RemoteAccess>();
@@ -147,14 +155,25 @@ internal sealed class RemoteAccess
                 context.Response.Headers.CacheControl = "no-store";
                 var size = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
                 if (size is { IsReadOnly: false })
-                    size.MaxRequestBodySize = context.Request.Path == "/api/v2/progress"
-                        ? 16 * 1024 * 1024 : 1024 * 1024;
+                    size.MaxRequestBodySize = BodyLimit(context);
             }
             await next(context);
         });
         app.UseAuthentication();
         app.UseRateLimiter();
         app.UseAuthorization();
+        app.Use(async (context, next) =>
+        {
+            // Reject known oversized bodies without parsing JSON or starting provider work.
+            // Kestrel also enforces the limit for chunked bodies.
+            if (context.GetEndpoint()?.Metadata.GetMetadata<PuzzleClientEndpoint>() is not null &&
+                context.Request.ContentLength > BodyLimit(context))
+            {
+                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                return;
+            }
+            await next(context);
+        });
         app.UseRequestTimeouts();
     }
 }

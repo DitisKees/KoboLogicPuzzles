@@ -50,7 +50,7 @@ Settings:
 | Authentication__ConcurrentRequests | 4 | Server-wide concurrent request limit |
 | Authentication__TimeoutSeconds | 120 | Cooperative request timeout |
 
-Proxy clients share Caddy's anonymous bucket. Forwarded IP headers are deliberately not trusted; authenticated budgets partition by device name. Body limits are 16 MiB for progress uploads, 1 MiB otherwise; existing per-endpoint batch/pagination/filter validation still applies. These limits are configurable only where indicated; adjust after measuring real syncs. The client caps responses at 16 MiB (64 MiB for restore). Very large restores may require future pagination; don't assume arbitrary-sized restores will succeed. Rate limiting is not volumetric DDoS protection.
+A configured token file with LAN mode is rejected instead of silently disabling authentication. Proxy clients share Caddy's anonymous bucket. Forwarded IP headers are deliberately not trusted; authenticated budgets partition by device name. Body limits are 16 MiB for progress uploads, 1 MiB otherwise; existing per-endpoint batch/pagination/filter validation still applies. These limits are configurable only where indicated; adjust after measuring real syncs. The client caps responses at 16 MiB (64 MiB for restore). Very large restores may require future pagination; don't assume arbitrary-sized restores will succeed. Rate limiting is not volumetric DDoS protection.
 
 ## 3. Caddy, DNS and HTTPS
 
