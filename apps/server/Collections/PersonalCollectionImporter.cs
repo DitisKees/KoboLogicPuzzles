@@ -65,6 +65,14 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
         var attribution = new PublishedPuzzle(source.Slug, source.Name, entry.SourceId, entry.SourceUrl, license, entry.Title, entry.Author);
         switch (game)
         {
+            case PuzzleGame.Masyu:
+            case PuzzleGame.Tapa:
+            case PuzzleGame.Yajilin:
+            case PuzzleGame.Heyawake:
+            case PuzzleGame.Fillomino:
+                var logicClues = Grid(entry).Select(clue => clue ?? (game is PuzzleGame.Masyu or PuzzleGame.Fillomino ? 0 : -1)).ToArray();
+                return ImportedGrid.Store(store, game, width, height, logicClues, entry.Title,
+                    new(source.Slug, source.Name, entry.SourceId, entry.SourceUrl, entry.Author, "archive", license), token, entry.Solution);
             case PuzzleGame.Shikaku:
             case PuzzleGame.Shakashaka:
             case PuzzleGame.Akari:

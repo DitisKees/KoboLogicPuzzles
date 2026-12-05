@@ -39,22 +39,63 @@ public sealed record AkariDefinition(string Id, int Width, int Height, string Ti
     internal override bool ValidMarks(string marks, bool complete) => new Akari(Width, Height, Clues).ValidMarks(marks, complete);
 }
 
+public sealed record MasyuDefinition(string Id, int Width, int Height, string Title, int[] Clues,
+    GridMetadata Metadata, string? Solution) : ImportedGridDefinition(Id, Width, Height, Title, Clues, Metadata, Solution)
+{
+    internal override PuzzleGame Kind => PuzzleGame.Masyu;
+    internal override bool ValidMarks(string marks, bool complete) => new LogicGrid(Kind, Width, Height, Clues).ValidMarks(marks, complete);
+}
+
+public sealed record TapaDefinition(string Id, int Width, int Height, string Title, int[] Clues,
+    GridMetadata Metadata, string? Solution) : ImportedGridDefinition(Id, Width, Height, Title, Clues, Metadata, Solution)
+{
+    internal override PuzzleGame Kind => PuzzleGame.Tapa;
+    internal override bool ValidMarks(string marks, bool complete) => new LogicGrid(Kind, Width, Height, Clues).ValidMarks(marks, complete);
+}
+
+public sealed record YajilinDefinition(string Id, int Width, int Height, string Title, int[] Clues,
+    GridMetadata Metadata, string? Solution) : ImportedGridDefinition(Id, Width, Height, Title, Clues, Metadata, Solution)
+{
+    internal override PuzzleGame Kind => PuzzleGame.Yajilin;
+    internal override bool ValidMarks(string marks, bool complete) => new LogicGrid(Kind, Width, Height, Clues).ValidMarks(marks, complete);
+}
+
+public sealed record HeyawakeDefinition(string Id, int Width, int Height, string Title, int[] Clues,
+    GridMetadata Metadata, string? Solution) : ImportedGridDefinition(Id, Width, Height, Title, Clues, Metadata, Solution)
+{
+    internal override PuzzleGame Kind => PuzzleGame.Heyawake;
+    internal override bool ValidMarks(string marks, bool complete) => new LogicGrid(Kind, Width, Height, Clues).ValidMarks(marks, complete);
+}
+
+public sealed record FillominoDefinition(string Id, int Width, int Height, string Title, int[] Clues,
+    GridMetadata Metadata, string? Solution) : ImportedGridDefinition(Id, Width, Height, Title, Clues, Metadata, Solution)
+{
+    internal override PuzzleGame Kind => PuzzleGame.Fillomino;
+    internal override bool ValidMarks(string marks, bool complete) => new LogicGrid(Kind, Width, Height, Clues).ValidMarks(marks, complete);
+}
+
 internal static class ImportedGrid
 {
     internal const int MaxDimension = 50;
     internal const string PuzzleTeam = "puzzle-team";
     internal static readonly PuzzleGame[] ArchiveGames = [PuzzleGame.Shikaku, PuzzleGame.Shakashaka];
-    internal static readonly PuzzleGame[] Games = [.. ArchiveGames, PuzzleGame.Akari];
+    internal static readonly PuzzleGame[] Games = [.. ArchiveGames, PuzzleGame.Akari, .. LogicGrid.Games];
 
     internal static string Slug(PuzzleGame game) => game switch
     {
         PuzzleGame.Shikaku => "shikaku",
         PuzzleGame.Shakashaka => "shakashaka",
         PuzzleGame.Akari => "akari",
+        PuzzleGame.Masyu => "masyu",
+        PuzzleGame.Tapa => "tapa",
+        PuzzleGame.Yajilin => "yajilin",
+        PuzzleGame.Heyawake => "heyawake",
+        PuzzleGame.Fillomino => "fillomino",
+
         _ => throw new ArgumentOutOfRangeException(nameof(game)),
     };
 
-    internal static string Title(PuzzleGame game) => game switch { PuzzleGame.Shikaku => "Shikaku", PuzzleGame.Shakashaka => "Shakashaka", PuzzleGame.Akari => "Akari", _ => throw new ArgumentOutOfRangeException(nameof(game)) };
+    internal static string Title(PuzzleGame game) => game switch { PuzzleGame.Shikaku => "Shikaku", PuzzleGame.Shakashaka => "Shakashaka", PuzzleGame.Akari => "Akari", PuzzleGame.Masyu => "Masyu", PuzzleGame.Tapa => "Tapa", PuzzleGame.Yajilin => "Yajilin", PuzzleGame.Heyawake => "Heyawake", PuzzleGame.Fillomino => "Fillomino", _ => throw new ArgumentOutOfRangeException(nameof(game)) };
 
     internal static PuzzleId Id(PuzzleGame game, int width, int height, int[] clues) => PuzzleId.FromImportedGrid(game,
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<object[]>([Slug(game), 1, width, height, clues]))));
@@ -82,6 +123,7 @@ internal static class ImportedGrid
             PuzzleGame.Shikaku when new Shikaku(width, height, clues) is { } rectangles && rectangles.ValidClues() => rectangles.Prove(budget),
             PuzzleGame.Shakashaka when new Shakashaka(width, height, clues) is { } shading && shading.ValidClues() => shading.Prove(budget),
             PuzzleGame.Akari when new Akari(width, height, clues) is { } lights && lights.ValidClues() => lights.Prove(budget),
+            _ when LogicGrid.Games.Contains(game) && new LogicGrid(game, width, height, clues) is { } grid && grid.ValidClues() => grid.Prove(budget),
             _ => throw new InvalidDataException("Invalid imported grid clues."),
         };
         if (proof is not { Count: 1, Solution: { } answer })
@@ -99,6 +141,11 @@ internal static class ImportedGrid
                 // Search by the proof engine is not a calibrated human difficulty rating.
                 Difficulty = "medium", Solvability = proof.Branched ? "unknown" : "basic_logic",
             }, answer),
+                        PuzzleGame.Masyu => new MasyuDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),
+            PuzzleGame.Tapa => new TapaDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),
+            PuzzleGame.Yajilin => new YajilinDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),
+            PuzzleGame.Heyawake => new HeyawakeDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),
+            PuzzleGame.Fillomino => new FillominoDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),
             _ => throw new ArgumentOutOfRangeException(nameof(game)),
         };
     }

@@ -3467,3 +3467,24 @@ do
 end
 
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)
+
+do
+    local Logic=require("kobologicpuzzles/logicboard")
+    local samples={
+        masyu={3,3,{2,1,2,1,0,1,2,1,2},"6ac5.53a9"},
+        yajilin={3,3,{-1,-1,-1,-1,0,-1,-1,-1,-1},"6ac5.53a9"},
+        tapa={2,2,{3,-1,-1,-1},".###"},
+        heyawake={2,2,{2,1001,2001,3001},"#xxx"},
+        fillomino={2,2,{3,3,3,0},"3331"},
+    }
+    for game,s in pairs(samples) do
+        local p={id=game.."-"..string.rep("a",64),game=game,schemaVersion=1,width=s[1],height=s[2],clues=s[3],solution=s[4],title="Fixture"}
+        assert(Puzzle.fromWire(p),game)
+        local b=Logic:new(p)
+        assert(not b:isComplete(),game)
+        assert(b:restoreCheckpoint(p.solution))
+        assert(b:isComplete(),game)
+        assert(b:undoStroke() and not b:isComplete())
+        assert(b:redoStroke() and b:isComplete())
+    end
+end

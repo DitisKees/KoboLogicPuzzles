@@ -93,14 +93,15 @@ try
         var refresh = app.Services.GetRequiredService<ExtraCollectionRefresh>();
         var target = app.Configuration["game"];
         var source = app.Configuration["source"];
-        var supported = new[] { PuzzleGame.Nonogram, PuzzleGame.Hashi, PuzzleGame.Shikaku, PuzzleGame.Shakashaka };
+        var supported = new[] { PuzzleGame.Nonogram, PuzzleGame.Hashi, PuzzleGame.Shikaku, PuzzleGame.Shakashaka }.Concat(LogicGrid.Games).ToArray();
         PuzzleGame? chosen = PuzzleFilter.TryParseGame(target, out var selected) && supported.Contains(selected) ? selected : null;
         if (target is not null && chosen is null || source is not (null or "janko" or "world-at-play" or "sen-ltd" or "wikimedia-commons") ||
             source == "world-at-play" && chosen is not (null or PuzzleGame.Nonogram) ||
             source == "wikimedia-commons" && chosen is PuzzleGame.Nonogram or PuzzleGame.Hashi ||
-            source == "sen-ltd" && chosen == PuzzleGame.Shakashaka)
+            source == "sen-ltd" && chosen == PuzzleGame.Shakashaka ||
+            chosen is { } selectedGame && LogicGrid.Games.Contains(selectedGame) && source is not (null or "janko"))
         {
-            Console.Error.WriteLine("refresh-extra-collections [--game nonogram|hashi|shikaku|shakashaka] [--source world-at-play|sen-ltd|wikimedia-commons|janko] [--allow-non-commercial true]");
+            Console.Error.WriteLine("refresh-extra-collections [--game nonogram|hashi|shikaku|shakashaka|masyu|tapa|yajilin|heyawake|fillomino] [--source world-at-play|sen-ltd|wikimedia-commons|janko] [--allow-non-commercial true]");
             return 2;
         }
         if (source != "janko")

@@ -1,3 +1,4 @@
+local Logic = require("kobologicpuzzles/logicboard")
 local Akari = require("kobologicpuzzles/akariboard")
 local Board = require("kobologicpuzzles/board")
 local FillAPix = require("kobologicpuzzles/fillapixboard")
@@ -11,17 +12,17 @@ local Shakashaka = require("kobologicpuzzles/shakashakaboard")
 local Slitherlink = require("kobologicpuzzles/slitherlinkboard")
 
 local Puzzle = {}
-Puzzle.games = { "nonogram", "hashi", "fill-a-pix", "slitherlink", "nurikabe", "galaxies", "tents", "battleships", "link-a-pix", "shikaku", "shakashaka", "akari" }
-Puzzle.gameNames = { nonogram = "Nonogram", hashi = "Hashi", ["fill-a-pix"] = "Fill-a-Pix", slitherlink = "Slitherlink", nurikabe = "Nurikabe", galaxies = "Galaxies", tents = "Tents and Trees", battleships = "Battleships", ["link-a-pix"] = "Link-a-Pix", shikaku = "Shikaku", shakashaka = "Shakashaka", akari = "Akari (Light Up)" }
+Puzzle.games = { "nonogram", "hashi", "fill-a-pix", "slitherlink", "nurikabe", "galaxies", "tents", "battleships", "link-a-pix", "shikaku", "shakashaka", "akari", "masyu", "tapa", "yajilin", "heyawake", "fillomino" }
+Puzzle.gameNames = { nonogram = "Nonogram", hashi = "Hashi", ["fill-a-pix"] = "Fill-a-Pix", slitherlink = "Slitherlink", nurikabe = "Nurikabe", galaxies = "Galaxies", tents = "Tents and Trees", battleships = "Battleships", ["link-a-pix"] = "Link-a-Pix", shikaku = "Shikaku", shakashaka = "Shakashaka", akari = "Akari (Light Up)", masyu = "Masyu", tapa = "Tapa", yajilin = "Yajilin", heyawake = "Heyawake", fillomino = "Fillomino" }
 Puzzle.families = {
-    { title = "Cell shading", games = { "nonogram", "fill-a-pix", "nurikabe", "shakashaka" } },
-    { title = "Line drawing", games = { "hashi", "slitherlink", "link-a-pix" } },
-    { title = "Region partitioning", games = { "galaxies", "shikaku" } },
+    { title = "Cell shading", games = { "nonogram", "fill-a-pix", "nurikabe", "shakashaka", "tapa", "heyawake" } },
+    { title = "Line drawing", games = { "hashi", "slitherlink", "link-a-pix", "masyu", "yajilin" } },
+    { title = "Region partitioning", games = { "galaxies", "shikaku", "fillomino" } },
     { title = "Object placement", games = { "tents", "battleships", "akari" } },
 }
 Puzzle.fillAPixSources = { janko = "Janko", grandgames = "GrandGames", fillapixnet = "Fill-a-Pix.net", graycell = "GrayCell",
     ["puzzle-team"] = "Puzzle Team" }
-local rules = { nonogram = Board, hashi = Hashi, ["fill-a-pix"] = FillAPix, slitherlink = Slitherlink, nurikabe = Nurikabe, galaxies = Galaxies, tents = Placement, battleships = Placement, ["link-a-pix"] = Link, shikaku = Shikaku, shakashaka = Shakashaka, akari = Akari }
+local rules = { nonogram = Board, hashi = Hashi, ["fill-a-pix"] = FillAPix, slitherlink = Slitherlink, nurikabe = Nurikabe, galaxies = Galaxies, tents = Placement, battleships = Placement, ["link-a-pix"] = Link, shikaku = Shikaku, shakashaka = Shakashaka, akari = Akari, masyu = Logic, tapa = Logic, yajilin = Logic, heyawake = Logic, fillomino = Logic }
 Puzzle.difficulties = { "easy", "medium", "hard", "expert" }
 Puzzle.difficultyNames = { easy = "Easy", medium = "Medium", hard = "Hard", expert = "Expert" }
 Puzzle.hashiSolvabilities = { "basic_logic", "advanced_logic", "bounded_lookahead", "requires_search", "unknown" }
@@ -80,11 +81,14 @@ function Puzzle.game(id)
     if type(id) == "string" and id:sub(1, 8) == "shikaku-" then return "shikaku" end
     if type(id) == "string" and id:sub(1, 11) == "shakashaka-" then return "shakashaka" end
     if type(id) == "string" and id:sub(1, 6) == "akari-" then return "akari" end
+    local slug = type(id) == "string" and id:match("^([a-z]+)%-")
+    if Logic.games[slug] then return slug end
     return "hashi"
 end
 
 function Puzzle.isPlacement(game) return rules[game] == Placement end
-function Puzzle.isImportedGrid(game) return game == "shikaku" or game == "shakashaka" or game == "akari" end
+function Puzzle.isImportedGrid(game) return game == "shikaku" or game == "shakashaka" or game == "akari" or Logic.games[game] == true end
+function Puzzle.isLogicGrid(game) return Logic.games[game] == true end
 
 function Puzzle.rules(id) return rules[Puzzle.game(id)] end
 
@@ -162,6 +166,12 @@ local filterDomains = {
     shikaku = placementFilters,
     shakashaka = placementFilters,
     akari = placementFilters,
+    masyu = { width = {min=2,max=12,step=1}, height = {min=2,max=12,step=1}, difficulty = Puzzle.difficultyNames, solvability = Puzzle.hashiSolvabilityNames, source = {valid = Slitherlink.validSource} },
+    tapa = { width = {min=2,max=12,step=1}, height = {min=2,max=12,step=1}, difficulty = Puzzle.difficultyNames, solvability = Puzzle.hashiSolvabilityNames, source = {valid = Slitherlink.validSource} },
+    yajilin = { width = {min=2,max=12,step=1}, height = {min=2,max=12,step=1}, difficulty = Puzzle.difficultyNames, solvability = Puzzle.hashiSolvabilityNames, source = {valid = Slitherlink.validSource} },
+    heyawake = { width = {min=2,max=12,step=1}, height = {min=2,max=12,step=1}, difficulty = Puzzle.difficultyNames, solvability = Puzzle.hashiSolvabilityNames, source = {valid = Slitherlink.validSource} },
+    fillomino = { width = {min=2,max=12,step=1}, height = {min=2,max=12,step=1}, difficulty = Puzzle.difficultyNames, solvability = Puzzle.hashiSolvabilityNames, source = {valid = Slitherlink.validSource} },
+
     nonogram = {
         width = dimension, height = dimension,
         difficulty = { min = 1, max = 5, step = 0.25 }, solvability = { min = 1, max = 6 },
