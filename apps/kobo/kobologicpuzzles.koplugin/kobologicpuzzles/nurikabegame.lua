@@ -1,12 +1,13 @@
 local BB = require("ffi/blitbuffer")
-local FillAPixGame = require("kobologicpuzzles/fillapixgame")
+local GroupGame = require("kobologicpuzzles/groupgame")
 local Game = require("kobologicpuzzles/game")
 local Geom = require("ui/geometry")
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 
-local NurikabeGame = FillAPixGame:extend{
-    buttonLabels = { clues = "Rules", cross = "White", restart = "Restart" },
+local NurikabeGame = GroupGame:extend{
+    buttonLabels = { clues = "Rules", cross = "White", restart = "Restart", groups = "Groups" },
+    buttonRows = {{"fill","cross","clear","cycle","pan","groups","restart"},{"undo","redo","minus","plus","clues","check"}},
     checkSolution = Game.checkSolution,
 }
 
@@ -14,7 +15,7 @@ function NurikabeGame:init()
     local maxClue = 1
     for _, clue in ipairs(self.board.puzzle.clues) do maxClue = math.max(maxClue, clue) end
     self.clueSample = string.rep("0", #tostring(maxClue))
-    FillAPixGame.init(self)
+    GroupGame.init(self)
 end
 
 function NurikabeGame:paintCell(bb, mark, row, col, full, index, state)
@@ -23,12 +24,14 @@ function NurikabeGame:paintCell(bb, mark, row, col, full, index, state)
     local cell = layout.cell
     local x, y = layout.gridX + col * cell, layout.gridY + row * cell
     Game.paintCell(self, bb, clue > 0 and "." or mark, row, col, full)
+    if mark=="#" then self:paintGroupCell(bb,index,mark,x,y,cell) end
     local color = mark == "#" and BB.COLOR_WHITE or BB.COLOR_BLACK
     if state == "conflict" then
         bb:paintBorder(x + 2, y + 2, cell - 3, cell - 3, 2, color)
     elseif state == "satisfied" and clue == 0 then
         bb:paintRect(x + 3, y + 3, cell - 5, cell - 5, BB.COLOR_LIGHT_GRAY)
     end
+    if mark~="#" then self:paintGroupCell(bb,index,mark,x,y,cell) end
     if clue > 0 then
         if state == "satisfied" then color = BB.COLOR_GRAY_5 end
         Game.paintText(bb, tostring(clue), self.gridClueFace,

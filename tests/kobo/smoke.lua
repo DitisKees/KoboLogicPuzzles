@@ -2566,6 +2566,16 @@ local function testNurikabe()
     game:onButton("undo")
     game:onButton("redo")
     assert(game.board.cells[2] == "#")
+    game:onButton("groups")
+    local before=game.board:marks()
+    tap(game,1,2)
+    UI:forceRePaint()
+    assert(game:activeGroup().kind=="black" and game.board:marks()==before)
+    tap(game,1,1)
+    UI:forceRePaint()
+    assert(game:activeGroup().kind=="white" and game.board:marks()==before)
+    game:onButton("groups")
+    assert(game.mode=="fill" and not game:activeGroup())
     assertCheck(game, "No mistakes so far.")
     game:onButton("overview")
     UI:forceRePaint()
@@ -3559,6 +3569,36 @@ do
 end
 
 do
+    local C=require("kobologicpuzzles/connectivity")
+    local function inspect(kind,w,h,marks,clues)
+        local board={width=w,height=h,cells={},puzzle={game=kind,clues=clues or {}}}
+        for i=1,#marks do
+            board.cells[i]=marks:sub(i,i)
+            if not clues then board.puzzle.clues[i]=kind=="masyu" and 0 or -1 end
+        end
+        return C.analyze(board)
+    end
+    local g=inspect("masyu",4,3,"6c..39..28..")
+    assert(#g.groups==2 and g.groups[1].closed and g.groups[2].ends==2 and g.warning)
+    assert(g.byCell[1]==g.byCell[6] and g.byCell[1]~=g.byCell[9])
+    assert(not inspect("masyu",2,2,"6c39").warning)
+    assert(inspect("masyu",3,2,"6c.39.",{0,0,2,0,0,0}).warning)
+    assert(inspect("yajilin",4,2,"6c..39..").warning)
+    assert(not inspect("yajilin",3,3,"6ac5.53a9",{-1,-1,-1,-1,0,-1,-1,-1,-1}).warning)
+    assert(not inspect("tapa",3,1,"#.#").warning)
+    assert(inspect("tapa",3,1,"#x#").warning)
+    assert(inspect("tapa",3,1,"#.#",{-1,0,-1}).warning)
+    assert(inspect("heyawake",3,1,".#.").warning)
+    assert(not inspect("heyawake",3,1,"x.x").warning)
+    assert(inspect("fillomino",2,2,"222.").warning)
+    assert(inspect("fillomino",2,2,"2333").warning)
+    assert(not inspect("fillomino",2,2,"2...").warning)
+    g=inspect("nurikabe",3,1,"#x#")
+    assert(g.warning and g.byCell[1]~=g.byCell[3] and g.byCell[2].kind=="white")
+    assert(not inspect("nurikabe",3,1,"#.#").warning)
+end
+
+do
     local Logic=require("kobologicpuzzles/logicboard")
     local samples={
         masyu={3,3,{2,1,2,1,0,1,2,1,2},"6ac5.53a9"},
@@ -3608,6 +3648,16 @@ do
             tap(1,2)
         else tap(1,1) end
         if game.board:isComplete() then UI:close(UI:getTopmostVisibleWidget()) end
+        local before=game.board:marks()
+        local previous=game.mode
+        game:onButton("groups")
+        if kind=="tapa" or kind=="heyawake" then tap(1,2) else tap(1,1) end
+        UI:forceRePaint()
+        assert(game.mode=="groups" and game:activeGroup() and game.board:marks()==before,kind)
+        game:onButton("overview");UI:forceRePaint()
+        game:onButton("overview");UI:forceRePaint()
+        game:onButton("groups")
+        assert(game.mode==previous and not game:activeGroup() and game.board:marks()==before,kind)
         game:onButton("undo")
         assert(not game.board:isComplete())
         UI:forceRePaint()
