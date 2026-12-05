@@ -3300,22 +3300,27 @@ do
     local shakashaka = { id = "shakashaka-" .. string.rep("b", 64), game = "shakashaka", schemaVersion = 1,
         width = 3, height = 2, title = "Triangle fixture", metadata = metadata,
         clues = { 1, -2, -2, -1, -2, -2 }, solution = ".12.43" }
-    local puzzles = { shikaku = shikaku, shakashaka = shakashaka }
-    assert(Puzzle.fromWire(shikaku) and Puzzle.fromWire(shakashaka))
+    local akari = { id = "akari-" .. string.rep("c", 64), game = "akari", schemaVersion = 1,
+        width = 5, height = 1, title = "Light Up fixture",
+        metadata = { difficulty = "easy", solvability = "basic_logic",
+            attributions = {{ source = "tatham", sourceName = "Simon Tatham's Light Up", cadence = "generated" }} },
+        clues = {-2, -2, 0, -2, -2}, solution = "#x.x#" }
+    local puzzles = { shikaku = shikaku, shakashaka = shakashaka, akari = akari }
+    assert(Puzzle.fromWire(shikaku) and Puzzle.fromWire(shakashaka) and Puzzle.fromWire(akari))
     assert(not Shikaku.validMarks(shikaku, "0,0,1,1;0,1,1,2", false))
     assert(not Shikaku.validMarks(shikaku, "0,0,1,0", true))
     assert(not Shakashaka.validMarks(shakashaka, ".21.43", true))
     assert(not Shakashaka.validMarks(shakashaka, "x12.43", false))
     assert(Shakashaka.validMarks({ width = 2, height = 2, clues = { -2, -1, -1, -2 } }, "x..x", true))
     local store = assert(Store.open(home .. "/imported-grid-ui"))
-    assert(store:updateSettings({ shikakuTarget = 1, shakashakaTarget = 1 }))
-    local games = { shikaku = true, shakashaka = true, advancedFilters = true }
+    assert(store:updateSettings({ shikakuTarget = 1, shakashakaTarget = 1, akariTarget = 1 }))
+    local games = { shikaku = true, shakashaka = true, akari = true, advancedFilters = true }
     local queued = Sync.run(store, function(method, path, payload)
         if path == "/restore" then return {} end
         assert(method == "POST" and path == "/offline-queue")
         return { puzzles = { assert(puzzles[payload.game]) }, remaining = 0 }
     end, games)
-    assert(queued.added == 2)
+    assert(queued.added == 3)
 
     local plugin = dofile(pluginRoot .. "/main.lua"):new{
         ui = { menu = { registerToMainMenu = function() end } }, store = store,
@@ -3397,6 +3402,33 @@ do
     assert(game.overview)
     game:onClose()
     plugin.library:onClose()
+    homeButton(plugin, "akari").callback()
+    plugin:showGame(akari.id)
+    game = assert(plugin.game)
+    UI:forceRePaint()
+    tap(1, 3)
+    assert(game.board:marks() == ".....")
+    game:onButton("cross")
+    tap(1, 2)
+    tap(1, 4)
+    game:onButton("fill")
+    tap(1, 1)
+    assert(game.board.clueStates[2] == "lit")
+    compareRedraw()
+    tap(1, 5)
+    assert(game.board:isComplete() and game.board:marks() == akari.solution)
+    UI:close(UI:getTopmostVisibleWidget())
+    game:onButton("undo")
+    assert(not game.board:isComplete())
+    compareRedraw()
+    game:onButton("redo")
+    assert(game.board:isComplete())
+    UI:close(UI:getTopmostVisibleWidget())
+    game:onButton("overview")
+    UI:forceRePaint()
+    assert(game.overview)
+    game:onClose()
+    plugin.library:onClose()
     plugin.home:onClose()
 
     local fresh = assert(Store.open(home .. "/imported-grid-restore"))
@@ -3409,8 +3441,9 @@ do
                 marks = record.marks, completed = true } }
         end
         return saved
-    end) == 2)
-    assert(fresh.records[shikaku.id].completed and fresh.records[shakashaka.id].completed)
+    end) == 3)
+    assert(fresh.records[shikaku.id].completed and fresh.records[shakashaka.id].completed
+        and fresh.records[akari.id].completed)
 end
 
 do
