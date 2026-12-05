@@ -52,13 +52,19 @@ public sealed class ImportedGridSourceTests
     }
 
     [Theory]
-    [InlineData(PuzzleGame.Shikaku, "Sikaku", "sikaku", "2 - 4\n- - -", "1 2 2\n1 2 2")]
-    [InlineData(PuzzleGame.Shakashaka, "Shakashaka", "shakashaka", "1 - -\nx - -", "- nw ne\n- sw se")]
+    [InlineData(PuzzleGame.Shikaku, "Sikaku", "sikaku", "2 - 4\n- - -", "1 2 2\n1 2 2", 3, 2, null)]
+    [InlineData(PuzzleGame.Shakashaka, "Shakashaka", "shakashaka", "1 - -\nx - -", "- nw ne\n- sw se", 3, 2, null)]
+    [InlineData(PuzzleGame.Masyu, "Masyu", "masyu", "b w b\nw - w\nb w b", "se ew sw\nns - ns\nne ew nw", 3, 3, null)]
+    [InlineData(PuzzleGame.Tapa, "Tapa", "tapa", "3 -\n- -", "- x\nx x", 2, 2, null)]
+    [InlineData(PuzzleGame.Yajilin, "Yajilin", "yajilin", "- - -\n- 0n -\n- - -", "se ew sw\nns - ns\nne ew nw", 3, 3, null)]
+    [InlineData(PuzzleGame.Heyawake, "Heyawake", "heyawake", "1 0\n0 0", "x -\n- -", 2, 2, "a b\nc d")]
+    [InlineData(PuzzleGame.Fillomino, "Fillomino", "fillomino", "3 3\n3 -", "3 3\n3 1", 2, 2, null)]
+    [InlineData(PuzzleGame.Akari, "Akari", "akari", "- - 0 - -", "o - 0 - o", 5, 1, null)]
     public async Task JankoImportsLicensedBoardsAndDoesNotRefetchCheckedPages(PuzzleGame game, string directory,
-        string kind, string clues, string solution)
+        string kind, string clues, string solution, int width, int height, string? areas)
     {
         using var database = new TestDatabase();
-        using var handler = new JankoFeed(directory, kind, clues, solution);
+        using var handler = new JankoFeed(directory, kind, clues, solution, width, height, areas);
         using var http = new HttpClient(handler);
         var refresh = new ExtraCollectionRefresh(database.Store, http, TimeProvider.System, NullLogger<ExtraCollectionRefresh>.Instance);
         Assert.Equal((0, false), await refresh.RefreshJankoAsync(game, false, false, default));
@@ -117,7 +123,7 @@ public sealed class ImportedGridSourceTests
         Assert.Equal(".12.43", boards[1].Solution);
     }
 
-    private sealed class JankoFeed(string directory, string game, string clues, string solution) : HttpMessageHandler
+    private sealed class JankoFeed(string directory, string game, string clues, string solution, int width, int height, string? areas) : HttpMessageHandler
     {
         internal int BoardRequests { get; private set; }
 
@@ -136,12 +142,13 @@ public sealed class ImportedGridSourceTests
                 <script type="application/x-janko">
                 [begin]
                 puzzle {{game}}
-                rows 2
-                cols 3
+                rows {{height}}
+                cols {{width}}
                 [problem]
                 {{clues}}
                 [solution]
                 {{solution}}
+                {{(areas is null ? "" : "[areas]\n" + areas)}}
                 [end]
                 </script>
                 """;

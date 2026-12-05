@@ -24,6 +24,7 @@ internal static class LogicCollection
         }
         else clues = grid.Select(s => game switch
         {
+            PuzzleGame.Akari => Blank(s) ? Akari.Playable : s == "x" ? Akari.Wall : Number(s),
             PuzzleGame.Masyu => s switch { "w" => 1, "b" => 2, "-" or "." => 0, _ => throw new InvalidDataException("Invalid pearl.") },
             PuzzleGame.Fillomino => Blank(s) ? 0 : Number(s),
             PuzzleGame.Tapa => Blank(s) ? -1 : Number(new string(s.OrderDescending().ToArray())),
@@ -35,6 +36,7 @@ internal static class LogicCollection
             PuzzleGame.Masyu or PuzzleGame.Yajilin => Blank(s) ? '.' : s == "x" && game == PuzzleGame.Yajilin ? '#' :
                 s.Length == 2 && s.Distinct().Count() == 2 && s.All("nesw".Contains)
                   ? "0123456789abcdef"[s.Sum(c => 1 << "nesw".IndexOf(c))] : throw new InvalidDataException("Invalid loop solution."),
+            PuzzleGame.Akari => clues[i] != Akari.Playable ? '.' : s == "o" ? '#' : Blank(s) ? 'x' : throw new InvalidDataException("Invalid lamp answer."),
             PuzzleGame.Fillomino => Number(s) is var v && v > 0 && v < LogicGrid.Alphabet.Length ? LogicGrid.Alphabet[v] : throw new InvalidDataException("Invalid region size."),
             PuzzleGame.Tapa => clues[i] >= 0 && Blank(s) ? '.' : Shade(s),
             _ => Shade(s),

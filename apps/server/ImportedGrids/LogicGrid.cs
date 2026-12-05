@@ -191,6 +191,34 @@ internal sealed class LogicGrid(PuzzleGame game, int width, int height, int[] cl
                     if(max==target || c.Target>=0 && min==target)
                         foreach(int j in c.Cells.Where(j=>ds[j].Length>1 && ds[j].Contains(c.Selected))) { ds[j]=max==target?[c.Selected]:ds[j].Where(v=>v!=c.Selected).ToArray();changed=true; }
                 }
+                if (Loop)
+                {
+                    var forced = Enumerable.Range(0,N).Where(i => ds[i].All(v => v is >0 and <16)).ToArray();
+                    if (forced.Length > 0)
+                    {
+                        // A single loop must connect all forced vertices through still-possible reciprocal edges.
+                        var possible = new HashSet<int>{forced[0]};
+                        var queue = new Queue<int>(); queue.Enqueue(forced[0]);
+                        while (queue.TryDequeue(out int i))
+                            for (int d=0;d<4;d++)
+                            {
+                                int j=Next(i,d);
+                                if(j>=0 && ds[i].Any(v=>(v&(1<<d))!=0) && ds[j].Any(v=>(v&(1<<((d+2)%4)))!=0) && possible.Add(j))
+                                    queue.Enqueue(j);
+                            }
+                        if(forced.Any(i=>!possible.Contains(i))) return;
+                    }
+                }
+                if (game is PuzzleGame.Tapa or PuzzleGame.Heyawake)
+                {
+                    int selected=game==PuzzleGame.Tapa?1:0;
+                    var forced=Enumerable.Range(0,N).Where(i=>ds[i].Length==1 && ds[i][0]==selected).ToArray();
+                    if(forced.Length>0)
+                    {
+                        var possible=Reach(forced[0],j=>ds[j].Contains(selected));
+                        if(forced.Any(i=>!possible.Contains(i)))return;
+                    }
+                }
                 if(game==PuzzleGame.Fillomino)
                 {
                     // For each fixed component, bound its size and its reachable same-value region.

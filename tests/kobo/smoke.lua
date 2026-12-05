@@ -1165,6 +1165,20 @@ end
 local function tapWidget(parent, widget)
     UI:forceRePaint()
     local dimen = widget.dimen
+    if parent.cropping_widget then
+        local scroll = parent.cropping_widget
+        local crop = scroll:getCropRegion()
+        if crop and crop.h then
+            local top = dimen.y - crop.y
+            local bottom = top + dimen.h - crop.h
+            local delta = top < 0 and top or math.max(0, bottom)
+            if delta ~= 0 then
+                scroll:_scrollBy(0, delta)
+                UI:forceRePaint()
+                dimen = widget.dimen
+            end
+        end
+    end
     assert(parent:handleEvent(Event:new("Gesture", { ges = "tap", pos = Geom:new{
         x = dimen.x + math.floor(dimen.w / 2), y = dimen.y + math.floor(dimen.h / 2),
     } })))
@@ -3466,8 +3480,6 @@ do
     assert(board:redoStroke() and board:isComplete())
 end
 
-print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)
-
 do
     local Logic=require("kobologicpuzzles/logicboard")
     local samples={
@@ -3477,9 +3489,14 @@ do
         heyawake={2,2,{2,1001,2001,3001},"#xxx"},
         fillomino={2,2,{3,3,3,0},"3331"},
     }
+    local store=assert(Store.open(home.."/logic-grid-ui"))
+    local puzzles,games={}, {advancedFilters=true}
+    local targets={}
     for game,s in pairs(samples) do
         local p={id=game.."-"..string.rep("a",64),game=game,schemaVersion=1,width=s[1],height=s[2],clues=s[3],solution=s[4],title="Fixture"}
+        p.metadata={difficulty="easy",solvability="basic_logic",attributions={{source="janko",sourceName="Janko",author="Fixture"}}}
         assert(Puzzle.fromWire(p),game)
+        puzzles[game]=p;games[game]=true;targets[game.."Target"]=1
         local b=Logic:new(p)
         assert(not b:isComplete(),game)
         assert(b:restoreCheckpoint(p.solution))
@@ -3487,4 +3504,51 @@ do
         assert(b:undoStroke() and not b:isComplete())
         assert(b:redoStroke() and b:isComplete())
     end
+    assert(store:updateSettings(targets))
+    assert(Sync.run(store,function(method,path,payload)
+        if path=="/restore" then return {} end
+        assert(path=="/offline-queue")
+        return {puzzles={assert(puzzles[payload.game])},remaining=0}
+    end,games).added==5)
+    local plugin=dofile(pluginRoot.."/main.lua"):new{ui={menu={registerToMainMenu=function() end}},store=store}
+    plugin.online=function() error("Unexpected network access") end
+    plugin:showHome()
+    for kind,p in pairs(puzzles) do
+        assert(homeButton(plugin,kind)).callback()
+        plugin:showGame(p.id)
+        local game=assert(plugin.game)
+        UI:forceRePaint()
+        local function tap(r,c,dx,dy)
+            local l=game.layout
+            assert(game:onGesture{ges="tap",pos=Geom:new{x=l.gridX+(c-game.column+(dx or .5))*l.cell,y=l.gridY+(r-game.row+(dy or .5))*l.cell}})
+        end
+        if kind=="masyu" or kind=="yajilin" then
+            tap(1,1,.95,.5);assert(game.board:marks():sub(1,2)=="28")
+        elseif kind=="fillomino" then
+            tap(2,2)
+        elseif kind=="tapa" then
+            tap(1,2)
+        else tap(1,1) end
+        if game.board:isComplete() then UI:close(UI:getTopmostVisibleWidget()) end
+        game:onButton("undo")
+        assert(not game.board:isComplete())
+        UI:forceRePaint()
+        game:changed(game.board:restoreCheckpoint(p.solution),true)
+        assert(game.board:isComplete())
+        UI:close(UI:getTopmostVisibleWidget())
+        game:onButton("overview");UI:forceRePaint()
+        game:onClose();plugin.library:onClose()
+    end
+    plugin.home:onClose()
+    local fresh=assert(Store.open(home.."/logic-grid-restore"))
+    assert(Sync.restore(fresh,function()
+        local saved={}
+        for _,p in pairs(puzzles) do
+            local r=store.records[p.id]
+            assert(r.completed and r.marks==p.solution)
+            saved[#saved+1]={puzzle=p,progress={puzzleId=p.id,schemaVersion=1,marks=r.marks,completed=true}}
+        end
+        return saved
+    end)==5)
 end
+print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)

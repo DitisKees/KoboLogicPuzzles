@@ -83,3 +83,17 @@ The CLI reports added boards, existing boards, skipped boards, and inconclusive 
 The World at Play snapshot keeps the 32 original `starter-*` entries from its CC0 release. The source file SHA-256 is `000f4bff96cedef12e8c74d5c5d87b820e5274466dd9d238bfd596ed5940b5f0`. The bundled rows are decoded black-and-white grids. [Publisher credits](https://theworldatplay.com/en/nonogram) · [Original data](https://theworldatplay.com/assets/DBPB9CjI2.js)
 
 The Sen Ltd snapshots preserve pixel rows or derive island clues from the publisher’s bridge drawings. The published Hashi solutions are normalized to the server’s bridge-grid format. [Nonogram snapshot at 4c26ce7](https://github.com/sen-ltd/nonogram/blob/4c26ce7ae5f4471818f2b13bb9281dbf77e47330/src/puzzles.ts) · [Hashi snapshot at e916669](https://github.com/sen-ltd/hashiwokakero/blob/e9166695b59cd0972dc973b56b0571713e7f6bb3/src/puzzles.ts) · [MIT notice](sen-ltd.LICENSE)
+
+### Additional logic puzzles (collection first)
+
+The existing optional Janko refresh now supports **Akari, Masyu, Tapa, Yajilin, Heyawake and Fillomino**. The server reads the archive's structured problem, area (Heyawake) and solution grids, checks each page's author and license, and verifies uniqueness independently. It skips unsupported variants, dimensions, ambiguous boards, conflicts with published answers and inconclusive proofs. Noncommercial licenses still require `ExtraCollections__AllowNonCommercial=true`. No publisher boards are bundled.
+
+The first five newly added rule engines accept dimensions 2–12; Fillomino additionally has a 61-cell limit. Initial difficulty labels reflect proof branching, not calibrated human difficulty. The archive is scanned in resumable batches of eight per game. Only verified, permitted boards enter the catalog. Local personal packs can also be used. For example:
+
+```sh
+dotnet run --project apps/server -- refresh-extra-collections --source janko --game masyu --allow-non-commercial true
+```
+
+Use a flat row-major `clues` array for the five new personal pack types: Masyu 0 = empty, 1 = white pearl, 2 = black pearl; Tapa -1 = empty, otherwise concatenate the run lengths in descending order (e.g. 21 means 2 and 1); Yajilin -1 = empty, otherwise direction × 100 + count (directions N/E/S/W = 0/1/2/3); Heyawake room ordinal × 1000 + (count + 1), or room ordinal × 1000 for an unnumbered room; Fillomino 0 = empty, otherwise the given region size. All cells of a Heyawake room carry the same code. Omit `solution` to have it derived by the proof.
+
+The archive is the preferred source. The existing Akari generator remains available as an optional fallback. No new generators are introduced for the other five games.

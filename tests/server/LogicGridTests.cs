@@ -46,6 +46,15 @@ public sealed class LogicGridTests
         Assert.Throws<TimeoutException>(() => fill.Prove(new(TimeSpan.Zero,default)));
     }
     [Fact]
+    public void SharedEditorDecoders()
+    {
+        Assert.Equal([2,1,0,2], PuzzLinkCollection.ReadLogic(PuzzleGame.Masyu,2,2,"f9"));
+        Assert.Equal([3,-1,-1,-1], PuzzLinkCollection.ReadLogic(PuzzleGame.Tapa,2,2,"3i"));
+        Assert.Equal([300,-1,-1,-1], PuzzLinkCollection.ReadLogic(PuzzleGame.Yajilin,2,2,"30c"));
+        Assert.Equal([3,3,3,0], PuzzLinkCollection.ReadLogic(PuzzleGame.Fillomino,2,2,"333g"));
+        Assert.Equal([2,1001,2001,3001], PuzzLinkCollection.ReadLogic(PuzzleGame.Heyawake,2,2,"oo1000"));
+    }
+    [Fact]
     public void JankoDecodersNormalizeSymbols()
     {
         var (masyu,loop)=LogicCollection.DecodeJanko(PuzzleGame.Masyu,["b","w","-","b"],["se","sw","ne","nw"],null);

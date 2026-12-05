@@ -1,5 +1,6 @@
 using System.Globalization;
 using KoboLogicPuzzles.Server.Galaxies;
+using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.Hashi;
 using KoboLogicPuzzles.Server.Nurikabe;
 
@@ -30,6 +31,11 @@ internal static class PuzzLinkCollection
             "tents" => PuzzleGame.Tents,
             "shikaku" => PuzzleGame.Shikaku,
             "shakashaka" => PuzzleGame.Shakashaka,
+            "mashu" or "masyu" => PuzzleGame.Masyu,
+            "tapa" => PuzzleGame.Tapa,
+            "yajilin" => PuzzleGame.Yajilin,
+            "heyawake" => PuzzleGame.Heyawake,
+            "fillomino" => PuzzleGame.Fillomino,
             _ => (PuzzleGame?)null,
         };
         if (parsed is null)
@@ -72,6 +78,8 @@ internal static class PuzzLinkCollection
             return entry with { Clues = numbers };
         }
 
+        if (LogicGrid.Games.Contains(game))
+            return entry with { Clues = ReadLogic(game, width, height, data).Select(value => (int?)value).ToArray() };
         // Both editors pack a clue from 0 to 4 and up to two following empty cells into one symbol.
         var clues = new int?[width * height];
         var index = 0;
@@ -95,6 +103,106 @@ internal static class PuzzLinkCollection
         if (index < clues.Length || index > clues.Length + 2)
             throw new InvalidDataException("Editor clues do not cover the board.");
         return entry with { Clues = clues };
+    }
+
+    // Standard unflagged pzprjs encodings; reject unknown/variant clues and trailing data.
+    internal static int[] ReadLogic(PuzzleGame game, int width, int height, string data)
+    {
+        int n = checked(width * height);
+        if (width is < 2 or > LogicGrid.MaxDimension || height is < 2 or > LogicGrid.MaxDimension)
+            throw new InvalidDataException("Unsupported editor dimensions.");
+        if (game == PuzzleGame.Fillomino)
+        {
+            var numbers = ReadNumbers(data, n, out var consumed);
+            if (consumed != data.Length) throw new InvalidDataException("Unsupported Fillomino borders or variant.");
+            return numbers.Select(x => x ?? 0).ToArray();
+        }
+        if (game == PuzzleGame.Masyu)
+        {
+            if (data.Length != (n+2)/3) throw new InvalidDataException("Invalid pearl count.");
+            var pearls = new List<int>();
+            foreach (var c in data)
+            {
+                int v = Digit(c);
+                if (v is < 0 or > 26) throw new InvalidDataException("Invalid pearl data.");
+                foreach (int weight in new[]{9,3,1}) { int pearl=v/weight%3; pearls.Add(pearl==0?0:3-pearl); }
+            }
+            if (pearls.Skip(n).Any(x=>x!=0)) throw new InvalidDataException("Invalid pearl padding.");
+            return pearls.Take(n).ToArray();
+        }
+        if (game == PuzzleGame.Heyawake)
+        {
+            var horizontal=ReadBorders((width-1)*height,0);
+            int offset=(horizontal.Length+4)/5;
+            var vertical=ReadBorders(width*(height-1),offset);
+            offset+=(vertical.Length+4)/5;
+            var rooms=Enumerable.Repeat(-1,n).ToArray();
+            int count=0;
+            for(int i=0;i<n;i++) if(rooms[i]<0)
+            {
+                var q=new Queue<int>();q.Enqueue(i);rooms[i]=count;
+                while(q.TryDequeue(out int cell))
+                {
+                    int x=cell%width,y=cell/width;
+                    void Add(int j) { if(rooms[j]<0){rooms[j]=count;q.Enqueue(j);} }
+                    if(x>0&&!horizontal[y*(width-1)+x-1])Add(cell-1);
+                    if(x<width-1&&!horizontal[y*(width-1)+x])Add(cell+1);
+                    if(y>0&&!vertical[(y-1)*width+x])Add(cell-width);
+                    if(y<height-1&&!vertical[y*width+x])Add(cell+width);
+                }
+                count++;
+            }
+            var numbers=ReadNumbers(data[offset..],count,out int used);
+            if(offset+used!=data.Length)throw new InvalidDataException("Unsupported room data.");
+            return rooms.Select(r=>r*1000+(numbers[r] is int num?num+1:0)).ToArray();
+
+            bool[] ReadBorders(int length,int start)
+            {
+                if(start+(length+4)/5>data.Length)throw new InvalidDataException("Missing room borders.");
+                var result=new bool[length];
+                for(int j=0;j<length;j++)
+                {
+                    int v=Digit(data[start+j/5]);if(v is <0 or >31)throw new InvalidDataException("Invalid room border.");
+                    result[j]=(v&(16>>(j%5)))!=0;
+                }
+                return result;
+            }
+        }
+        var clues=Enumerable.Repeat(-1,n).ToArray();
+        int index=0,pos=0;
+        while(pos<data.Length && index<n)
+        {
+            char c=data[pos++];int v=Digit(c);
+            if(game==PuzzleGame.Yajilin)
+            {
+                if(c is >= 'a' and <= 'z'){index+=v-9;continue;}
+                int direction=v switch {1=>0,2=>2,3=>3,4=>1,_=>-1};
+                if(direction<0 || pos>=data.Length || Digit(data[pos]) is <0 or >15)throw new InvalidDataException("Unsupported directional clue.");
+                clues[index++]=100*direction+Digit(data[pos++]);
+            }
+            else if(game==PuzzleGame.Tapa)
+            {
+                if(v>=16){index+=v-15;continue;}
+                if(v is >=0 and <=8)clues[index++]=v;
+                else if(c=='9')clues[index++]=1111;
+                else if(v is >=10 and <=15 && pos<data.Length)
+                {
+                    int second=Digit(data[pos++]);if(second<0)throw new InvalidDataException("Invalid Tapa clue.");
+                    int code=v*36+second;
+                    int[] runs=code switch
+                    {
+                        >=360 and <396 => [(code-360)/6,(code-360)%6],
+                        >=396 and <460 => [(code-396)/16,(code-396)/4%4,(code-396)%4],
+                        _ => throw new InvalidDataException("Unsupported unknown or variant Tapa runs."),
+                    };
+                    if(runs.Any(x=>x==0))throw new InvalidDataException("Unknown Tapa runs are unsupported.");
+                    clues[index++]=runs.OrderDescending().Aggregate(0,(a,b)=>a*10+b);
+                }
+                else throw new InvalidDataException("Invalid Tapa encoding.");
+            }
+        }
+        if(index!=n || pos!=data.Length)throw new InvalidDataException("Editor grid does not exactly cover the board.");
+        return clues;
     }
 
     private static PersonalPuzzle ReadNonogram(PersonalPuzzle entry, string data)

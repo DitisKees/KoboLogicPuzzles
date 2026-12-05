@@ -108,7 +108,7 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
                 source == "janko" ? NumberedCheckpoint(status.Cursor) : status.Cursor.Length > 0 ? "Checkpoint saved" : null,
                 source == "graycell" ? "Public archive" : null, status.Rejected, status.Inconclusive);
 
-        foreach (var game in new[] { "nonogram", "hashi", "shikaku", "shakashaka", "masyu", "tapa", "yajilin", "heyawake", "fillomino" })
+        foreach (var game in new[] { "nonogram", "hashi", "shikaku", "shakashaka", "akari", "masyu", "tapa", "yajilin", "heyawake", "fillomino" })
         {
             var resource = $"janko-{game}" + (extra.AllowNonCommercial ? "-noncommercial" : "");
             var (cursor, checkedAt) = store.ReadExtraCollectionRefresh(resource);

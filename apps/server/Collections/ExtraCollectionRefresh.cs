@@ -128,6 +128,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             PuzzleGame.Nonogram => ("janko-nonogram", "Nonogramme/", "index-1.htm"),
             PuzzleGame.Shikaku => ("janko-shikaku", "Sikaku/", "index.htm"),
             PuzzleGame.Shakashaka => ("janko-shakashaka", "Shakashaka/", "index.htm"),
+            PuzzleGame.Akari => ("janko-akari", "Akari/", "index.htm"),
             _ when LogicGrid.Games.Contains(game) => ("janko-" + ImportedGrid.Slug(game), ImportedGrid.Title(game) + "/", "index.htm"),
             _ => throw new ArgumentException("This puzzle type has no Janko feed.", nameof(game)),
         };
@@ -137,7 +138,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         if (refresh is null)
             return (0, false);
         var (cursor, completedAt) = store.ReadExtraCollectionRefresh(resource);
-        var incremental = ImportedGrid.ArchiveGames.Contains(game) || LogicGrid.Games.Contains(game);
+        var incremental = ImportedGrid.ArchiveGames.Contains(game) || LogicGrid.Games.Contains(game) || game == PuzzleGame.Akari;
         if (!force && (incremental || cursor == 0) && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(completedAt) < Interval)
             return (0, false);
 
@@ -204,7 +205,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             return store.SaveCollectionNonogram(definition);
         }
 
-        if (LogicGrid.Games.Contains(game))
+        if (LogicGrid.Games.Contains(game) || game == PuzzleGame.Akari)
         {
             var (clues, solution) = LogicCollection.DecodeJanko(game, board.Grid, board.Answer, board.Areas);
             var source = board.Attribution;
@@ -400,7 +401,7 @@ internal sealed class ExtraCollectionWorker(ExtraCollectionRefresh refresh, Extr
         while (!token.IsCancellationRequested)
         {
             bool more = false;
-            foreach (var game in LogicGrid.Games)
+            foreach (var game in LogicGrid.Games.Prepend(PuzzleGame.Akari))
             {
                 try
                 {
