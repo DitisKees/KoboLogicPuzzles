@@ -73,7 +73,7 @@ The seven added feeds verify and cache boards in small batches. To start a manua
 
 ## Server dashboard
 
-Open the home server address in a browser to see the dashboard. **Catalog** shows solved and total puzzle counts by game and source. **Refreshes** shows source activity, scan checkpoints, last checks, and publisher pauses. Expand a publisher or filter by game. **Inventory** and **Generation** show stock against targets and each generator’s current attempt and recent outcomes. The dashboard refreshes every 30 seconds while visible.
+Open the home server address in a browser to see the dashboard. **Catalog** shows solved and total puzzle counts by game and source. **Refreshes** shows source activity, scan checkpoints, last checks, and publisher pauses. Expand a publisher or filter by game. **Inventory** and **Generation** show stock against active targets and each generator’s current attempt and recent outcomes. Game and publisher lists are alphabetically ordered; sizes and difficulty tiers retain their natural progression. Inventory distinguishes empty targets from combinations without a target. Catalog totals deduplicate shared content keys, while individual publisher counts may overlap. The dashboard refreshes every 30 seconds while visible.
 
 Generation activity and attempt counts cover the server session. Catalog and stock counts come from the database and survive a restart.
 
@@ -131,7 +131,7 @@ Verify recovery by saving a partially solved puzzle with fills and crosses, sync
 
 ## Akari (Light Up)
 
-Akari is available under **Object placement** with verified Janko and local packs, plus opt-in server generation. See [Akari generation and imports](apps/server/ImportedGrids/AKARI.md) for supported sizes, difficulty tiers and configuration.
+Akari is available under **Object placement** with verified authored collections (Janko, Puzzle Team, KrazyDad, GrandGames, PuzzleKit and local packs), plus opt-in server generation of Easy, Medium and Hard boards from 25×25 to 50×50. See [Akari generation and imports](apps/server/ImportedGrids/AKARI.md) for supported sizes, difficulty tiers and configuration.
 
 ## Future Android and web play
 

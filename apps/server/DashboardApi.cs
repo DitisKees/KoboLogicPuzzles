@@ -32,6 +32,7 @@ internal static class DashboardApi
                 Akari = akari.Status(),
                 LinkAPix = new { linksCount.Total, linksCount.Unstarted, linksCount.Solved, Sources = linkSources },
                 ImportedGrids = store.CountImportedGrids(),
+                DistinctCatalog = store.CountDashboardContentKeys(),
                 PuzzleTeam = teamStatus,
                 Refreshes = refreshes.Read(catalog, teamStatus, linkSources),
                 SampledAt = time.GetUtcNow(),

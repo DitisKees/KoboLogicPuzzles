@@ -14,12 +14,15 @@ services:
       # Disable any publisher across all automatic/bundled workers; legacy settings and licensing still apply.
       # CatalogRefresh__Sources__krazydad: "false"
       # CatalogRefresh__Sources__grandgames: "false"
+      # PuzzleKitCollections__RefreshEnabled: "false" # Disable the six imported-grid feeds independently of Slitherlink.
       HashiGeneration__Enabled: "true" # Replenish verified local Hashi stock in the background.
       SlitherlinkGeneration__Enabled: "true"
       NurikabeGeneration__Enabled: "true"
       TentsGeneration__Enabled: "true"
       BattleshipsGeneration__Enabled: "true"
       # AkariGeneration__Enabled: "true" # Optional generated fallback; existing collections are preferred.
+      # AkariGeneration__TimeoutSeconds: "20" # Combined generation and exact proof budget.
+      # AkariGeneration__ExpensiveTimeoutSeconds: "120" # Hard 40–50 and Medium 45–50.
       # For noncommercial use, enable either or both Janko placement archives.
       # PlacementCollections__AllowNonCommercial: "true"
       # TentsCollections__JankoEnabled: "true"

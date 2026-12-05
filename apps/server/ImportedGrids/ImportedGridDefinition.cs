@@ -141,7 +141,7 @@ internal static class ImportedGrid
                 // Search by the proof engine is not a calibrated human difficulty rating.
                 Difficulty = "medium", Solvability = proof.Branched ? "unknown" : "basic_logic",
             }, answer),
-                        PuzzleGame.Masyu => new MasyuDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),
+            PuzzleGame.Masyu => new MasyuDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),
             PuzzleGame.Tapa => new TapaDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),
             PuzzleGame.Yajilin => new YajilinDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),
             PuzzleGame.Heyawake => new HeyawakeDefinition(id.Value, width, height, title, clues, metadata with { Difficulty = proof.Branched ? "medium" : "easy", Solvability = proof.Branched ? "unknown" : "basic_logic" }, answer),

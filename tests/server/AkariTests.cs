@@ -1,4 +1,6 @@
 using KoboLogicPuzzles.Server.ImportedGrids;
+using Microsoft.Extensions.Configuration;
+using System.Text.Json;
 
 namespace KoboLogicPuzzles.Server.Tests;
 
@@ -56,8 +58,68 @@ public sealed class AkariTests
         Assert.Throws<InvalidDataException>(() => AkariGeneration.Decode(2, 1, "z"));
         Assert.Throws<InvalidDataException>(() => AkariGeneration.Decode(2, 1, "a"));
         Assert.Throws<InvalidDataException>(() => AkariGeneration.Decode(2, 1, "a5"));
-        Assert.False(AkariGeneration.Supported(50, "hard"));
-        Assert.True(AkariGeneration.Supported(50, "medium"));
+    }
+
+    [Fact]
+    public void AllNativeTiersAreSupportedAtEveryGenerationSize()
+    {
+        foreach (var size in AkariGeneration.Sizes)
+        {
+            Assert.All(AkariGeneration.Difficulties, level => Assert.True(AkariGeneration.Supported(size, level)));
+            Assert.False(AkariGeneration.Supported(size, "expert"));
+        }
+        Assert.False(AkariGeneration.Supported(20, "hard"));
+        Assert.False(AkariGeneration.Supported(55, "hard"));
+    }
+
+    [Theory]
+    [InlineData(50, "easy", 20)]
+    [InlineData(35, "hard", 20)]
+    [InlineData(40, "hard", 120)]
+    [InlineData(40, "medium", 20)]
+    [InlineData(45, "medium", 120)]
+    [InlineData(45, "hard", 120)]
+    [InlineData(50, "hard", 120)]
+    public void ExpensiveBucketsGetLongerCombinedBudget(int size, string difficulty, int expected)
+    {
+        using var database = new TestDatabase();
+        var config = new ConfigurationBuilder().Build();
+        var generation = new AkariGeneration(database.Store, config, TimeProvider.System);
+        Assert.Equal(expected, generation.TimeoutFor(size, difficulty));
+    }
+
+    [Fact]
+    public void ConfiguredBudgetsAreBoundedAndExpensiveBudgetNeverShorter()
+    {
+        using var database = new TestDatabase();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["AkariGeneration:TimeoutSeconds"] = "90",
+            ["AkariGeneration:ExpensiveTimeoutSeconds"] = "15",
+        }).Build();
+        var generation = new AkariGeneration(database.Store, config, TimeProvider.System);
+        Assert.Equal(90, generation.TimeoutFor(50, "hard"));
+        config["AkariGeneration:ExpensiveTimeoutSeconds"] = "240";
+        Assert.Equal(240, generation.TimeoutFor(50, "hard"));
+        Assert.Equal(90, generation.TimeoutFor(25, "medium"));
+        config["AkariGeneration:ExpensiveTimeoutSeconds"] = "9999";
+        Assert.Equal(1800, generation.TimeoutFor(50, "hard"));
+    }
+
+    [Theory]
+    [InlineData(45)]
+    [InlineData(50)]
+    public void LargeNativeHardFixturePassesExactIndependentVerification(int size)
+    {
+        using var fixtures = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "AkariFixtures.json")));
+        var fixture = Assert.Single(fixtures.RootElement.EnumerateArray(), row => row.GetProperty("size").GetInt32() == size);
+        var clues = AkariGeneration.Decode(size, size, fixture.GetProperty("description").GetString()!);
+        var attribution = new GridAttribution(AkariGeneration.Source, AkariGeneration.SourceName,
+            $"{AkariGeneration.Version}/{size}/2/2", AkariGeneration.SourceUrl, "Test fixture", "generated", "MIT");
+        var verified = ImportedGrid.Verify(PuzzleGame.Akari, size, size, clues, "Hard fixture", attribution,
+            new(TimeSpan.FromSeconds(30), default));
+        Assert.True(verified.Metadata.Unique);
+        Assert.True(verified.ValidMarks(verified.Solution!, complete: true));
     }
 
     [Fact]

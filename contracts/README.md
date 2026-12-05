@@ -18,10 +18,11 @@ Kobo Logic Puzzles uses `/api/v2`. Nonogram definitions and saves use their WebP
 | `GET /api/v2/hashi/status` | Show Hashi stock, unstarted counts and targets by size, difficulty, and solvability, and generation outcomes for the running server. |
 | `GET /api/v2/slitherlink/status` | Show available sources, generation timeout, and unstarted counts and targets by size, tiling, and difficulty. |
 | `GET /api/v2/nurikabe/status` | Show available sources, stock by size and difficulty, proof and generation outcomes, and Janko refresh progress. |
+| `GET /api/v2/akari/status` | Report configured generator availability, supported stock buckets, per-bucket generation/proof timeout, generation outcomes, and the unsupported-tier explanation. |
 | `GET /api/v2/tents/status`, `GET /api/v2/battleships/status` | Show generator availability, targets and unstarted stock by size and difficulty, generation activity, and Janko refresh progress. |
 | `GET /api/v2/link-a-pix/status` | Show opt-in Link-a-Pix refresh state and proof outcomes for each web collection. |
 | `GET /api/v2/puzzle-team/status` | Show whether Puzzle Team imports and automatic refresh are enabled, with the game, cadence, enabled state, last check, next eligible check, and last outcome for each publisher feed. |
-| `GET /api/v2/dashboard` | Read puzzle counts by source, generation statuses, and the server's sampling time. `importedGrids` gives distinct Shikaku and Shakashaka counts across sources. `refreshes` reports configured feeds, stored outcomes and scan checkpoints, and publisher pauses. The read-only web dashboard at `/` uses this endpoint. |
+| `GET /api/v2/dashboard` | Read puzzle counts by source, generation statuses, and the server's sampling time. `importedGrids` gives distinct counts for all imported-grid games across sources; `distinctCatalog` gives deduplicated counts for Fill-a-Pix and Slitherlink. Source breakdowns may overlap. The dashboard counts only enabled generators toward active stock targets. `refreshes` reports configured feeds, stored outcomes and scan checkpoints, and publisher pauses. The read-only web dashboard at `/` uses this endpoint. |
 
 Pass `unsolvedFirst=true` to list matching unstarted and started puzzles ahead of solved puzzles for any game. Each group uses the game's usual catalog order. Repeat `unsolvedFirst=true` with the filters when paging. If the response includes `nextBeforeSolved: true`, send `beforeSolved=true` alongside `beforeId` to continue through the solved puzzles.
 
@@ -130,7 +131,7 @@ Shakashaka uses one character per cell in row-major order. `.` is undecided or a
 
 The solution uses the same format as marks and records explicit whites in Shakashaka. Offline queue and restore responses include the solution. Both games derive IDs from the game, dimensions, and ordered clues. Metadata carries `contentHash`, `unique`, difficulty, solvability, and source attributions with publisher IDs, source links, and available license information. Every attribution can match a source filter.
 
-### Akari (Light Up), local packs
+### Akari (Light Up)
 
 Akari uses game ID `akari` and a content-derived `akari-<64 lowercase hex digits>` ID.
 Definitions contain a flat row-major integer array `clues`: `-2` is a white cell,
@@ -140,7 +141,7 @@ Progress and solutions use a row-major string: `#` bulb, `x` explicit no bulb,
 as bulb or no bulb. Completion permits undecided white cells if all cells are
 illuminated, no bulbs illuminate each other, and all wall numbers match.
 The existing grid metadata, API v2 catalog, offline queue, revision-based progress
-and restore apply. Local packs are independently checked for uniqueness before storage.
+and restore apply. Authored boards and generated candidates are independently checked for uniqueness before storage. Native generation supports square sizes 25–50 in five-cell steps, at Easy, Medium and Hard only.
 
 ### Masyu, Tapa, Yajilin, Heyawake and Fillomino (schema 1)
 
