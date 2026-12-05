@@ -1762,14 +1762,35 @@ local function testHashiGroupContrast()
         end
         paint(left)
         bridgeColors(BB.COLOR_BLACK, BB.COLOR_GRAY_D)
+        -- Active single bridge spans four pixels, versus two normally.
+        assert(canvas:getPixel(half - 1, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(half + 2, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(half - 2, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far - spacing - 1, mid) == BB.COLOR_WHITE)
         assert(canvas:getPixel(mid, half) == BB.COLOR_GRAY_D)
         paint(right)
         bridgeColors(BB.COLOR_GRAY_D, BB.COLOR_BLACK)
+        assert(canvas:getPixel(half - 1, mid) == BB.COLOR_WHITE)
+        -- Both parallel active strokes widen outwards; their inner gap stays white.
+        assert(canvas:getPixel(far - spacing - width, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(far + spacing + width, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(far - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far + 1, mid) == BB.COLOR_WHITE)
         paint(nil)
         bridgeColors(BB.COLOR_BLACK, BB.COLOR_BLACK)
+        assert(canvas:getPixel(half - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far - spacing - 1, mid) == BB.COLOR_WHITE)
         assert(canvas:getPixel(mid, half) == BB.COLOR_BLACK)
     end
     canvas:free()
+    -- On a very small overview, even widened double bridges have a white gap.
+    local tiny = BB.new(30, 30, BB.TYPE_BB8)
+    Render.paint(tiny, board, 0, 0, 6, Geom:new{ x = 0, y = 0, w = 30, h = 30 }, nil, nil, false, right)
+    assert(tiny:getPixel(25, 15) == BB.COLOR_BLACK)
+    assert(tiny:getPixel(27, 15) == BB.COLOR_WHITE)
+    assert(tiny:getPixel(29, 15) == BB.COLOR_BLACK)
+    tiny:free()
 end
 
 local function testHashiUI()

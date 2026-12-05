@@ -112,12 +112,19 @@ function Render.paint(canvas, board, originX, originY, cell, region, face, selec
             local a, b = board.puzzle.islands[edge.first], board.puzzle.islands[edge.second]
             local x1, y1, x2, y2 = x + a.x * cell, y + a.y * cell, x + b.x * cell, y + b.y * cell
             -- E-ink needs a much stronger separation than mid-gray.
-            local color = group and board.groups[edge.first] ~= group and BB.COLOR_GRAY_D or BB.COLOR_BLACK
+            local active = group and board.groups[edge.first] == group
+            local color = group and not active and BB.COLOR_GRAY_D or BB.COLOR_BLACK
+            -- Double the active stroke width when there is room, without merging
+            -- parallel bridges or spilling into adjacent grid cells at tiny zooms.
+            local lineWidth = active and math.min(2 * width, math.max(width, math.floor(cell / 3))) or width
+            local extra = lineWidth - width
             if mark == "2" and cell > 4 then
-                stroke(bb, x1, y1, x2, y2, -spacing, width, color)
-                stroke(bb, x1, y1, x2, y2, spacing - width + 1, width, color)
+                -- Expand outwards to preserve the original gap wherever possible.
+                local lineSpacing = math.min(spacing + extra, math.floor((cell - 1) / 2))
+                stroke(bb, x1, y1, x2, y2, -lineSpacing, lineWidth, color)
+                stroke(bb, x1, y1, x2, y2, lineSpacing - lineWidth + 1, lineWidth, color)
             elseif mark == "1" or mark == "2" then
-                stroke(bb, x1, y1, x2, y2, 0, width, color)
+                stroke(bb, x1, y1, x2, y2, -math.floor(extra / 2), lineWidth, color)
             elseif cell > 4 then
                 local markColor = group and BB.COLOR_GRAY_D or (mark == "x" and BB.COLOR_GRAY_5 or BB.COLOR_GRAY_8)
                 dots(bb, x1, y1, x2, y2, cell, markColor, mark == "x", group and BB.COLOR_GRAY_D)
