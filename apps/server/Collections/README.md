@@ -111,11 +111,11 @@ The following source extensions reuse the existing scheduling, publisher switche
 | PZL Python 3 ZIP | Manual | Manual | — | — | — | Manual |
 | Mindgames archive | — | — | — | — | — | Manual (5–7) |
 | Puzzle Square JP / Logic Masters DE | Individual standard editor URL | Individual | Individual | Individual | Individual | Individual |
-| PuzzleKit aggregate | Not enabled | Not enabled | Not enabled | Not enabled | Not enabled | Not enabled |
+| PuzzleKit aggregate | Automatic | Automatic | Automatic | Automatic | Automatic | Automatic |
 
 Auto means the source's existing opt-in settings apply (Puzzle Team follows its existing defaults); eligibility and proof still determine stock. GrandGames classic Fillomino limits region sizes to nine; the independent verifier applies unrestricted Fillomino rules and rejects boards that rely on the extra restriction. Puzzle Team specials exceeding supported dimensions are skipped. Only classic game encodings are accepted.
 
-PuzzleKit has all six games but no clear dataset-wide original-author reuse grant; the solver's MIT license is separate. Direct licensed Janko imports and individually authorized editor URLs are preferred. GrayCell's current vector feeds, Ivan Koswara's existing archive feeds, WebPBN, Nonograms.ru, Hanjie Star, Fill-a-Pix.net, PlaySudoku Link-a-Pix, World at Play / Sen Ltd snapshots and existing picture Galaxies sources do not have a verified compatible catalog for these six games. The Mindgames Masyu-like variants are not standard Masyu. No automatic feed is fabricated for these cases.
+PuzzleKit is enabled for all six games for the project's approved use. The importer reads the published dataset, preserves original source URLs and any supplied author/license, and only stores puzzles with independently verified unique solutions. It scans incrementally, skips boards outside 2–12 cells per side, and honors the global PuzzleKit source switch. Set `PuzzleKitCollections__RefreshEnabled=false` to disable these six feeds independently of Slitherlink. GrayCell's current vector feeds, Ivan Koswara's existing archive feeds, WebPBN, Nonograms.ru, Hanjie Star, Fill-a-Pix.net, PlaySudoku Link-a-Pix, World at Play / Sen Ltd snapshots and existing picture Galaxies sources do not have a verified compatible catalog for these six games. The Mindgames Masyu-like variants are not standard Masyu. No automatic feed is fabricated for these cases.
 
 For local personal use, download the original [PZL Python 3 ZIP](https://pzl.org.uk/Downloads.html) or [Mindgames Fillomino archive](https://ulhaque.co.uk/common/exe/fillomino20k.zip), then use:
 

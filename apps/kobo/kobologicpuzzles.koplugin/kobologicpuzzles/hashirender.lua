@@ -97,7 +97,7 @@ function Render.bridgeClues(board, x, y, cell, grid, pad, radius)
     return markers
 end
 
-function Render.paint(canvas, board, originX, originY, cell, region, face, selected, guides)
+function Render.paint(canvas, board, originX, originY, cell, region, face, selected, guides, group)
     -- KOReader's fill shortcuts can write over a viewport's full stride.
     local bb = BB.new(region.w, region.h, BB.TYPE_BB8)
     bb:setInverse(canvas:getInverse())
@@ -111,11 +111,12 @@ function Render.paint(canvas, board, originX, originY, cell, region, face, selec
         if (mark ~= "." or hint) and Render.clip(Render.edgeRect(board, edge, originX, originY, cell), region) then
             local a, b = board.puzzle.islands[edge.first], board.puzzle.islands[edge.second]
             local x1, y1, x2, y2 = x + a.x * cell, y + a.y * cell, x + b.x * cell, y + b.y * cell
+            local color = group and board.groups[edge.first] ~= group and BB.COLOR_GRAY_8 or BB.COLOR_BLACK
             if mark == "2" and cell > 4 then
-                stroke(bb, x1, y1, x2, y2, -spacing, width, BB.COLOR_BLACK)
-                stroke(bb, x1, y1, x2, y2, spacing - width + 1, width, BB.COLOR_BLACK)
+                stroke(bb, x1, y1, x2, y2, -spacing, width, color)
+                stroke(bb, x1, y1, x2, y2, spacing - width + 1, width, color)
             elseif mark == "1" or mark == "2" then
-                stroke(bb, x1, y1, x2, y2, 0, width, BB.COLOR_BLACK)
+                stroke(bb, x1, y1, x2, y2, 0, width, color)
             elseif cell > 4 then
                 dots(bb, x1, y1, x2, y2, cell, mark == "x" and BB.COLOR_GRAY_5 or BB.COLOR_GRAY_8, mark == "x")
             end
@@ -128,10 +129,11 @@ function Render.paint(canvas, board, originX, originY, cell, region, face, selec
             if not face then
                 local mark = math.max(1, math.floor(cell / 2))
                 local outline = board.degree[id] == island.clue and BB.COLOR_GRAY_6 or BB.COLOR_BLACK
+                if group and board.groups[id] ~= group then outline = BB.COLOR_GRAY_8 end
                 bb:paintRect(centerX - math.floor(mark / 2), centerY - math.floor(mark / 2), mark, mark, outline)
             else
                 Render.paintIsland(bb, board, id, centerX, centerY, math.max(2, math.floor(cell * 0.36)),
-                    face, selected == id, math.max(1, math.floor(cell / 24)))
+                    face, (group and board.groups[id] == group) or (not group and selected == id), math.max(1, math.floor(cell / 24)))
             end
         end
     end
