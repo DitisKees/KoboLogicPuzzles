@@ -100,7 +100,7 @@ The archive is the preferred source. The existing Akari generator remains availa
 
 #### Existing source audit for the six additional games
 
-The following source extensions reuse the existing scheduling, publisher switches and uniqueness checks. No new generator or automatic download of a third-party aggregate is introduced.
+The following source extensions reuse the existing scheduling, publisher switches and uniqueness checks. No new generator is introduced; the approved PuzzleKit aggregate is imported incrementally.
 
 | Existing source | Akari | Masyu | Tapa | Yajilin | Heyawake | Fillomino |
 | --- | --- | --- | --- | --- | --- | --- |

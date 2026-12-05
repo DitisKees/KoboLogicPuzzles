@@ -83,6 +83,8 @@ internal sealed class PlacementInventory
             Enabled = settings.Enabled && available,
             Available = available,
             settings.TimeoutSeconds,
+            StockNote = $"Stock targets use {game}Generation:Sizes and :Difficulties (Hard and Expert by default). " +
+                "Verified collection stock may be available outside these targets.",
             Stock = Sizes(game).SelectMany(size => Difficulties(game).Select(difficulty => new
             {
                 Size = size, Difficulty = difficulty, Target = settings.Enabled && available ? settings.TargetPerDifficulty : 0,

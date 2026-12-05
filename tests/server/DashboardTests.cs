@@ -52,6 +52,16 @@ public sealed class DashboardTests
         Assert.Equal(NurikabeGenerator.Sizes.Length * NurikabeGenerator.Difficulties.Length,
             snapshot.GetProperty("nurikabe").GetProperty("stock").GetArrayLength());
         Assert.Equal(216, snapshot.GetProperty("slitherlink").GetProperty("stock").GetArrayLength());
+        var akari = snapshot.GetProperty("akari");
+        Assert.Contains("Expert is unsupported", akari.GetProperty("stockNote").GetString());
+        var akariStock = akari.GetProperty("stock").EnumerateArray().ToArray();
+        Assert.Equal(18, akariStock.Length);
+        foreach (var size in new[] { 45, 50 })
+        {
+            var hard = Assert.Single(akariStock, row => row.GetProperty("size").GetInt32() == size &&
+                row.GetProperty("difficulty").GetString() == "hard");
+            Assert.Equal(120, hard.GetProperty("timeoutSeconds").GetInt32());
+        }
         Assert.Equal(JsonValueKind.Null, snapshot.GetProperty("hashi").GetProperty("activity").GetProperty("current").ValueKind);
         Assert.True(snapshot.GetProperty("sampledAt").TryGetDateTimeOffset(out _));
     }

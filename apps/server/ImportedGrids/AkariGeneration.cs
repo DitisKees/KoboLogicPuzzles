@@ -18,11 +18,15 @@ internal sealed class AkariGeneration(PuzzleStore store, IConfiguration config, 
     internal bool Enabled => Settings.GetValue("Enabled", false);
     internal string Executable => Path.GetFullPath(Settings["ExecutablePath"] ?? Path.Combine(AppContext.BaseDirectory, "akari", "akarigen"));
     internal bool Available => File.Exists(Executable);
-    internal int TimeoutSeconds => Math.Clamp(Settings.GetValue("TimeoutSeconds", 20), 1, 120);
+    internal int TimeoutSeconds => Math.Clamp(Settings.GetValue("TimeoutSeconds", 20), 1, 1800);
+    internal int ExpensiveTimeoutSeconds => Math.Max(TimeoutSeconds,
+        Math.Clamp(Settings.GetValue("ExpensiveTimeoutSeconds", 120), 1, 1800));
+    internal int TimeoutFor(int size, string difficulty) =>
+        (difficulty == "hard" && size >= 40 || difficulty == "medium" && size >= 45)
+            ? ExpensiveTimeoutSeconds : TimeoutSeconds;
     internal int Target => Math.Clamp(Settings.GetValue("TargetPerDifficulty", 3), 1, 20);
     internal int PollSeconds => Math.Clamp(Settings.GetValue("PollIntervalSeconds", 300), 10, 86400);
-    internal static bool Supported(int size, string difficulty) => Sizes.Contains(size) && Difficulties.Contains(difficulty)
-        && (difficulty != "hard" || size <= 40);
+    internal static bool Supported(int size, string difficulty) => Sizes.Contains(size) && Difficulties.Contains(difficulty);
 
     internal object Status()
     {
@@ -32,9 +36,13 @@ internal sealed class AkariGeneration(PuzzleStore store, IConfiguration config, 
             Enabled = Enabled && Available,
             Available,
             TimeoutSeconds,
+            ExpensiveTimeoutSeconds,
+            StockNote = "Expert is unsupported: the native Light Up generator has only Easy, Medium and Hard tiers. " +
+                "Only generated, unstarted Akari puzzles count toward these targets.",
             Stock = Sizes.SelectMany(size => Difficulties.Where(level => Supported(size, level)).Select(level => new
             {
                 Size = size, Difficulty = level, Target = Enabled && Available ? Target : 0,
+                TimeoutSeconds = TimeoutFor(size, level),
                 Unstarted = stock.Where(row => row.Size == size && row.Difficulty == level).Sum(row => row.Unstarted),
             })).ToArray(),
             ActualStock = stock,
@@ -51,7 +59,9 @@ internal sealed class AkariGeneration(PuzzleStore store, IConfiguration config, 
         {
             if (!Available) return ("generator_unavailable", null);
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-            budget.CancelAfter(TimeSpan.FromSeconds(TimeoutSeconds));
+            var timeout = TimeSpan.FromSeconds(TimeoutFor(size, difficulty));
+            var clock = Stopwatch.StartNew();
+            budget.CancelAfter(timeout);
             activity.Begin(size, difficulty);
             var stage = "generation";
             try
@@ -84,13 +94,16 @@ internal sealed class AkariGeneration(PuzzleStore store, IConfiguration config, 
                 var seedId = seed.ToString("x", CultureInfo.InvariantCulture);
                 var attribution = new GridAttribution(Source, SourceName, $"{Version}/{size}/{level}/{seedId}", SourceUrl,
                     "Simon Tatham's puzzle collection", "generated", "MIT");
+                var remaining = timeout - clock.Elapsed;
+                if (remaining <= TimeSpan.Zero) return Finish("verification_timeout");
                 var puzzle = ImportedGrid.Verify(PuzzleGame.Akari, size, size, clues, $"Akari {size}×{size}", attribution,
-                    new(TimeSpan.FromSeconds(TimeoutSeconds), budget.Token));
+                    new(remaining, budget.Token));
                 // Native generator levels use progressively stronger solver rules. The independent
                 // proof establishes uniqueness; the native solver tier is not a human performance benchmark.
                 var solvability = level switch { 0 => "basic_logic", 1 => "advanced_logic", _ => "bounded_lookahead" };
                 puzzle = puzzle with { Metadata = puzzle.Metadata with { Difficulty = difficulty, Solvability = solvability } };
                 budget.Token.ThrowIfCancellationRequested();
+                if (clock.Elapsed >= timeout) return Finish("verification_timeout");
                 return Finish(diagnostic ? "verified" : store.SaveImportedGrid(puzzle) ? "stored" : "duplicate", puzzle.Id, solvability);
             }
             catch (Exception e) when (!token.IsCancellationRequested && e is TimeoutException or OperationCanceledException)
