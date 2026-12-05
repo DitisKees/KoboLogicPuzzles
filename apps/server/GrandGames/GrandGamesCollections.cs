@@ -168,8 +168,8 @@ internal sealed partial class GrandGamesCollections(PuzzleStore store, IHttpClie
         {
             case PuzzleGame.Akari:
             case PuzzleGame.Fillomino:
-                var (clues, answer) = GrandGamesFormats.LogicBoard(game, level);
-                return ImportedGrid.Store(store, game, level.Sx, level.Sy, clues, title,
+                var (logicClues, answer) = GrandGamesFormats.LogicBoard(game, level);
+                return ImportedGrid.Store(store, game, level.Sx, level.Sy, logicClues, title,
                     new(Source, Name, id, entry.Url, entry.Author, "archive", Terms), token, answer);
             case PuzzleGame.Shikaku:
                 var (rectangles, partition) = GrandGamesFormats.ShikakuBoard(level);
