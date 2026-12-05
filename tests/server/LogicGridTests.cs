@@ -40,6 +40,8 @@ public sealed class LogicGridTests
         Assert.False(new LogicGrid(PuzzleGame.Heyawake,3,2,[1,1001,2001,1,1001,2001]).ValidMarks("xxxxxx",true));
         var fill=new LogicGrid(PuzzleGame.Fillomino,2,2,[3,3,3,0]);
         Assert.True(fill.ValidMarks("3331",true));
+        Assert.True(fill.ValidMarks("333.",false));
+        Assert.False(fill.ValidMarks(".33.",false));
         Assert.False(fill.ValidMarks("3333",true));
         Assert.Equal("3331",fill.Prove(Budget()).Solution);
         Assert.Equal(2,new LogicGrid(PuzzleGame.Fillomino,2,2,[0,0,0,0]).Prove(Budget()).Count);

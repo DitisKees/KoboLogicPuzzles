@@ -142,7 +142,7 @@ function Logic.validMarks(p,marks,completed)
     for i,c in ipairs(p.clues) do
         local m=marks:sub(i,i); a[i]=value(p,m)
         if a[i]==nil or a[i]<0 or loop(p) and (a[i]>16 or a[i]==16 and p.game=="masyu" or m:match("[A-F]")) then return false end
-        if Logic.locked(p,i) and (p.game=="fillomino" and a[i]~=c and a[i]~=0 or p.game~="fillomino" and m~=".") then return false end
+        if Logic.locked(p,i) and (p.game=="fillomino" and a[i]~=c or p.game~="fillomino" and m~=".") then return false end
         if p.game=="fillomino" and a[i]>#p.clues then return false end
     end
     return not completed or complete(p,a)

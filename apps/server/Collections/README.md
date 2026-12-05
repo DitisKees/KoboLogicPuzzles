@@ -88,7 +88,7 @@ The Sen Ltd snapshots preserve pixel rows or derive island clues from the publis
 
 The existing optional Janko refresh now supports **Akari, Masyu, Tapa, Yajilin, Heyawake and Fillomino**. The server reads the archive's structured problem, area (Heyawake) and solution grids, checks each page's author and license, and verifies uniqueness independently. It skips unsupported variants, dimensions, ambiguous boards, conflicts with published answers and inconclusive proofs. Noncommercial licenses still require `ExtraCollections__AllowNonCommercial=true`. No publisher boards are bundled.
 
-The first five newly added rule engines accept dimensions 2–12; Fillomino additionally has a 61-cell limit. Initial difficulty labels reflect proof branching, not calibrated human difficulty. The archive is scanned in resumable batches of eight per game. Only verified, permitted boards enter the catalog. Local personal packs can also be used. For example:
+Masyu, Tapa, Yajilin, Heyawake and Fillomino accept dimensions 2–12; Fillomino additionally has a 61-cell limit. Initial difficulty labels reflect proof branching, not calibrated human difficulty. The archive is scanned in resumable batches of eight per game. Only verified, permitted boards enter the catalog. Local personal packs can also be used. For example:
 
 ```sh
 dotnet run --project apps/server -- refresh-extra-collections --source janko --game masyu --allow-non-commercial true

@@ -52,7 +52,7 @@ internal sealed class LogicGrid(PuzzleGame game, int width, int height, int[] cl
         {
             if (a[i]<0 || Loop && (a[i]>16 || a[i]==16 && game!=PuzzleGame.Yajilin)
                 || Clued(i) && marks[i]!='.' || game==PuzzleGame.Tapa && clues[i]>=0 && marks[i]!='.'
-                || game==PuzzleGame.Fillomino && (a[i]>N || clues[i]>0 && a[i]!=clues[i] && a[i]!=0)) return false;
+                || game==PuzzleGame.Fillomino && (a[i]>N || clues[i]>0 && a[i]!=clues[i])) return false;
             if (complete && game==PuzzleGame.Fillomino && a[i]==0) return false;
         }
         return !complete || Complete(a);

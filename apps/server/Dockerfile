@@ -52,7 +52,7 @@ ENV SlitherlinkGeneration__Enabled=true
 ENV NurikabeGeneration__Enabled=true
 ENV TentsGeneration__Enabled=true
 ENV BattleshipsGeneration__Enabled=true
-ENV AkariGeneration__Enabled=true
+ENV AkariGeneration__Enabled=false
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 USER $APP_UID

@@ -131,7 +131,7 @@ Verify recovery by saving a partially solved puzzle with fills and crosses, sync
 
 ## Akari (Light Up)
 
-Akari is available under **Object placement** with verified local packs and server-generated boards. See [Akari generation and imports](apps/server/ImportedGrids/AKARI.md) for supported sizes, difficulty tiers and configuration.
+Akari is available under **Object placement** with verified Janko and local packs, plus opt-in server generation. See [Akari generation and imports](apps/server/ImportedGrids/AKARI.md) for supported sizes, difficulty tiers and configuration.
 
 ## Future Android and web play
 

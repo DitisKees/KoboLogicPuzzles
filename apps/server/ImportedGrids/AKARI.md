@@ -44,8 +44,8 @@ beside the native executable). Its Light Up and combination source files are
 checked by SHA-256. Each native candidate is independently proven by the C# solver.
 A timeout, invalid candidate or nonunique result is never stored.
 
-The Docker image enables generation by default; set
-`AkariGeneration__Enabled=false` to disable it. Set
+The Docker image leaves generation disabled by default to prioritize authored collections; set
+`AkariGeneration__Enabled=true` to opt in. Set
 `AkariGeneration__TargetPerDifficulty` (default 3),
 `AkariGeneration__TimeoutSeconds` (default 20 for generation and proof combined)
 and `AkariGeneration__PollIntervalSeconds` (default 300). Each cycle makes at
