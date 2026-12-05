@@ -88,18 +88,29 @@ local function compatible(graph, counts)
     return true
 end
 
-local function connected(graph, counts)
-    local visited, pending, reached = { [1] = true }, { 1 }, 1
-    while #pending > 0 do
-        for other, id in pairs(graph.neighbors[table.remove(pending)]) do
-            if counts[id] > 0 and not visited[other] then
-                visited[other] = true
-                pending[#pending + 1] = other
-                reached = reached + 1
+local function components(graph, counts)
+    local groups, count = {}, 0
+    for id = 1, #graph.neighbors do
+        if not groups[id] then
+            count = count + 1
+            groups[id] = count
+            local pending = { id }
+            while #pending > 0 do
+                for other, edge in pairs(graph.neighbors[table.remove(pending)]) do
+                    if counts[edge] > 0 and not groups[other] then
+                        groups[other] = count
+                        pending[#pending + 1] = other
+                    end
+                end
             end
         end
     end
-    return reached == #graph.neighbors
+    return groups, count
+end
+
+local function connected(graph, counts)
+    local _, count = components(graph, counts)
+    return count == 1
 end
 
 local function degreesFor(graph, counts)
@@ -183,7 +194,31 @@ end
 function Board:refreshCompletion()
     self.degree = degreesFor(self.graph, self.counts)
     self.degreesMatch = matchesClues(self.puzzle, self.degree)
-    self.complete = self.degreesMatch and compatible(self.graph, self.counts) and connected(self.graph, self.counts)
+    self.groups, self.groupCount = components(self.graph, self.counts)
+    self.closedGroups = {}
+    self.closedGroupCount = 0
+    if self.groupCount > 1 then
+        local open = {}
+        for id, edge in ipairs(self.graph.edges) do
+            local a, b = edge.first, edge.second
+            if self.groups[a] ~= self.groups[b] and self.states[id] ~= "x"
+                and self.degree[a] < self.puzzle.islands[a].clue
+                and self.degree[b] < self.puzzle.islands[b].clue then
+                local blocked = false
+                for _, crossing in ipairs(edge.crossing) do
+                    if self.counts[crossing] > 0 then blocked = true; break end
+                end
+                if not blocked then open[self.groups[a]], open[self.groups[b]] = true, true end
+            end
+        end
+        for group = 1, self.groupCount do
+            if not open[group] then
+                self.closedGroups[group] = true
+                self.closedGroupCount = self.closedGroupCount + 1
+            end
+        end
+    end
+    self.complete = self.degreesMatch and compatible(self.graph, self.counts) and self.groupCount == 1
 end
 
 function Board:isComplete() return self.complete end

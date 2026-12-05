@@ -32,6 +32,10 @@ internal sealed partial class PuzzleTeamCollections(PuzzleStore store, PuzzleTea
         {
             Feed(PuzzleGame.Shikaku, "shikaku", 8, 6, 7, 5, cadence),
             Feed(PuzzleGame.Shakashaka, "shakashaka", 7, 6, 5, 4, cadence),
+            Feed(PuzzleGame.Akari, "light-up", 14, 12, 13, 0, cadence),
+            Feed(PuzzleGame.Masyu, "masyu", 15, 14, 13, 0, cadence),
+            Feed(PuzzleGame.Tapa, "tapa", 10, 9, 8, 0, cadence),
+            Feed(PuzzleGame.Heyawake, "heyawake", 17, 16, 15, 0, cadence),
             Feed(PuzzleGame.Nonogram, "nonograms", 7, 5, 6, 4, cadence),
             Feed(PuzzleGame.Hashi, "bridges", 14, 12, 13, 10, cadence),
             new(PuzzleGame.FillAPix, "minesweeper", cadence == "regular" ? "/mosaic-20x20-easy/" : $"/{cadence}-mosaic/", cadence),

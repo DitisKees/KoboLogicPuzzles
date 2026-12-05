@@ -22,6 +22,10 @@ internal sealed class PuzzleTeamImporter(PuzzleStore store, TimeProvider time, S
         {
             case PuzzleGame.Shikaku:
             case PuzzleGame.Shakashaka:
+            case PuzzleGame.Akari:
+            case PuzzleGame.Masyu:
+            case PuzzleGame.Tapa:
+            case PuzzleGame.Heyawake:
                 return ImportedGrid.Store(store, game, width, height, PuzzleTeamFormats.Clues(game, page), title, source, token);
             case PuzzleGame.Nonogram:
                 var (rows, columns) = PuzzleTeamFormats.Nonogram(page);

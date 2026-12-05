@@ -9,14 +9,22 @@ internal static partial class PzlArchive
 {
     private const int MaxDataBytes = 2 * 1024 * 1024;
     internal const string Source = "pzl";
+    internal static readonly PuzzleGame[] Games = [.. ImportedGrid.ArchiveGames, PuzzleGame.Akari, PuzzleGame.Masyu, PuzzleGame.Fillomino];
     internal const string Downloads = "https://pzl.org.uk/Downloads.html";
 
     internal static IEnumerable<PersonalPuzzle> Read(ZipArchive archive, PuzzleGame? game, string archiveId)
     {
-        foreach (var kind in ImportedGrid.ArchiveGames.Where(kind => game is null || kind == game))
+        foreach (var kind in Games.Where(kind => game is null || kind == game))
         {
-            var name = kind == PuzzleGame.Shikaku ? "shikaku.pyw" : "shakashaka_data.py";
+            var name = kind switch
+            {
+                PuzzleGame.Shikaku => "shikaku.pyw", PuzzleGame.Shakashaka => "shakashaka_data.py",
+                PuzzleGame.Akari => "akari.pyw", PuzzleGame.Masyu => "masyu_data.py",
+                PuzzleGame.Fillomino => "fillomino.pyw", _ => throw new InvalidDataException("Unsupported PZL game."),
+            };
             var file = archive.GetEntry($"pzl3_download/{name}");
+            if (file is null && game is null && !ImportedGrid.ArchiveGames.Contains(kind))
+                continue; // Older archives need not contain all newly supported games.
             if (file is null || file.Length > MaxDataBytes)
                 throw new InvalidDataException($"Missing or oversized PZL archive file {name}.");
             using var stream = file.Open();
@@ -34,17 +42,42 @@ internal static partial class PzlArchive
             {
                 if (values.Length - offset < 3)
                     throw new InvalidDataException("Incomplete PZL puzzle header.");
-                var width = Number(values[offset + 1]);
-                var height = Number(values[offset + 2]);
+                var width = Number(values[offset + (kind == PuzzleGame.Akari ? 0 : 1)]);
+                var height = Number(values[offset + (kind == PuzzleGame.Akari ? 1 : 2)]);
                 offset += 3;
                 if (width is < 1 or > ImportedGrid.MaxDimension || height is < 1 or > ImportedGrid.MaxDimension ||
                     width * height > values.Length - offset)
                     throw new InvalidDataException("Invalid PZL puzzle dimensions.");
                 var clues = new int?[width * height];
-                var marks = kind == PuzzleGame.Shakashaka ? new char[clues.Length] : null;
+                var marks = kind == PuzzleGame.Shikaku ? null : new char[clues.Length];
                 for (var cell = 0; cell < clues.Length; cell++)
                 {
-                    var value = Number(values[offset++]);
+                    var raw = values[offset++];
+                    if (kind == PuzzleGame.Masyu)
+                    {
+                        if (raw.Length != 1 || raw[0] is < 'A' or > 'S')
+                            throw new InvalidDataException("Invalid PZL Masyu cell.");
+                        int index = raw[0] - 'A';
+                        clues[cell] = index == 18 ? 0 : (index % 3) switch { 0 => 1, 1 => 2, _ => 0 };
+                        marks![cell] = "aaa555ccc999666333."[index];
+                        continue;
+                    }
+                    var value = Number(raw);
+                    if (kind == PuzzleGame.Akari)
+                    {
+                        clues[cell] = value switch { >= 0 and <= 4 => value, 5 or 7 => Akari.Playable,
+                            6 => Akari.Wall, _ => throw new InvalidDataException("Invalid PZL Akari cell.") };
+                        marks![cell] = value == 7 ? '#' : value == 5 ? 'x' : '.';
+                        continue;
+                    }
+                    if (kind == PuzzleGame.Fillomino)
+                    {
+                        if (value == 0 || value <= -LogicGrid.Alphabet.Length || value >= LogicGrid.Alphabet.Length)
+                            throw new InvalidDataException("Invalid PZL Fillomino cell.");
+                        clues[cell] = value < 0 ? -value : 0;
+                        marks![cell] = LogicGrid.Alphabet[Math.Abs(value)];
+                        continue;
+                    }
                     if (marks is null)
                     {
                         clues[cell] = value;

@@ -11,8 +11,8 @@ local UIManager = require("ui/uimanager")
 
 local HashiGame = Game:extend{
     defaultMode = "bridge",
-    buttonRows = { { "bridge", "noBridge", "clear", "restart" }, { "undo", "redo", "minus", "plus", "check" } },
-    buttonLabels = { bridge = "Bridge", noBridge = "No bridge", restart = "Restart" },
+    buttonRows = { { "bridge", "noBridge", "clear", "groups", "restart" }, { "undo", "redo", "minus", "plus", "check" } },
+    buttonLabels = { bridge = "Bridge", noBridge = "No bridge", groups = "Groups", restart = "Restart" },
 }
 
 local function rect(x, y, w, h) return Geom:new{ x = x, y = y, w = w, h = h } end
@@ -78,6 +78,7 @@ function HashiGame:paintTo(bb)
         frame = nil
     end
     local complete, disconnected = self.board:isComplete(), self.board.degreesMatch and not self.board:isComplete()
+    local group = self.mode == "groups" and self.selectedIsland and self.board.groups[self.selectedIsland] or nil
     local full = not frame or frame.overview ~= self.overview or frame.row ~= self.row or frame.column ~= self.column
         or frame.complete ~= complete
     if full then
@@ -93,7 +94,7 @@ function HashiGame:paintTo(bb)
     if self.overview then
         if full then
             local x, y, cell = l:overview()
-            Render.paint(canvas, self.board, x, y, cell, rect(x, y, self.board.width * cell, self.board.height * cell))
+            Render.paint(canvas, self.board, x, y, cell, rect(x, y, self.board.width * cell, self.board.height * cell), nil, nil, false, group)
             local viewX, viewY = x + (self.column - 1) * cell, y + (self.row - 1) * cell
             canvas:paintBorder(viewX, viewY, l.columns * cell, l.rows * cell, 4, BB.COLOR_WHITE)
             canvas:paintBorder(viewX, viewY, l.columns * cell, l.rows * cell, 2, BB.COLOR_BLACK)
@@ -102,21 +103,25 @@ function HashiGame:paintTo(bb)
         local x, y = self:gridOrigin()
         for _, region in ipairs(full and { self.grid } or self.dirtyGrid) do
             Render.paint(canvas, self.board, x, y, l.cell, region, self.islandFace, self.selectedIsland,
-                self.store.settings.hashiGuides)
+                self.store.settings.hashiGuides and self.mode ~= "groups", group)
         end
         if full or self.bridgeCluesDirty then self:paintBridgeClues(canvas, frame, full, x, y) end
     end
     self.dirtyGrid = {}
     self.bridgeCluesDirty = nil
 
-    if full or frame.disconnected ~= disconnected then
-        local status = self.overview and "Tap the overview to jump to a location" or disconnected and "Connect all islands"
+    local closed = self.board.closedGroupCount
+    if full or frame.disconnected ~= disconnected or frame.closed ~= closed then
+        local status = self.overview and "Tap the overview to jump to a location" or group and self.board.closedGroups[group] and "Warning: selected group is closed"
+            or closed > 0 and string.format("Warning: %d closed group%s", closed, closed == 1 and "" or "s")
+            or self.mode == "groups" and "Tap an island to highlight its group"
+            or disconnected and "Connect all islands"
             or string.format("Rows %d–%d  ·  Columns %d–%d  ·  Two-finger drag to pan", self.row, self.row + l.rows - 1,
                 self.column, self.column + l.columns - 1)
         local region = rect(l.pad, l.footerY - l.status, l.width - 2 * l.pad, l.status)
         canvas:paintRect(region.x, region.y, region.w, region.h, BB.COLOR_WHITE)
         Game.paintText(canvas, status, self.clueFace, region, BB.COLOR_BLACK)
-        frame.disconnected = disconnected
+        frame.disconnected, frame.closed = disconnected, closed
         if not full then UIManager:setDirty(nil, "ui", region) end
     end
 
@@ -134,7 +139,7 @@ function HashiGame:invalidate(region)
 end
 
 function HashiGame:refreshStroke(changes)
-    if not self.frame or #changes > 8 then
+    if self.mode == "groups" or not self.frame or #changes > 8 then
         self.frame = nil
         UIManager:setDirty(self, "ui")
         return
@@ -152,6 +157,11 @@ function HashiGame:selectIsland(id)
     if self.selectedIsland == id then return end
     local old = self.selectedIsland
     self.selectedIsland = id
+    if self.mode == "groups" then
+        self.frame = nil
+        UIManager:setDirty(self, "ui")
+        return
+    end
     local x, y = self:gridOrigin()
     local function invalidate(island)
         if not island then return end
@@ -192,6 +202,7 @@ function HashiGame:dragSource(position)
 end
 
 function HashiGame:drawBridge(first, start, finish)
+    if self.mode == "groups" then return false end
     local dx, dy = finish.x - start.x, finish.y - start.y
     local horizontal = math.abs(dx) >= math.abs(dy)
     local travel = horizontal and dx or dy
@@ -257,7 +268,9 @@ function HashiGame:onTap(_, gesture)
 
     local id = self:islandAt(gesture.pos)
     local selected = self.selectedIsland
-    if not id or id == selected then
+    if self.mode == "groups" then
+        self:selectIsland(id ~= selected and id or nil)
+    elseif not id or id == selected then
         self:selectIsland(nil)
     elseif selected and self.board.graph.neighbors[selected][id] then
         self:editEdge(selected, id, self.mode)
@@ -271,7 +284,7 @@ function HashiGame:markAt() return nil end
 function HashiGame:onHold() return true end
 
 function HashiGame:beginMotion(start, multi)
-    local island = not multi and start and self:dragSource(start)
+    local island = self.mode ~= "groups" and not multi and start and self:dragSource(start)
     if island then
         self.motion = { start = start, island = island }
     else
@@ -296,6 +309,13 @@ function HashiGame:finishMotion(position)
 end
 
 function HashiGame:onButton(action)
+    if action == "groups" or (self.mode == "groups" and (action == "bridge" or action == "noBridge" or action == "clear")) then
+        self.mode = action == "groups" and self.mode == "groups" and "bridge" or action
+        self.selectedIsland = nil
+        self.frame = nil
+        UIManager:setDirty(self, "ui")
+        return true
+    end
     if action == "restart" then
         UIManager:show(ConfirmBox:new{
             text = "Clear all bridges and marks on this board?",

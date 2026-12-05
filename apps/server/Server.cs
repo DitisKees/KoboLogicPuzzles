@@ -172,6 +172,14 @@ public static class Server
             http.MaxResponseContentBufferSize = 2 * 1024 * 1024;
             http.DefaultRequestHeaders.UserAgent.ParseAdd("KoboLogicPuzzles/1.0");
         }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
+        services.AddHttpClient<PuzzleKitCollections>(http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(45);
+            http.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KoboLogicPuzzles/1.0");
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
+        if (builder.Configuration.GetValue("PuzzleKitCollections:RefreshEnabled", builder.Configuration.GetValue("CatalogRefresh:Enabled", true)))
+            services.AddHostedService(provider => provider.GetRequiredService<PuzzleKitCollections>());
         services.AddHttpClient<SlitherlinkCollectionRefresh>(http =>
         {
             http.Timeout = TimeSpan.FromSeconds(45);

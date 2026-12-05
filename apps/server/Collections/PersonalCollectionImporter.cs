@@ -27,6 +27,7 @@ internal sealed record PersonalSource(string Slug, string Name, string Host, str
         new("logic-masters-de", "Logic Masters Deutschland", "logic-masters.de", "https://logic-masters.de/nutzungsbedingungen.php"),
         new("hanjie-star", "Hanjie Star", "www.hanjie-star.com", "https://www.hanjie-star.com/en-us/terms"),
         new(PzlArchive.Source, "PZL", "pzl.org.uk", PzlArchive.Downloads),
+        new(MindgamesFillomino.Source, "Mindgames", "ulhaque.co.uk", MindgamesFillomino.Url),
     ];
 
     internal bool Owns(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
@@ -53,8 +54,8 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
             throw new InvalidDataException("An entry requires a supported game, source page, ID, title and author.");
         if ((source.Slug is "hanjie-star" or "nonograms-ru") && game != PuzzleGame.Nonogram)
             throw new InvalidDataException("This publisher source supplies monochrome Nonograms.");
-        if (source.Slug == PzlArchive.Source && !ImportedGrid.ArchiveGames.Contains(game))
-            throw new InvalidDataException("This PZL import supports Shikaku and Shakashaka.");
+        if (source.Slug == PzlArchive.Source && !PzlArchive.Games.Contains(game))
+            throw new InvalidDataException("This PZL import supports Shikaku, Shakashaka, Akari, Masyu and Fillomino.");
         if (entry.PuzzleUrl is not null)
             entry = PuzzLinkCollection.Decode(entry, game);
         var (width, height) = (entry.Width, entry.Height);
@@ -142,6 +143,16 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
             throw new InvalidDataException("A personal puzzle pack must be at most 16 MiB.");
         if (source.Slug == PzlArchive.Source)
             return await ImportPzlArchiveAsync(source, stream, game, logger, token);
+        if (source.Slug == MindgamesFillomino.Source && Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            if (game is not (null or PuzzleGame.Fillomino))
+                throw new InvalidDataException("This archive contains Fillomino puzzles.");
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            var outcome = new PersonalCollectionResult();
+            foreach (var board in MindgamesFillomino.Read(archive))
+                await ImportEntryAsync(source, board, outcome, logger, token);
+            return outcome;
+        }
         var result = new PersonalCollectionResult();
         await foreach (var entry in JsonSerializer.DeserializeAsyncEnumerable<PersonalPuzzle>(stream, JsonSerializerOptions.Web, token))
         {
@@ -156,8 +167,8 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
     private async Task<PersonalCollectionResult> ImportPzlArchiveAsync(PersonalSource source, Stream stream,
         PuzzleGame? game, ILogger logger, CancellationToken token)
     {
-        if (game is { } kind && !ImportedGrid.ArchiveGames.Contains(kind))
-            throw new InvalidDataException("Choose Shikaku or Shakashaka for the PZL archive.");
+        if (game is { } kind && !PzlArchive.Games.Contains(kind))
+            throw new InvalidDataException("Choose Shikaku, Shakashaka, Akari, Masyu or Fillomino for the PZL archive.");
         var archiveId = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token))[..12];
         stream.Position = 0;
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);

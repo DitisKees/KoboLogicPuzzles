@@ -15,6 +15,43 @@ internal sealed record GrandGamesLevel(int Id, string Game, int Sx, int Sy, stri
 
 internal static class GrandGamesFormats
 {
+    internal static (int[] Clues, string? Solution) LogicBoard(PuzzleGame game, GrandGamesLevel level)
+    {
+        CheckSize(level, LogicGrid.MaxDimension);
+        if (game == PuzzleGame.Akari && level.Game == "lightup")
+        {
+            if (level.P.Length != level.Sx * level.Sy) throw new InvalidDataException("Invalid Light Up dimensions.");
+            var clues = level.P.Select(c => c switch
+            {
+                '.' => Akari.Playable, 'B' => Akari.Wall,
+                >= '0' and <= '4' => c - '0', _ => throw new InvalidDataException("Invalid Light Up clue."),
+            }).ToArray();
+            if (level.P2 is not { } data) return (clues, null);
+            if (data.Length != clues.Length) throw new InvalidDataException("Invalid Light Up answer dimensions.");
+            var marks = new char[clues.Length];
+            for (int i = 0; i < clues.Length; i++)
+                marks[i] = clues[i] == Akari.Playable ? data[i] switch
+                {
+                    '*' => '#', '.' => 'x', _ => throw new InvalidDataException("Invalid Light Up answer."),
+                } : data[i] == (clues[i] == Akari.Wall ? '#' : '0' + clues[i]) ? '.' :
+                    throw new InvalidDataException("Light Up answer changes a fixed cell.");
+            return (clues, new string(marks));
+        }
+        if (game != PuzzleGame.Fillomino || level.Game != "fillomino_classic" || level.Sx * level.Sy >= LogicGrid.Alphabet.Length)
+            throw new InvalidDataException("Unsupported Fillomino variant or size.");
+        using var problem = JsonDocument.Parse(level.P);
+        var numbers = ReadRows(problem.RootElement, level.Sx, level.Sy, v =>
+            v.ValueKind == JsonValueKind.String && v.GetString() == "" ? 0 : ReadInt(v));
+        if (level.P2 is not { } solution) return (numbers, null);
+        using var solved = JsonDocument.Parse(solution);
+        var values = ReadRows(solved.RootElement, level.Sx, level.Sy, ReadInt);
+        if (values.Any(v => v <= 0 || v >= LogicGrid.Alphabet.Length))
+            throw new InvalidDataException("Invalid Fillomino answer.");
+        // The site's classic rules cap region size at nine. Our independent verifier uses
+        // the unrestricted standard rules, so a board ambiguous without that cap is rejected.
+        return (numbers, new string(values.Select(v => LogicGrid.Alphabet[v]).ToArray()));
+    }
+
     internal static string Nonogram(GrandGamesLevel level)
     {
         CheckSize(level, 100);

@@ -31,6 +31,7 @@ internal static class PuzzLinkCollection
             "tents" => PuzzleGame.Tents,
             "shikaku" => PuzzleGame.Shikaku,
             "shakashaka" => PuzzleGame.Shakashaka,
+            "akari" => PuzzleGame.Akari,
             "mashu" or "masyu" => PuzzleGame.Masyu,
             "tapa" => PuzzleGame.Tapa,
             "yajilin" => PuzzleGame.Yajilin,
@@ -95,7 +96,7 @@ internal static class PuzzLinkCollection
             }
             else if (value >= 16)
                 index += value - 15;
-            else if (game == PuzzleGame.Shakashaka && symbol == '.')
+            else if (game is PuzzleGame.Shakashaka or PuzzleGame.Akari && symbol == '.')
                 clues[index++] = -1;
             else
                 throw new InvalidDataException("Unsupported editor clue.");

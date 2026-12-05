@@ -74,6 +74,11 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
                 page is null ? null : $"Next page {page}");
         }
 
+        var puzzleKit = config.GetValue("PuzzleKitCollections:RefreshEnabled", catalogRefresh);
+        foreach (var game in PuzzleKitCollections.Games)
+            Add(ImportedGrid.Slug(game), PuzzleKitCollections.Source, puzzleKit,
+                store.GetSlitherlinkCollectionRefreshState(PuzzleKitCollections.Resource(game))?.CompletedAt);
+
         var (nextIndex, nurikabeChecked) = store.GetNurikabeRefresh();
         Add("nurikabe", "janko", nurikabe.RefreshEnabled, Date(nurikabeChecked), nextIndex > 0 ? $"{nextIndex} checked" : null);
         foreach (var game in PlacementBoard.Games)
