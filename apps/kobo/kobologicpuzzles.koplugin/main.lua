@@ -331,7 +331,7 @@ function LogicPuzzles:filterOptions(game, key)
     end
     if key == "source" then
         labels = {}
-        if Puzzle.isImportedGrid(game) then labels["puzzle-team"] = "Puzzle Team" end
+        if Puzzle.isImportedGrid(game) and game ~= "akari" then labels["puzzle-team"] = "Puzzle Team" end
         if game == "slitherlink" then labels.loopy = Puzzle.sourceLabel(game, "loopy", "Loopy") end
         if game == "nonogram" then labels.webpbn = "WebPBN" end
         if game == "hashi" then labels.bridges = Puzzle.sourceLabel(game, "bridges") end

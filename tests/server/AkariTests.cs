@@ -49,6 +49,18 @@ public sealed class AkariTests
     }
 
     [Fact]
+    public void DecodesNativeDescription()
+    {
+        Assert.Equal([W, W, 0, W, W], AkariGeneration.Decode(5, 1, "b0b"));
+        Assert.Equal([W, B, W], AkariGeneration.Decode(3, 1, "aBa"));
+        Assert.Throws<InvalidDataException>(() => AkariGeneration.Decode(2, 1, "z"));
+        Assert.Throws<InvalidDataException>(() => AkariGeneration.Decode(2, 1, "a"));
+        Assert.Throws<InvalidDataException>(() => AkariGeneration.Decode(2, 1, "a5"));
+        Assert.False(AkariGeneration.Supported(50, "hard"));
+        Assert.True(AkariGeneration.Supported(50, "medium"));
+    }
+
+    [Fact]
     public void ProofHonorsCancellationAndTimeout()
     {
         var board = new Akari(2, 1, [W, W]);

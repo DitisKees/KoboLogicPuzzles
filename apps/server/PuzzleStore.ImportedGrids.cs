@@ -7,6 +7,26 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore
 {
+    internal AkariStock[] CountAkariStock()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT p.width, json_extract(p.definition, '$.metadata.difficulty'), count(*)
+              FROM imported_grid_puzzles p
+             WHERE p.game = 'akari' AND p.width = p.height
+               AND NOT EXISTS (SELECT 1 FROM imported_grid_progress s WHERE s.puzzle_id = p.id)
+               AND EXISTS (SELECT 1 FROM json_each(p.definition, '$.metadata.attributions') a
+                            WHERE json_extract(a.value, '$.source') = 'tatham'
+                              AND json_extract(a.value, '$.cadence') = 'generated')
+             GROUP BY p.width, json_extract(p.definition, '$.metadata.difficulty')
+            """;
+        using var reader = command.ExecuteReader();
+        var stock = new List<AkariStock>();
+        while (reader.Read()) stock.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2)));
+        return stock.ToArray();
+    }
+
     private static ImportedGridDefinition ReadImportedGrid(string value) => (ImportedGridDefinition)
         JsonSerializer.Deserialize<GamePuzzleDefinition>(value, Json)!;
 

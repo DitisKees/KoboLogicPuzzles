@@ -172,7 +172,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         PuzzleGame.Nonogram => value is "webpbn" or "world-at-play" or "sen-ltd" or "janko" or "grandgames" or ImportedGrid.PuzzleTeam ||
             PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.LinkAPix => LinkSources.Valid(value),
-        PuzzleGame.Akari => value == "local" || PersonalSource.All.Any(item => item.Slug == value),
+        PuzzleGame.Akari => value is "local" or AkariGeneration.Source || PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.Hashi => value is "bridges" or "sen-ltd" or "janko" or "grandgames" or ImportedGrid.PuzzleTeam ||
             PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.FillAPix => Enum.GetValues<FillAPixSource>().Any(source => source.Slug() == value),

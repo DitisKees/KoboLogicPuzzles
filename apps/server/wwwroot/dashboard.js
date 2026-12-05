@@ -12,9 +12,9 @@ const games = [
     { id: "galaxies", name: "Galaxies" },
     { id: "shikaku", name: "Shikaku" },
     { id: "shakashaka", name: "Shakashaka" },
-    { id: "akari", name: "Akari (Light Up)" },
     { id: "link-a-pix", name: "Link-a-Pix" },
     { id: "tents", name: "Tents and Trees", generator: "Simon Tatham's Tents" },
+    { id: "akari", name: "Akari (Light Up)", generator: "Simon Tatham's Light Up" },
     { id: "battleships", name: "Battleships", generator: "KoboLogicPuzzles" },
 ];
 const generators = games.filter(game => game.generator);
@@ -57,7 +57,7 @@ function sum(rows, field) {
 }
 
 function stockEntries(game, data) {
-    if (["nurikabe", "tents", "battleships"].includes(game)) {
+    if (["nurikabe", "tents", "battleships", "akari"].includes(game)) {
         const entries = new Map();
         const key = row => `${row.size}/${row.difficulty}`;
         for (const row of data[game].stock) {

@@ -1,4 +1,4 @@
-# Akari (Light Up) — first implementation slice (#9)
+# Akari (Light Up) (#9)
 
 The server verifies an authorized local pack before storing immutable definitions.
 The KOReader plugin can browse and download these boards under **Object placement**.
@@ -37,8 +37,51 @@ A timeout or cancellation is not treated as proof. The default import budget is
 A fixture at 50×50 tests the proof engine on a forced board; it is **not** evidence
 that difficult puzzles of this size can be generated or proven at useful rates.
 
-Current limitation: medium is an uncalibrated rating; propagation-only solutions
-are marked basic logic, and proofs using branching report unknown human solvability.
-No external publisher refresh or automatic generation is enabled yet. The remaining
-work for #9 includes evaluating the pinned upstream Light Up generator, large
-board benchmark and classification, inventory/refresh, and real device testing.
+## Native generation and inventory
+
+The existing pinned Simon Tatham source revision is reused (MIT notice installed
+beside the native executable). Its Light Up and combination source files are
+checked by SHA-256. Each native candidate is independently proven by the C# solver.
+A timeout, invalid candidate or nonunique result is never stored.
+
+The Docker image enables generation by default; set
+`AkariGeneration__Enabled=false` to disable it. Set
+`AkariGeneration__TargetPerDifficulty` (default 3),
+`AkariGeneration__TimeoutSeconds` (default 20 for generation and proof combined)
+and `AkariGeneration__PollIntervalSeconds` (default 300). Each cycle makes at
+most one attempt per size/tier below stock target. Manual command:
+
+```sh
+docker exec kobo-logic-puzzles dotnet KoboLogicPuzzles.Server.dll akari-generate --size 25 --difficulty medium --seed 2
+```
+
+Use `--diagnostic true` to verify without adding a board. A stock/activity
+summary is exposed at `/api/v2/akari/status` and on the dashboard.
+
+### Initial feasibility benchmark
+
+Pinned native source, seed 2, 20% initial black density, rotational symmetry,
+8-second native timeout per attempt. Independent C# solver compiled against
+.NET 11 with an equivalent proof budget. Timings in seconds, one sample each:
+
+| Size | Easy gen | Medium gen | Hard gen | Maximum completed proof time |
+|---|---:|---:|---:|---:|
+| 25 | 0.043 | 0.438 | 0.865 | 0.017 |
+| 30 | 0.101 | 0.409 | 1.542 | 0.003 |
+| 35 | 0.149 | 1.446 | 3.730 | 0.012 |
+| 40 | 0.235 | 1.456 | 4.306 | 0.009 |
+| 45 | 0.347 | 3.254 | timeout | 0.045 |
+| 50 | 0.629 | 5.105 | timeout | 0.296 |
+
+All returned candidates had exactly one validated solution. No claim is made
+about overall success rates based on this single seed. Hard generation at
+45 and 50 is deliberately not offered yet. Native tiers 0/1/2 map to
+easy/medium/hard and basic logic/advanced logic/bounded lookahead; the native
+solver uses only logical deductions, discount-set deductions, or recursion
+bounded to depth 5 respectively. This is a proxy classification, not a
+human-rated calibration; expert is not offered. Imported boards have a
+provisional medium classification and report unknown solvability if the
+independent simple proof branches.
+
+No publisher refresh is enabled for Akari until its format and permission
+are verified. Real Kobo/Android acceptance testing is still required.

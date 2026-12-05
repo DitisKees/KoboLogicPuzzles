@@ -12,7 +12,7 @@ var command = args.FirstOrDefault() is "refresh" or "refresh-fill-a-pix" or "has
     or "slitherlink-generate" or "slitherlink-import" or "slitherlink-status"
     or "refresh-extra-collections" or "nurikabe-generate" or "nurikabe-import" or "nurikabe-refresh" or "nurikabe-status"
     or "placement-generate" or "placement-refresh" or "placement-status" or "link-a-pix-import" or "link-a-pix-refresh" or "link-a-pix-status"
-    or "akari-import" or "grandgames-refresh" or "personal-collections" or "puzzle-team-refresh" ? args[0] : null;
+    or "akari-generate" or "akari-import" or "grandgames-refresh" or "personal-collections" or "puzzle-team-refresh" ? args[0] : null;
 var builder = WebApplication.CreateBuilder(command is null ? args : args[1..]);
 Server.AddServices(builder);
 await using var app = builder.Build();
@@ -39,6 +39,17 @@ Console.CancelKeyPress += (_, eventArgs) =>
 
 try
 {
+    if (command == "akari-generate")
+    {
+        var size = app.Configuration.GetValue("size", 25);
+        var seed = app.Configuration.GetValue("seed", Random.Shared.Next());
+        var difficulty = app.Configuration["difficulty"] ?? "medium";
+        var diagnostic = app.Configuration.GetValue("diagnostic", false);
+        var (status, id) = await app.Services.GetRequiredService<AkariGeneration>().GenerateAsync(
+            size, difficulty, seed, diagnostic, cancellation.Token);
+        Console.WriteLine($"{status}: {id}");
+        return status is "stored" or "duplicate" or "verified" ? 0 : 1;
+    }
     if (command == "akari-import")
     {
         var file = app.Configuration["file"];
@@ -178,6 +189,8 @@ catch (Exception exception) when (exception is HttpRequestException or InvalidDa
         app.Logger.LogError(exception, "Slitherlink command stopped.");
     else if (command.StartsWith("nurikabe-", StringComparison.Ordinal))
         app.Logger.LogError(exception, "Nurikabe command stopped.");
+    else if (command.StartsWith("akari-", StringComparison.Ordinal))
+        app.Logger.LogError(exception, "Akari command stopped.");
     else if (command.StartsWith("placement-", StringComparison.Ordinal))
         app.Logger.LogError(exception, "Placement command stopped.");
     else if (command.StartsWith("link-a-pix-", StringComparison.Ordinal))

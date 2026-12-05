@@ -65,13 +65,14 @@ jobs:
           container="$(docker run --detach --publish 127.0.0.1::8080 \
             --env CatalogRefresh__Enabled=false --env HashiGeneration__Enabled=false \
             --env SlitherlinkGeneration__Enabled=false --env NurikabeGeneration__Enabled=false \
-            --env TentsGeneration__Enabled=false --env BattleshipsGeneration__Enabled=false \
+            --env TentsGeneration__Enabled=false --env BattleshipsGeneration__Enabled=false --env AkariGeneration__Enabled=false \
             --entrypoint bash "$image" -euc '
               dotnet KoboLogicPuzzles.Server.dll hashi-generate --size 20 --density 10 --seed 00000065
               dotnet KoboLogicPuzzles.Server.dll nurikabe-generate --size 50 --seed 2
               dotnet KoboLogicPuzzles.Server.dll slitherlink-generate --size 15 --tiling compass-dodecagonal --difficulty easy --seed 0123 --compact-loop true --diagnostic true
               dotnet KoboLogicPuzzles.Server.dll placement-generate --game tents --size 50 --seed 2 --require-difficulty true
               dotnet KoboLogicPuzzles.Server.dll placement-generate --game battleships --size 30 --seed 2 --require-difficulty true
+              dotnet KoboLogicPuzzles.Server.dll akari-generate --size 25 --difficulty medium --seed 2
               dotnet KoboLogicPuzzles.Server.dll refresh-extra-collections --source world-at-play
               dotnet KoboLogicPuzzles.Server.dll refresh-extra-collections --source sen-ltd
               cat << "PACK" > /tmp/link-a-pix-smoke.json

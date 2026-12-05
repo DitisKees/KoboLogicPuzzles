@@ -82,6 +82,8 @@ public static class Server
         services.AddSingleton<IPuzzleProvider, LinkAPixPuzzleProvider>();
         foreach (var game in ImportedGrid.Games)
             services.AddSingleton<IPuzzleProvider>(provider => new ImportedGridProvider(provider.GetRequiredService<PuzzleStore>(), game));
+        services.AddSingleton<AkariGeneration>();
+        services.AddHostedService<AkariInventoryWorker>();
         services.AddSingleton<PuzzleTeamImporter>();
         services.AddSingleton<PuzzleTeamCollections>();
         services.AddHostedService(provider => provider.GetRequiredService<PuzzleTeamCollections>());

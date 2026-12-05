@@ -3413,4 +3413,24 @@ do
     assert(fresh.records[shikaku.id].completed and fresh.records[shakashaka.id].completed)
 end
 
+do
+    local Akari = require("kobologicpuzzles/akariboard")
+    local puzzle = { id = "akari-" .. string.rep("c", 64), game = "akari", schemaVersion = 1,
+        title = "Light Up fixture", width = 5, height = 1, clues = {-2, -2, 0, -2, -2}, solution = "#x.x#" }
+    assert(Puzzle.fromWire(puzzle))
+    assert(Akari.validMarks(puzzle, "#...#", true))
+    assert(not Akari.validMarks(puzzle, "##.x#", true))
+    assert(not Akari.validMarks(puzzle, "#x#x#", false))
+    local board = Akari:new(puzzle)
+    assert(not board:isComplete())
+    assert(board:beginStroke(1, 1, "#"))
+    board:finishStroke()
+    assert(board.clueStates[2] == "lit")
+    assert(board:beginStroke(1, 5, "#"))
+    board:finishStroke()
+    assert(board:isComplete())
+    assert(board:undoStroke() and not board:isComplete())
+    assert(board:redoStroke() and board:isComplete())
+end
+
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)
