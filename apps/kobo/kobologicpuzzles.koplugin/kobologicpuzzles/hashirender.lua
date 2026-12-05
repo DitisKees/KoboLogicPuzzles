@@ -28,7 +28,7 @@ local function stroke(bb, x1, y1, x2, y2, offset, width, color)
     end
 end
 
-local function dots(bb, x1, y1, x2, y2, cell, color, crossed)
+local function dots(bb, x1, y1, x2, y2, cell, color, crossed, crossColor)
     local horizontal = y1 == y2
     local first, last = horizontal and x1 or y1, horizontal and x2 or y2
     local size, step = math.max(1, math.floor(cell / 12)), math.max(4, math.floor(cell / 3))
@@ -43,8 +43,8 @@ local function dots(bb, x1, y1, x2, y2, cell, color, crossed)
         local x, y = math.floor((x1 + x2) / 2), math.floor((y1 + y2) / 2)
         local radius = math.max(2, math.floor(cell / 6))
         for offset = -radius, radius do
-            bb:paintRect(x + offset, y + offset, size, size, BB.COLOR_BLACK)
-            bb:paintRect(x + offset, y - offset, size, size, BB.COLOR_BLACK)
+            bb:paintRect(x + offset, y + offset, size, size, crossColor or BB.COLOR_BLACK)
+            bb:paintRect(x + offset, y - offset, size, size, crossColor or BB.COLOR_BLACK)
         end
     end
 end
@@ -111,14 +111,23 @@ function Render.paint(canvas, board, originX, originY, cell, region, face, selec
         if (mark ~= "." or hint) and Render.clip(Render.edgeRect(board, edge, originX, originY, cell), region) then
             local a, b = board.puzzle.islands[edge.first], board.puzzle.islands[edge.second]
             local x1, y1, x2, y2 = x + a.x * cell, y + a.y * cell, x + b.x * cell, y + b.y * cell
-            local color = group and board.groups[edge.first] ~= group and BB.COLOR_GRAY_8 or BB.COLOR_BLACK
+            -- E-ink needs a much stronger separation than mid-gray.
+            local active = group and board.groups[edge.first] == group
+            local color = group and not active and BB.COLOR_GRAY_D or BB.COLOR_BLACK
+            -- Double the active stroke width when there is room, without merging
+            -- parallel bridges or spilling into adjacent grid cells at tiny zooms.
+            local lineWidth = active and math.min(2 * width, math.max(width, math.floor(cell / 3))) or width
+            local extra = lineWidth - width
             if mark == "2" and cell > 4 then
-                stroke(bb, x1, y1, x2, y2, -spacing, width, color)
-                stroke(bb, x1, y1, x2, y2, spacing - width + 1, width, color)
+                -- Expand outwards to preserve the original gap wherever possible.
+                local lineSpacing = math.min(spacing + extra, math.floor((cell - 1) / 2))
+                stroke(bb, x1, y1, x2, y2, -lineSpacing, lineWidth, color)
+                stroke(bb, x1, y1, x2, y2, lineSpacing - lineWidth + 1, lineWidth, color)
             elseif mark == "1" or mark == "2" then
-                stroke(bb, x1, y1, x2, y2, 0, width, color)
+                stroke(bb, x1, y1, x2, y2, -math.floor(extra / 2), lineWidth, color)
             elseif cell > 4 then
-                dots(bb, x1, y1, x2, y2, cell, mark == "x" and BB.COLOR_GRAY_5 or BB.COLOR_GRAY_8, mark == "x")
+                local markColor = group and BB.COLOR_GRAY_D or (mark == "x" and BB.COLOR_GRAY_5 or BB.COLOR_GRAY_8)
+                dots(bb, x1, y1, x2, y2, cell, markColor, mark == "x", group and BB.COLOR_GRAY_D)
             end
         end
     end
@@ -129,7 +138,7 @@ function Render.paint(canvas, board, originX, originY, cell, region, face, selec
             if not face then
                 local mark = math.max(1, math.floor(cell / 2))
                 local outline = board.degree[id] == island.clue and BB.COLOR_GRAY_6 or BB.COLOR_BLACK
-                if group and board.groups[id] ~= group then outline = BB.COLOR_GRAY_8 end
+                if group then outline = board.groups[id] == group and BB.COLOR_BLACK or BB.COLOR_GRAY_D end
                 bb:paintRect(centerX - math.floor(mark / 2), centerY - math.floor(mark / 2), mark, mark, outline)
             else
                 Render.paintIsland(bb, board, id, centerX, centerY, math.max(2, math.floor(cell * 0.36)),

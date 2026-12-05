@@ -1736,6 +1736,63 @@ local function testGameUI()
     plugin.home:onClose()
 end
 
+local function testHashiGroupContrast()
+    local BB = require("ffi/blitbuffer")
+    local Render = require("kobologicpuzzles/hashirender")
+    local Font = require("ui/font")
+    local cell = 28
+    local half = math.floor(cell / 2)
+    local span = 5 * cell
+    local canvas = BB.new(span, span, BB.TYPE_BB8)
+    local region = Geom:new{ x = 0, y = 0, w = span, h = span }
+    local board = Hashi:new(hashiSquare("a"), "1xx2")
+    local left, right = board.groups[1], board.groups[3]
+    assert(left ~= right)
+    local mid, far = half + 2 * cell, half + 4 * cell
+    local spacing, width = math.floor(cell / 8), math.floor(cell / 14)
+    for _, detailed in ipairs({ true, false }) do
+        local face = detailed and Font:getFace("cfont", 16) or nil
+        local function paint(group)
+            Render.paint(canvas, board, 0, 0, cell, region, face, nil, false, group)
+        end
+        local function bridgeColors(single, double)
+            assert(canvas:getPixel(half, mid) == single)
+            assert(canvas:getPixel(far - spacing, mid) == double)
+            assert(canvas:getPixel(far + spacing - width + 1, mid) == double)
+        end
+        paint(left)
+        bridgeColors(BB.COLOR_BLACK, BB.COLOR_GRAY_D)
+        -- Active single bridge spans four pixels, versus two normally.
+        assert(canvas:getPixel(half - 1, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(half + 2, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(half - 2, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far - spacing - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(mid, half) == BB.COLOR_GRAY_D)
+        paint(right)
+        bridgeColors(BB.COLOR_GRAY_D, BB.COLOR_BLACK)
+        assert(canvas:getPixel(half - 1, mid) == BB.COLOR_WHITE)
+        -- Both parallel active strokes widen outwards; their inner gap stays white.
+        assert(canvas:getPixel(far - spacing - width, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(far + spacing + width, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(far - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far + 1, mid) == BB.COLOR_WHITE)
+        paint(nil)
+        bridgeColors(BB.COLOR_BLACK, BB.COLOR_BLACK)
+        assert(canvas:getPixel(half - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far - spacing - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(mid, half) == BB.COLOR_BLACK)
+    end
+    canvas:free()
+    -- On a very small overview, even widened double bridges have a white gap.
+    local tiny = BB.new(30, 30, BB.TYPE_BB8)
+    Render.paint(tiny, board, 0, 0, 6, Geom:new{ x = 0, y = 0, w = 30, h = 30 }, nil, nil, false, right)
+    assert(tiny:getPixel(25, 15) == BB.COLOR_BLACK)
+    assert(tiny:getPixel(27, 15) == BB.COLOR_WHITE)
+    assert(tiny:getPixel(29, 15) == BB.COLOR_BLACK)
+    tiny:free()
+end
+
 local function testHashiUI()
     local BB = require("ffi/blitbuffer")
     local Render = require("kobologicpuzzles/hashirender")
@@ -2906,6 +2963,7 @@ testMoveRedraw()
 testFrontlight()
 testCatalogRecovery()
 testGameUI()
+testHashiGroupContrast()
 testHashiUI()
 testFillAPixUI()
 testSlitherlinkRendering()
