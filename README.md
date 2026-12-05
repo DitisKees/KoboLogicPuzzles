@@ -129,6 +129,10 @@ Keep puzzle definitions and progress in persistent storage on the home server so
 
 Verify recovery by saving a partially solved puzzle with fills and crosses, syncing it, then restoring into clean app data. Reopen the restored board and continue playing offline.
 
+## Akari (Light Up)
+
+Akari is available under **Object placement** with verified Janko and local packs, plus opt-in server generation. See [Akari generation and imports](apps/server/ImportedGrids/AKARI.md) for supported sizes, difficulty tiers and configuration.
+
 ## Future Android and web play
 
 An Android app or web player can use the same puzzle IDs, catalog, and versioned save format. The Kobo is the only device that edits progress in the first release. When a second client can edit, add per-puzzle revision checks and preserve both versions if the same board was edited on two devices while offline.
@@ -168,3 +172,7 @@ Open **Line drawing → Link-a-Pix** to connect equal numbers and reveal a pictu
 Use `CatalogRefresh__Sources__<source-id>=false` in the server environment to disable a publisher's automatic and bundled imports across games (for example `CatalogRefresh__Sources__krazydad=false`). The default is true. Existing game-specific refresh switches, personal-source switches, and noncommercial licensing opt-ins remain prerequisites; setting a publisher switch to true does not override them. Restart the backend after editing environment settings. Existing puzzles remain playable, and explicit manual imports remain available.
 
 The dashboard separates refresh mode from operational status, displays the last attempt and last successful refresh, and persists errors and retry times in SQLite. An interrupted attempt is distinguished from active work after a restart. Counters describe the most recent recorded attempt, where the importer supplies them; existing collection checkpoints are retained. A percentage is shown only when the number of items in the attempt is known. The catalog count is the current stock for the whole source and game, not a per-edition count. The next eligible check is not a guarantee of the exact network request time.
+
+### Collection-first additional logic puzzles
+
+Masyu and Yajilin are in Line drawing; Tapa and Heyawake in Cell shading; Fillomino in Region partitioning. Akari is in Object placement. For existing authored puzzles, enable the optional Janko archive (`ExtraCollections__JankoEnabled=true`, and for personal noncommercial use `ExtraCollections__AllowNonCommercial=true`). Each imported board must pass the license and exact uniqueness checks. See [collection formats and limits](apps/server/Collections/README.md#additional-logic-puzzles-collection-first).

@@ -86,7 +86,8 @@ public sealed partial class PuzzleStore
             UNION ALL
             SELECT p.game, json_extract(a.value, '$.source'), min(json_extract(a.value, '$.sourceName')),
                 count(DISTINCT p.id), count(DISTINCT p.id) FILTER (WHERE s.puzzle_id IS NULL),
-                count(DISTINCT p.id) FILTER (WHERE s.completed = 1), 'collection'
+                count(DISTINCT p.id) FILTER (WHERE s.completed = 1),
+                CASE WHEN json_extract(a.value, '$.cadence') = 'generated' THEN 'generated' ELSE 'collection' END
                 FROM imported_grid_puzzles p LEFT JOIN imported_grid_progress s ON s.puzzle_id = p.id,
                     json_each(p.definition, '$.metadata.attributions') a
                 GROUP BY p.game, json_extract(a.value, '$.source')

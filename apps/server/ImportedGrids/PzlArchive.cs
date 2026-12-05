@@ -13,7 +13,7 @@ internal static partial class PzlArchive
 
     internal static IEnumerable<PersonalPuzzle> Read(ZipArchive archive, PuzzleGame? game, string archiveId)
     {
-        foreach (var kind in ImportedGrid.Games.Where(kind => game is null || kind == game))
+        foreach (var kind in ImportedGrid.ArchiveGames.Where(kind => game is null || kind == game))
         {
             var name = kind == PuzzleGame.Shikaku ? "shikaku.pyw" : "shakashaka_data.py";
             var file = archive.GetEntry($"pzl3_download/{name}");

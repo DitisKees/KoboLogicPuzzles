@@ -12,7 +12,7 @@ var command = args.FirstOrDefault() is "refresh" or "refresh-fill-a-pix" or "has
     or "slitherlink-generate" or "slitherlink-import" or "slitherlink-status"
     or "refresh-extra-collections" or "nurikabe-generate" or "nurikabe-import" or "nurikabe-refresh" or "nurikabe-status"
     or "placement-generate" or "placement-refresh" or "placement-status" or "link-a-pix-import" or "link-a-pix-refresh" or "link-a-pix-status"
-    or "grandgames-refresh" or "personal-collections" or "puzzle-team-refresh" ? args[0] : null;
+    or "akari-generate" or "akari-import" or "grandgames-refresh" or "personal-collections" or "puzzle-team-refresh" ? args[0] : null;
 var builder = WebApplication.CreateBuilder(command is null ? args : args[1..]);
 Server.AddServices(builder);
 await using var app = builder.Build();
@@ -39,6 +39,29 @@ Console.CancelKeyPress += (_, eventArgs) =>
 
 try
 {
+    if (command == "akari-generate")
+    {
+        var size = app.Configuration.GetValue("size", 25);
+        var seed = app.Configuration.GetValue("seed", Random.Shared.Next());
+        var difficulty = app.Configuration["difficulty"] ?? "medium";
+        var diagnostic = app.Configuration.GetValue("diagnostic", false);
+        var (status, id) = await app.Services.GetRequiredService<AkariGeneration>().GenerateAsync(
+            size, difficulty, seed, diagnostic, cancellation.Token);
+        Console.WriteLine($"{status}: {id}");
+        return status is "stored" or "duplicate" or "verified" ? 0 : 1;
+    }
+    if (command == "akari-import")
+    {
+        var file = app.Configuration["file"];
+        if (string.IsNullOrWhiteSpace(file))
+        {
+            Console.Error.WriteLine("akari-import --file <authorized JSON pack>");
+            return 2;
+        }
+        var added = await AkariPack.ImportAsync(app.Services.GetRequiredService<PuzzleStore>(), file, cancellation.Token);
+        Console.WriteLine($"Imported {added} new verified Akari boards.");
+        return 0;
+    }
     if (command == "personal-collections")
         return await PersonalCollectionsCli.RunAsync(app, cancellation.Token);
     if (command == "puzzle-team-refresh")
@@ -70,14 +93,15 @@ try
         var refresh = app.Services.GetRequiredService<ExtraCollectionRefresh>();
         var target = app.Configuration["game"];
         var source = app.Configuration["source"];
-        var supported = new[] { PuzzleGame.Nonogram, PuzzleGame.Hashi, PuzzleGame.Shikaku, PuzzleGame.Shakashaka };
+        var supported = new[] { PuzzleGame.Nonogram, PuzzleGame.Hashi, PuzzleGame.Shikaku, PuzzleGame.Shakashaka, PuzzleGame.Akari }.Concat(LogicGrid.Games).ToArray();
         PuzzleGame? chosen = PuzzleFilter.TryParseGame(target, out var selected) && supported.Contains(selected) ? selected : null;
         if (target is not null && chosen is null || source is not (null or "janko" or "world-at-play" or "sen-ltd" or "wikimedia-commons") ||
             source == "world-at-play" && chosen is not (null or PuzzleGame.Nonogram) ||
             source == "wikimedia-commons" && chosen is PuzzleGame.Nonogram or PuzzleGame.Hashi ||
-            source == "sen-ltd" && chosen == PuzzleGame.Shakashaka)
+            source == "sen-ltd" && chosen == PuzzleGame.Shakashaka ||
+            chosen is { } selectedGame && (LogicGrid.Games.Contains(selectedGame) || selectedGame == PuzzleGame.Akari) && source is not (null or "janko"))
         {
-            Console.Error.WriteLine("refresh-extra-collections [--game nonogram|hashi|shikaku|shakashaka] [--source world-at-play|sen-ltd|wikimedia-commons|janko] [--allow-non-commercial true]");
+            Console.Error.WriteLine("refresh-extra-collections [--game nonogram|hashi|shikaku|shakashaka|akari|masyu|tapa|yajilin|heyawake|fillomino] [--source world-at-play|sen-ltd|wikimedia-commons|janko] [--allow-non-commercial true]");
             return 2;
         }
         if (source != "janko")
@@ -166,6 +190,8 @@ catch (Exception exception) when (exception is HttpRequestException or InvalidDa
         app.Logger.LogError(exception, "Slitherlink command stopped.");
     else if (command.StartsWith("nurikabe-", StringComparison.Ordinal))
         app.Logger.LogError(exception, "Nurikabe command stopped.");
+    else if (command.StartsWith("akari-", StringComparison.Ordinal))
+        app.Logger.LogError(exception, "Akari command stopped.");
     else if (command.StartsWith("placement-", StringComparison.Ordinal))
         app.Logger.LogError(exception, "Placement command stopped.");
     else if (command.StartsWith("link-a-pix-", StringComparison.Ordinal))

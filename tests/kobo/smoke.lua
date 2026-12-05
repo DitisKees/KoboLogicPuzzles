@@ -1165,6 +1165,20 @@ end
 local function tapWidget(parent, widget)
     UI:forceRePaint()
     local dimen = widget.dimen
+    if parent.cropping_widget then
+        local scroll = parent.cropping_widget
+        local crop = scroll:getCropRegion()
+        if crop and crop.h then
+            local top = dimen.y - crop.y
+            local bottom = top + dimen.h - crop.h
+            local delta = top < 0 and top or math.max(0, bottom)
+            if delta ~= 0 then
+                scroll:_scrollBy(0, delta)
+                UI:forceRePaint()
+                dimen = widget.dimen
+            end
+        end
+    end
     assert(parent:handleEvent(Event:new("Gesture", { ges = "tap", pos = Geom:new{
         x = dimen.x + math.floor(dimen.w / 2), y = dimen.y + math.floor(dimen.h / 2),
     } })))
@@ -3300,22 +3314,27 @@ do
     local shakashaka = { id = "shakashaka-" .. string.rep("b", 64), game = "shakashaka", schemaVersion = 1,
         width = 3, height = 2, title = "Triangle fixture", metadata = metadata,
         clues = { 1, -2, -2, -1, -2, -2 }, solution = ".12.43" }
-    local puzzles = { shikaku = shikaku, shakashaka = shakashaka }
-    assert(Puzzle.fromWire(shikaku) and Puzzle.fromWire(shakashaka))
+    local akari = { id = "akari-" .. string.rep("c", 64), game = "akari", schemaVersion = 1,
+        width = 5, height = 1, title = "Light Up fixture",
+        metadata = { difficulty = "easy", solvability = "basic_logic",
+            attributions = {{ source = "tatham", sourceName = "Simon Tatham's Light Up", cadence = "generated" }} },
+        clues = {-2, -2, 0, -2, -2}, solution = "#x.x#" }
+    local puzzles = { shikaku = shikaku, shakashaka = shakashaka, akari = akari }
+    assert(Puzzle.fromWire(shikaku) and Puzzle.fromWire(shakashaka) and Puzzle.fromWire(akari))
     assert(not Shikaku.validMarks(shikaku, "0,0,1,1;0,1,1,2", false))
     assert(not Shikaku.validMarks(shikaku, "0,0,1,0", true))
     assert(not Shakashaka.validMarks(shakashaka, ".21.43", true))
     assert(not Shakashaka.validMarks(shakashaka, "x12.43", false))
     assert(Shakashaka.validMarks({ width = 2, height = 2, clues = { -2, -1, -1, -2 } }, "x..x", true))
     local store = assert(Store.open(home .. "/imported-grid-ui"))
-    assert(store:updateSettings({ shikakuTarget = 1, shakashakaTarget = 1 }))
-    local games = { shikaku = true, shakashaka = true, advancedFilters = true }
+    assert(store:updateSettings({ shikakuTarget = 1, shakashakaTarget = 1, akariTarget = 1 }))
+    local games = { shikaku = true, shakashaka = true, akari = true, advancedFilters = true }
     local queued = Sync.run(store, function(method, path, payload)
         if path == "/restore" then return {} end
         assert(method == "POST" and path == "/offline-queue")
         return { puzzles = { assert(puzzles[payload.game]) }, remaining = 0 }
     end, games)
-    assert(queued.added == 2)
+    assert(queued.added == 3)
 
     local plugin = dofile(pluginRoot .. "/main.lua"):new{
         ui = { menu = { registerToMainMenu = function() end } }, store = store,
@@ -3397,6 +3416,33 @@ do
     assert(game.overview)
     game:onClose()
     plugin.library:onClose()
+    homeButton(plugin, "akari").callback()
+    plugin:showGame(akari.id)
+    game = assert(plugin.game)
+    UI:forceRePaint()
+    tap(1, 3)
+    assert(game.board:marks() == ".....")
+    game:onButton("cross")
+    tap(1, 2)
+    tap(1, 4)
+    game:onButton("fill")
+    tap(1, 1)
+    assert(game.board.clueStates[2] == "lit")
+    compareRedraw()
+    tap(1, 5)
+    assert(game.board:isComplete() and game.board:marks() == akari.solution)
+    UI:close(UI:getTopmostVisibleWidget())
+    game:onButton("undo")
+    assert(not game.board:isComplete())
+    compareRedraw()
+    game:onButton("redo")
+    assert(game.board:isComplete())
+    UI:close(UI:getTopmostVisibleWidget())
+    game:onButton("overview")
+    UI:forceRePaint()
+    assert(game.overview)
+    game:onClose()
+    plugin.library:onClose()
     plugin.home:onClose()
 
     local fresh = assert(Store.open(home .. "/imported-grid-restore"))
@@ -3409,8 +3455,100 @@ do
                 marks = record.marks, completed = true } }
         end
         return saved
-    end) == 2)
-    assert(fresh.records[shikaku.id].completed and fresh.records[shakashaka.id].completed)
+    end) == 3)
+    assert(fresh.records[shikaku.id].completed and fresh.records[shakashaka.id].completed
+        and fresh.records[akari.id].completed)
 end
 
+do
+    local Akari = require("kobologicpuzzles/akariboard")
+    local puzzle = { id = "akari-" .. string.rep("c", 64), game = "akari", schemaVersion = 1,
+        title = "Light Up fixture", width = 5, height = 1, clues = {-2, -2, 0, -2, -2}, solution = "#x.x#" }
+    assert(Puzzle.fromWire(puzzle))
+    assert(Akari.validMarks(puzzle, "#...#", true))
+    assert(not Akari.validMarks(puzzle, "##.x#", true))
+    assert(not Akari.validMarks(puzzle, "#x#x#", false))
+    local board = Akari:new(puzzle)
+    assert(not board:isComplete())
+    assert(board:beginStroke(1, 1, "#"))
+    board:finishStroke()
+    assert(board.clueStates[2] == "lit")
+    assert(board:beginStroke(1, 5, "#"))
+    board:finishStroke()
+    assert(board:isComplete())
+    assert(board:undoStroke() and not board:isComplete())
+    assert(board:redoStroke() and board:isComplete())
+end
+
+do
+    local Logic=require("kobologicpuzzles/logicboard")
+    local samples={
+        masyu={3,3,{2,1,2,1,0,1,2,1,2},"6ac5.53a9"},
+        yajilin={3,3,{-1,-1,-1,-1,0,-1,-1,-1,-1},"6ac5.53a9"},
+        tapa={2,2,{3,-1,-1,-1},".###"},
+        heyawake={2,2,{2,1001,2001,3001},"#xxx"},
+        fillomino={2,2,{3,3,3,0},"3331"},
+    }
+    local store=assert(Store.open(home.."/logic-grid-ui"))
+    local puzzles,games={}, {advancedFilters=true}
+    local targets={}
+    for game,s in pairs(samples) do
+        local p={id=game.."-"..string.rep("a",64),game=game,schemaVersion=1,width=s[1],height=s[2],clues=s[3],solution=s[4],title="Fixture"}
+        p.metadata={difficulty="easy",solvability="basic_logic",attributions={{source="janko",sourceName="Janko",author="Fixture"}}}
+        assert(Puzzle.fromWire(p),game)
+        puzzles[game]=p;games[game]=true;targets[game.."Target"]=1
+        local b=Logic:new(p)
+        assert(not b:isComplete(),game)
+        assert(b:restoreCheckpoint(p.solution))
+        assert(b:isComplete(),game)
+        assert(b:undoStroke() and not b:isComplete())
+        assert(b:redoStroke() and b:isComplete())
+    end
+    assert(store:updateSettings(targets))
+    assert(Sync.run(store,function(method,path,payload)
+        if path=="/restore" then return {} end
+        assert(path=="/offline-queue")
+        return {puzzles={assert(puzzles[payload.game])},remaining=0}
+    end,games).added==5)
+    local plugin=dofile(pluginRoot.."/main.lua"):new{ui={menu={registerToMainMenu=function() end}},store=store}
+    plugin.online=function() error("Unexpected network access") end
+    plugin:showHome()
+    for kind,p in pairs(puzzles) do
+        assert(homeButton(plugin,kind)).callback()
+        plugin:showGame(p.id)
+        local game=assert(plugin.game)
+        UI:forceRePaint()
+        local function tap(r,c,dx,dy)
+            local l=game.layout
+            assert(game:onGesture{ges="tap",pos=Geom:new{x=l.gridX+(c-game.column+(dx or .5))*l.cell,y=l.gridY+(r-game.row+(dy or .5))*l.cell}})
+        end
+        if kind=="masyu" or kind=="yajilin" then
+            tap(1,1,.95,.5);assert(game.board:marks():sub(1,2)=="28")
+        elseif kind=="fillomino" then
+            tap(2,2)
+        elseif kind=="tapa" then
+            tap(1,2)
+        else tap(1,1) end
+        if game.board:isComplete() then UI:close(UI:getTopmostVisibleWidget()) end
+        game:onButton("undo")
+        assert(not game.board:isComplete())
+        UI:forceRePaint()
+        game:changed(game.board:restoreCheckpoint(p.solution),true)
+        assert(game.board:isComplete())
+        UI:close(UI:getTopmostVisibleWidget())
+        game:onButton("overview");UI:forceRePaint()
+        game:onClose();plugin.library:onClose()
+    end
+    plugin.home:onClose()
+    local fresh=assert(Store.open(home.."/logic-grid-restore"))
+    assert(Sync.restore(fresh,function()
+        local saved={}
+        for _,p in pairs(puzzles) do
+            local r=store.records[p.id]
+            assert(r.completed and r.marks==p.solution)
+            saved[#saved+1]={puzzle=p,progress={puzzleId=p.id,schemaVersion=1,marks=r.marks,completed=true}}
+        end
+        return saved
+    end)==5)
+end
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)

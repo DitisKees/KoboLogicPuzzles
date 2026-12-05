@@ -14,7 +14,7 @@ internal static class DashboardApi
         app.MapGet("/dashboard", (HttpRequest request) => Results.Redirect($"{request.PathBase}/"));
         app.MapGet("/api/v2/dashboard", (HttpContext context, PuzzleStore store, HashiInventory hashi,
             SlitherlinkInventory slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, LinkAPixCollections links,
-            PuzzleTeamCollections puzzleTeam, DashboardRefreshes refreshes, TimeProvider time) =>
+            AkariGeneration akari, PuzzleTeamCollections puzzleTeam, DashboardRefreshes refreshes, TimeProvider time) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             var linksCount = store.CountLinkAPix();
@@ -29,6 +29,7 @@ internal static class DashboardApi
                 Nurikabe = nurikabe.GetStatus(),
                 Tents = placement.GetStatus(PuzzleGame.Tents),
                 Battleships = placement.GetStatus(PuzzleGame.Battleships),
+                Akari = akari.Status(),
                 LinkAPix = new { linksCount.Total, linksCount.Unstarted, linksCount.Solved, Sources = linkSources },
                 ImportedGrids = store.CountImportedGrids(),
                 PuzzleTeam = teamStatus,

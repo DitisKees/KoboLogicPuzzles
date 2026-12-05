@@ -19,6 +19,7 @@ services:
       NurikabeGeneration__Enabled: "true"
       TentsGeneration__Enabled: "true"
       BattleshipsGeneration__Enabled: "true"
+      # AkariGeneration__Enabled: "true" # Optional generated fallback; existing collections are preferred.
       # For noncommercial use, enable either or both Janko placement archives.
       # PlacementCollections__AllowNonCommercial: "true"
       # TentsCollections__JankoEnabled: "true"

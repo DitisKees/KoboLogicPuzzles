@@ -129,3 +129,24 @@ Shikaku uses a semicolon-separated string of rectangles. Each rectangle is `top,
 Shakashaka uses one character per cell in row-major order. `.` is undecided or a fixed black cell, `x` is explicit white, and `1`–`4` mark the black corner of a half-cell triangle clockwise from northwest. Completion treats undecided playable cells as white. Every connected white area must form a rectangle and each numbered black cell must match its count of orthogonally adjacent triangles.
 
 The solution uses the same format as marks and records explicit whites in Shakashaka. Offline queue and restore responses include the solution. Both games derive IDs from the game, dimensions, and ordered clues. Metadata carries `contentHash`, `unique`, difficulty, solvability, and source attributions with publisher IDs, source links, and available license information. Every attribution can match a source filter.
+
+### Akari (Light Up), local packs
+
+Akari uses game ID `akari` and a content-derived `akari-<64 lowercase hex digits>` ID.
+Definitions contain a flat row-major integer array `clues`: `-2` is a white cell,
+`-1` an unnumbered black wall and 0–4 numbered walls. Dimensions are 1–50.
+Progress and solutions use a row-major string: `#` bulb, `x` explicit no bulb,
+`.` undecided (also required on black cells). Solutions mark every white cell
+as bulb or no bulb. Completion permits undecided white cells if all cells are
+illuminated, no bulbs illuminate each other, and all wall numbers match.
+The existing grid metadata, API v2 catalog, offline queue, revision-based progress
+and restore apply. Local packs are independently checked for uniqueness before storage.
+
+### Masyu, Tapa, Yajilin, Heyawake and Fillomino (schema 1)
+
+These game discriminators use the imported-grid envelope and content-derived IDs. Clues are row-major integer arrays; encoding is documented in the server collection README. Progress is a fixed-length row-major string with one character per cell:
+- Masyu/Yajilin: hexadecimal `1`–`f` for the cell-center line mask (N=1, E=2, S=4, W=8), `.` unmarked, `x` crossed, and `#` shaded (Yajilin only). Clue cells in Yajilin are immutable dots. Completion requires reciprocal lines, correct degree and a single connected cycle.
+- Tapa/Heyawake: `#` shaded, `x` explicitly white, `.` unmarked (Tapa clues immutable dots).
+- Fillomino: `.` unmarked and a region size encoded by its index in `.123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz`. Equal-valued orthogonally connected cells form one region. Givens are immutable in the player.
+
+Offline solutions are included only via the existing solution-enabled endpoints; server completion verifies the exact rules rather than comparing progress strings byte-for-byte.

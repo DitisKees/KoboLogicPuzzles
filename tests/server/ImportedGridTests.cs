@@ -88,23 +88,42 @@ public sealed class ImportedGridTests
     [Theory]
     [InlineData("shikaku", PuzzleGame.Shikaku, "0,0,1,0", "0,0,1,2")]
     [InlineData("shakashaka", PuzzleGame.Shakashaka, ".1....", ".xx.xx")]
+    [InlineData("akari", PuzzleGame.Akari, "#....", "##.x#")]
+    [InlineData("masyu", PuzzleGame.Masyu, "6........", ".........")]
+    [InlineData("tapa", PuzzleGame.Tapa, ".#..", "....")]
+    [InlineData("yajilin", PuzzleGame.Yajilin, "6........", ".........")]
+    [InlineData("heyawake", PuzzleGame.Heyawake, "#...", "##..")]
+    [InlineData("fillomino", PuzzleGame.Fillomino, "333.", "3333")]
     public async Task CatalogQueueBackupAndRestoreRoundTrip(string game, PuzzleGame kind, string partial, string invalid)
     {
         using var database = new TestDatabase();
         using var source = TestData.Source(_ => throw new InvalidOperationException("Unexpected upstream request."));
         await using var app = ApiTests.CreateApp(database, source);
-        var clues = kind == PuzzleGame.Shikaku ? new[] {2, 0, 4, 0, 0, 0} : [1, -2, -2, -1, -2, -2];
-        var puzzle = ImportedGrid.Verify(kind, 3, 2, clues, "Fixture", Source, Budget());
+        var clues = kind switch
+        {
+            PuzzleGame.Shikaku => new[] {2, 0, 4, 0, 0, 0},
+            PuzzleGame.Akari => new[] {-2, -2, 0, -2, -2},
+            PuzzleGame.Masyu => new[] {2,1,2,1,0,1,2,1,2},
+            PuzzleGame.Yajilin => new[] {-1,-1,-1,-1,0,-1,-1,-1,-1},
+            PuzzleGame.Tapa => new[] {3,-1,-1,-1},
+            PuzzleGame.Heyawake => new[] {2,1001,2001,3001},
+            PuzzleGame.Fillomino => new[] {3,3,3,0},
+            _ => new[] {1, -2, -2, -1, -2, -2},
+        };
+        var width = kind == PuzzleGame.Akari ? 5 : kind is PuzzleGame.Tapa or PuzzleGame.Heyawake or PuzzleGame.Fillomino ? 2 : 3;
+        var height = kind == PuzzleGame.Akari ? 1 : kind is PuzzleGame.Masyu or PuzzleGame.Yajilin ? 3 : 2;
+        var attribution = kind == PuzzleGame.Akari || LogicGrid.Games.Contains(kind) ? Source with { Source = "local" } : Source;
+        var puzzle = ImportedGrid.Verify(kind, width, height, clues, "Fixture", attribution, Budget());
         database.Store.SaveImportedGrid(puzzle);
         database.Store.SaveImportedGrid(puzzle with { Metadata = puzzle.Metadata with
-        { Attributions = [Source with { Cadence = "weekly", SourceId = "weekly-2026-12-01" }] } });
+        { Attributions = [attribution with { Cadence = "weekly", SourceId = "weekly-2026-12-01" }] } });
         Assert.Equal(2, database.Store.FindImportedGrid(puzzle.Id)!.Metadata.Attributions.Count);
         await app.StartAsync();
         using var http = app.GetTestClient();
         var capabilities = await http.GetFromJsonAsync<JsonElement>("/api/v2/capabilities");
         Assert.Contains(game, capabilities.GetProperty("games").EnumerateArray().Select(value => value.GetString()));
-        Assert.Equal("collection", capabilities.GetProperty("puzzleSources").GetProperty(game).GetProperty("puzzle-team").GetProperty("kind").GetString());
-        var catalog = await http.GetFromJsonAsync<GameCatalogPage>($"/api/v2/puzzles?game={game}&source=puzzle-team&width=3&height=2");
+        Assert.Equal("collection", capabilities.GetProperty("puzzleSources").GetProperty(game).GetProperty(attribution.Source).GetProperty("kind").GetString());
+        var catalog = await http.GetFromJsonAsync<GameCatalogPage>($"/api/v2/puzzles?game={game}&source={attribution.Source}&width={width}&height={height}");
         Assert.Equal(puzzle.Id, Assert.Single(catalog!.Puzzles).Id);
         var definition = await http.GetFromJsonAsync<GamePuzzleDefinition>($"/api/v2/puzzles/{puzzle.Id}");
         Assert.Null(Assert.IsAssignableFrom<ImportedGridDefinition>(definition).Solution);

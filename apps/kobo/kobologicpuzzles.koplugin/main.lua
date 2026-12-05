@@ -1,3 +1,4 @@
+local LogicGame = require("kobologicpuzzles/logicgame")
 local API = require("kobologicpuzzles/api")
 local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
@@ -5,6 +6,7 @@ local DataStorage = require("datastorage")
 local FillAPixGame = require("kobologicpuzzles/fillapixgame")
 local Game = require("kobologicpuzzles/game")
 local ShikakuGame = require("kobologicpuzzles/shikakugame")
+local AkariGame = require("kobologicpuzzles/akarigame")
 local ShakashakaGame = require("kobologicpuzzles/shakashakagame")
 local HashiGame = require("kobologicpuzzles/hashigame")
 local Home = require("kobologicpuzzles/home")
@@ -32,7 +34,7 @@ local logger = require("logger")
 local LogicPuzzles = WidgetContainer:extend{ name = "kobologicpuzzles", is_doc_only = false }
 local gameWidgets = { nonogram = Game, hashi = HashiGame, ["fill-a-pix"] = FillAPixGame, slitherlink = SlitherlinkGame, nurikabe = NurikabeGame, galaxies = GalaxiesGame,
     tents = PlacementGame, battleships = PlacementGame, ["link-a-pix"] = LinkGame,
-    shikaku = ShikakuGame, shakashaka = ShakashakaGame }
+    shikaku = ShikakuGame, shakashaka = ShakashakaGame, akari = AkariGame, masyu = LogicGame, tapa = LogicGame, yajilin = LogicGame, heyawake = LogicGame, fillomino = LogicGame }
 
 local function notice(text)
     UIManager:show(InfoMessage:new{ text = text })
@@ -155,7 +157,7 @@ function LogicPuzzles:libraryItems(game)
                 details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
                 mandatory = game == "slitherlink" and string.format("%d cells  %s", puzzle.metadata.faceCount, progressLabel)
                     or string.format("%d×%d  %s", puzzle.width, puzzle.height, progressLabel),
-                preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or game == "shakashaka" or Puzzle.isPlacement(game)) and record,
+                preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or game == "shakashaka" or game == "akari" or Puzzle.isLogicGrid(game) or Puzzle.isPlacement(game)) and record,
                 callback = function()
                     local current = self.store.records[puzzle.id]
                     if current and current.syncConflict then self:reviewConflict(puzzle.id)
@@ -330,7 +332,7 @@ function LogicPuzzles:filterOptions(game, key)
     end
     if key == "source" then
         labels = {}
-        if Puzzle.isImportedGrid(game) then labels["puzzle-team"] = "Puzzle Team" end
+        if Puzzle.isImportedGrid(game) and game ~= "akari" and not Puzzle.isLogicGrid(game) then labels["puzzle-team"] = "Puzzle Team" end
         if game == "slitherlink" then labels.loopy = Puzzle.sourceLabel(game, "loopy", "Loopy") end
         if game == "nonogram" then labels.webpbn = "WebPBN" end
         if game == "hashi" then labels.bridges = Puzzle.sourceLabel(game, "bridges") end
