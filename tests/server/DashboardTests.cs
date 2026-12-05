@@ -74,7 +74,7 @@ public sealed class DashboardTests
         Assert.Equal(enabled, puzzleTeam.GetProperty("enabled").GetBoolean());
         Assert.False(puzzleTeam.GetProperty("automaticRefresh").GetBoolean());
         var slots = puzzleTeam.GetProperty("slots");
-        Assert.Equal(10, slots.EnumerateObject().Select(slot => slot.Value.GetProperty("game").GetString()).Distinct().Count());
+        Assert.Equal(14, slots.EnumerateObject().Select(slot => slot.Value.GetProperty("game").GetString()).Distinct().Count());
         Assert.All(slots.EnumerateObject(), slot => Assert.Equal(enabled, slot.Value.GetProperty("enabled").GetBoolean()));
         Assert.Equal("picture", slots.GetProperty("nonogram-picture-daily").GetProperty("series").GetString());
         var nurikabe = slots.GetProperty("nurikabe-daily");
@@ -104,7 +104,7 @@ public sealed class DashboardTests
         var snapshot = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
         var activity = snapshot.GetProperty("refreshes");
         var feeds = activity.GetProperty("feeds").EnumerateArray().ToArray();
-        Assert.Equal(43, feeds.Count(feed => feed.GetProperty("source").GetString() == "puzzle-team"));
+        Assert.Equal(59, feeds.Count(feed => feed.GetProperty("source").GetString() == "puzzle-team"));
         Assert.Equal("5 checked", Feed("janko", "nurikabe").GetProperty("progress").GetString());
         Assert.Equal("Through puzzle 023", Feed("janko", "tents").GetProperty("progress").GetString());
         Assert.Equal("Page 2", Feed("graycell", "nonogram").GetProperty("progress").GetString());
