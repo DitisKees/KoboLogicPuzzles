@@ -1,9 +1,41 @@
 using KoboLogicPuzzles.Server.ImportedGrids;
+using KoboLogicPuzzles.Server.GrandGames;
+using System.Text.Json;
 namespace KoboLogicPuzzles.Server.Tests;
 
 public sealed class LogicGridTests
 {
     private static ProofBudget Budget() => new(TimeSpan.FromSeconds(10), default);
+
+    [Fact]
+    public void AdditionalPublisherFormats()
+    {
+        var (akari, lamps) = GrandGamesFormats.LogicBoard(PuzzleGame.Akari,
+            new(1, "lightup", 2, 2, "1.0.", P2: "1*0."));
+        Assert.Equal([1,-2,0,-2], akari);
+        Assert.Equal(".#.x", lamps);
+        var (fillomino, regions) = GrandGamesFormats.LogicBoard(PuzzleGame.Fillomino,
+            new(2, "fillomino_classic", 2, 2, """[[3,3],[3,""]]""", P2: """[[3,3],[3,1]]"""));
+        Assert.Equal([3,3,3,0], fillomino);
+        Assert.Equal("3331", regions);
+        Assert.Throws<InvalidDataException>(() => GrandGamesFormats.LogicBoard(PuzzleGame.Fillomino,
+            new(2, "fillomino_rect", 2, 2, """[[3,3],[3,""]]""")));
+        var masyu = KrazyDadFormats.Feeds.Single(f => f.Game == "masyu");
+        using var data = JsonDocument.Parse("""{"width":3,"height":3,"puzz":"@O@O_O@O@"}""");
+        Assert.Equal(new int?[] {2,1,2,1,0,1,2,1,2}, KrazyDadFormats.Decode(masyu, "3x3_d0", "Easy",
+            KrazyDadPosition.First, masyu.Player, data.RootElement).Clues);
+        Assert.False(KrazyDadFormats.Supports(masyu,"20x20_d0","Hard"));
+        var light = KrazyDadFormats.Feeds.Single(f => f.Game == "akari");
+        using var kd = JsonDocument.Parse("""{"width":2,"height":2,"puzz":"1.0.","solved":"0100"}""");
+        Assert.Equal(".#.x", KrazyDadFormats.Decode(light, "2x2", "Easy", KrazyDadPosition.First, light.Player, kd.RootElement).Solution);
+        Assert.True(MindgamesFillomino.TryRead("0505005" + "A1111A1111A1111A1111A1111", 5, out var givens, out var sizes));
+        Assert.Equal(5, givens.Count(c => c == 1));
+        Assert.Equal(new string('1',25), sizes);
+        Assert.False(MindgamesFillomino.TryRead("0505006" + "A1111A1111A1111A1111A1111",5,out _,out _));
+        var entry = new PersonalPuzzle("akari", "1", "https://logic-masters.de/", "Test", "Author",
+            PuzzleUrl: "https://puzz.link/p?akari/2/2/55");
+        Assert.Equal(new int?[] {0,null,0,null}, PuzzLinkCollection.Decode(entry, PuzzleGame.Akari).Clues);
+    }
 
     [Fact]
     public void LoopsRequireCorrectPearlsAndOneConnectedCycle()

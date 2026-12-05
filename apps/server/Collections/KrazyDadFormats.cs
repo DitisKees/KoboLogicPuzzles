@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using KoboLogicPuzzles.Server.Galaxies;
 using KoboLogicPuzzles.Server.Hashi;
+using KoboLogicPuzzles.Server.ImportedGrids;
 
 namespace KoboLogicPuzzles.Server;
 
@@ -17,13 +18,17 @@ internal static partial class KrazyDadFormats
     [
         new("nonogram", "konograms", "Konogram"),
         new("hashi", "bridges", "Bridge"),
+        new("akari", "akari", "Akari"),
+        new("masyu", "masyu", "Masyu"),
         new("galaxies", "galaxies", "Galaxy"),
         new("battleships", "battleships", "Battleships"),
         new("slitherlink", "slitherlink", "Slitherlink", "Square"),
     ];
 
     internal static bool Supports(KrazyDadFeed feed, string kind, string name) =>
-        (feed.Game == "slitherlink" ? SlitherlinkKind() : GridKind()).IsMatch(kind) &&
+        (feed.Game is "slitherlink" or "masyu" ? SlitherlinkKind() : GridKind()).IsMatch(kind) &&
+        (feed.Game is not ("masyu" or "akari") || Dimensions().Match(kind) is { Success: true } size &&
+            ParseNumber(size.Groups[1].Value) <= 12 && ParseNumber(size.Groups[2].Value) <= 12) &&
         (feed.Game != "nonogram" || name.EndsWith("(BW)", StringComparison.OrdinalIgnoreCase));
 
     internal static PersonalPuzzle Decode(KrazyDadFeed feed, string kind, string name, KrazyDadPosition position, Uri url, JsonElement data)
@@ -43,6 +48,12 @@ internal static partial class KrazyDadFormats
         return feed.Game switch
         {
             "hashi" => entry with { Islands = ReadIslands(puzzle, width, height) },
+            "masyu" when puzzle.Length == width * height => entry with
+            {
+                Clues = puzzle.Select(c => (int?)(c switch { '_' => 0, 'O' => 1, '@' => 2,
+                    _ => throw new InvalidDataException("Invalid Masyu pearl.") })).ToArray(),
+            },
+            "akari" when puzzle.Length == width * height => ReadAkari(entry, puzzle, ReadString(data, "solved")),
             "galaxies" => Galaxies(entry, puzzle, ReadString(data, "solved")),
             "battleships" => Battleships(entry, puzzle, ReadString(data, "solved")),
             "slitherlink" when puzzle.Length == width * height => entry with
@@ -56,6 +67,21 @@ internal static partial class KrazyDadFormats
             },
             _ => throw new InvalidDataException($"Unsupported KrazyDad board at {url}."),
         };
+    }
+
+    private static PersonalPuzzle ReadAkari(PersonalPuzzle entry, string puzzle, string answer)
+    {
+        if (answer.Length != puzzle.Length || answer.Any(c => c is not ('0' or '1')))
+            throw new InvalidDataException("Invalid KrazyDad Akari answer.");
+        var clues = puzzle.Select(c => c switch
+        {
+            '.' => Akari.Playable, '#' => Akari.Wall,
+            >= '0' and <= '4' => c - '0', _ => throw new InvalidDataException("Invalid Akari clue."),
+        }).ToArray();
+        if (clues.Where((c, i) => c != Akari.Playable && answer[i] != '0').Any())
+            throw new InvalidDataException("Akari answer puts a lamp on a wall.");
+        return entry with { Clues = clues.Select(c => (int?)c).ToArray(),
+            Solution = new string(clues.Select((c, i) => c != Akari.Playable ? '.' : answer[i] == '1' ? '#' : 'x').ToArray()) };
     }
 
     private static PersonalPuzzle Nonogram(PersonalPuzzle entry, JsonElement data)

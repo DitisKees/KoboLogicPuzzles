@@ -103,6 +103,9 @@ public sealed class ImportedGridSourceTests
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
+            Write("akari.pyw", "2,2,20,1,7,0,5");
+            Write("masyu_data.py", "100,3,3,N,A,H,D,S,D,Q,A,K");
+            Write("fillomino.pyw", "56,2,2,-3,-3,-3,1");
             Write("shikaku.pyw", "30,3,2,2,0,4,0,0,0");
             Write("shakashaka_data.py", "31, 3, 2, -2,2,1,5,3,4\n");
 
@@ -121,6 +124,12 @@ public sealed class ImportedGridSourceTests
         Assert.Equal(new int?[] { 2, 0, 4, 0, 0, 0 }, boards[0].Clues);
         Assert.Equal(new int?[] { 1, null, null, -1, null, null }, boards[1].Clues);
         Assert.Equal(".12.43", boards[1].Solution);
+        Assert.Equal(new int?[] { 1, -2, 0, -2 }, boards[2].Clues);
+        Assert.Equal(".#.x", boards[2].Solution);
+        Assert.Equal(new int?[] { 2,1,2,1,0,1,2,1,2 }, boards[3].Clues);
+        Assert.Equal("6ac5.53a9", boards[3].Solution);
+        Assert.Equal(new int?[] { 3,3,3,0 }, boards[4].Clues);
+        Assert.Equal("3331", boards[4].Solution);
     }
 
     private sealed class JankoFeed(string directory, string game, string clues, string solution, int width, int height, string? areas) : HttpMessageHandler

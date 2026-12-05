@@ -11,6 +11,10 @@ public sealed class PuzzleTeamTests
 {
     [Theory]
     [InlineData("nonogram-picture-daily", 3, 2, "2/0/1/1/1.1")]
+    [InlineData("akari-daily", 2, 2, "1a0a")]
+    [InlineData("masyu-daily", 3, 3, "BWBWaWBWB")]
+    [InlineData("tapa-daily", 2, 2, "3c")]
+    [InlineData("heyawake-daily", 2, 2, "1,1,1;0,1,1;0,1,1;0,1,1")]
     [InlineData("hashi-daily", 3, 2, "1a1c")]
     [InlineData("fill-a-pix-daily", 2, 2, "4c")]
     [InlineData("slitherlink-daily", 2, 1, "33")]

@@ -37,13 +37,13 @@ These imports are intended for noncommercial offline play on a private server. T
 | `krazydad` | Black-and-white Konograms, Hashi, Galaxies, Battleships, and square-grid Slitherlink | Public web player catalogs. The server resumes each edition across books and volumes. Only the black-and-white Konogram editions fit the current Nonogram game. [Publisher](https://krazydad.com/) · [Terms](https://krazydad.com/about/) |
 | `logic-masters-de` | Supported classic games | Selected public detail pages with compatible editor links or local packs. [Puzzle portal](https://logic-masters.de/Raetselportal/) |
 | `hanjie-star` | Black-and-white Nonogram | Locally prepared clue packs for personal offline play. [Publisher's terms](https://www.hanjie-star.com/en-us/terms) |
-| `pzl` | Shikaku and Shakashaka | Local import from the original Python 3 ZIP. [PZL downloads](https://pzl.org.uk/Downloads.html) |
+| `pzl` | Shikaku, Shakashaka, Akari, Masyu and Fillomino | Local import from the original Python 3 ZIP. [PZL downloads](https://pzl.org.uk/Downloads.html) |
 
 Set `PersonalCollections__Enabled=true` to enable the bundled examples and the remote catalogs above. Remote scans resume in batches of up to eight boards per game, with five minutes between passes while more pages remain. Each completed scan refreshes after a week. Set a source key to false to disable its personal feeds, for example `PersonalCollections__Sources__krazydad=false`. `CatalogRefresh__Sources__krazydad=false` disables both the personal feeds and Variety Slitherlink. The older GrayCell Link-a-Pix refresh is optional when the personal worker scans GrayCell.
 
 All KrazyDad feeds and manual commands using the same database share one request at a time, with at least ten seconds between starts. This includes Variety Slitherlink geometry files. A timeout pauses all requests to KrazyDad for ten minutes. HTTP 429 and 503 responses use the publisher's `Retry-After` delay, with a one-minute minimum and a ten-minute fallback when the header is absent.
 
-Run individual imports in the server environment using the same `Storage__DatabasePath` as the server. Omit `--game` to include every supported type for a source. An individual puzzle page can be paired with `--puzzle-url` if the publisher only exposes the shared editor URL in the browser. Compatible editor links cover Nonogram, Hashi, Slitherlink, Nurikabe, Galaxies, Tents, Shikaku, and Shakashaka.
+Run individual imports in the server environment using the same `Storage__DatabasePath` as the server. Omit `--game` to include every supported type for a source. An individual puzzle page can be paired with `--puzzle-url` if the publisher only exposes the shared editor URL in the browser. Compatible editor links cover Nonogram, Hashi, Slitherlink, Nurikabe, Galaxies, Tents, Shikaku, Shakashaka, and the six new games.
 
 ```sh
 dotnet run --project apps/server -- personal-collections --source graycell --game hashi
@@ -97,3 +97,31 @@ dotnet run --project apps/server -- refresh-extra-collections --source janko --g
 Use a flat row-major `clues` array for the five new personal pack types: Masyu 0 = empty, 1 = white pearl, 2 = black pearl; Tapa -1 = empty, otherwise concatenate the run lengths in descending order (e.g. 21 means 2 and 1); Yajilin -1 = empty, otherwise direction × 100 + count (directions N/E/S/W = 0/1/2/3); Heyawake room ordinal × 1000 + (count + 1), or room ordinal × 1000 for an unnumbered room; Fillomino 0 = empty, otherwise the given region size. All cells of a Heyawake room carry the same code. Omit `solution` to have it derived by the proof.
 
 The archive is the preferred source. The existing Akari generator remains available as an optional fallback. No new generators are introduced for the other five games.
+
+#### Existing source audit for the six additional games
+
+The following source extensions reuse the existing scheduling, publisher switches and uniqueness checks. No new generator or automatic download of a third-party aggregate is introduced.
+
+| Existing source | Akari | Masyu | Tapa | Yajilin | Heyawake | Fillomino |
+| --- | --- | --- | --- | --- | --- | --- |
+| Janko | Auto | Auto | Auto | Auto | Auto | Auto |
+| Puzzle Team | Auto | Auto | Auto | — | Auto | — |
+| KrazyDad | Auto (8–12) | Auto (8–12) | — | — | — | — |
+| GrandGames | Auto | — | — | — | — | Auto (classic only) |
+| PZL Python 3 ZIP | Manual | Manual | — | — | — | Manual |
+| Mindgames archive | — | — | — | — | — | Manual (5–7) |
+| Puzzle Square JP / Logic Masters DE | Individual standard editor URL | Individual | Individual | Individual | Individual | Individual |
+| PuzzleKit aggregate | Not enabled | Not enabled | Not enabled | Not enabled | Not enabled | Not enabled |
+
+Auto means the source's existing opt-in settings apply (Puzzle Team follows its existing defaults); eligibility and proof still determine stock. GrandGames classic Fillomino limits region sizes to nine; the independent verifier applies unrestricted Fillomino rules and rejects boards that rely on the extra restriction. Puzzle Team specials exceeding supported dimensions are skipped. Only classic game encodings are accepted.
+
+PuzzleKit has all six games but no clear dataset-wide original-author reuse grant; the solver's MIT license is separate. Direct licensed Janko imports and individually authorized editor URLs are preferred. GrayCell's current vector feeds, Ivan Koswara's existing archive feeds, WebPBN, Nonograms.ru, Hanjie Star, Fill-a-Pix.net, PlaySudoku Link-a-Pix, World at Play / Sen Ltd snapshots and existing picture Galaxies sources do not have a verified compatible catalog for these six games. The Mindgames Masyu-like variants are not standard Masyu. No automatic feed is fabricated for these cases.
+
+For local personal use, download the original [PZL Python 3 ZIP](https://pzl.org.uk/Downloads.html) or [Mindgames Fillomino archive](https://ulhaque.co.uk/common/exe/fillomino20k.zip), then use:
+
+```sh
+dotnet run --project apps/server -- personal-collections --source pzl --game akari --file /path/to/pzl3.zip
+dotnet run --project apps/server -- personal-collections --source mindgames --game fillomino --file /path/to/fillomino20k.zip
+```
+
+The PZL reader uses the main stored puzzle table (not the test table) without executing publisher code. Mindgames uses the non-overlapping small square editions; its given-count header and published solution are checked. Imports are bounded by the same exact proof budget and skip ambiguous or invalid boards.

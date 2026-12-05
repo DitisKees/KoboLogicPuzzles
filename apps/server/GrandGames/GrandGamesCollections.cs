@@ -42,6 +42,8 @@ internal sealed partial class GrandGamesCollections(PuzzleStore store, IHttpClie
         new(PuzzleGame.Battleships, "ships"),
         new(PuzzleGame.LinkAPix, "filippinskie", "&color=0&csize=0"),
         new(PuzzleGame.Shikaku, "shikaku"),
+        new(PuzzleGame.Akari, "lightup"),
+        new(PuzzleGame.Fillomino, "fillomino_classic"),
     ];
 
     internal async Task<GrandGamesResult> Refresh(GrandGamesFeed feed, bool force, CancellationToken token, RefreshActivity? activity = null)
@@ -164,6 +166,11 @@ internal sealed partial class GrandGamesCollections(PuzzleStore store, IHttpClie
         var attribution = new PublishedPuzzle(Source, Name, id, entry.Url, Permission, title, entry.Author);
         switch (game)
         {
+            case PuzzleGame.Akari:
+            case PuzzleGame.Fillomino:
+                var (clues, answer) = GrandGamesFormats.LogicBoard(game, level);
+                return ImportedGrid.Store(store, game, level.Sx, level.Sy, clues, title,
+                    new(Source, Name, id, entry.Url, entry.Author, "archive", Terms), token, answer);
             case PuzzleGame.Shikaku:
                 var (rectangles, partition) = GrandGamesFormats.ShikakuBoard(level);
                 return ImportedGrid.Store(store, game, level.Sx, level.Sy, rectangles, title,
