@@ -85,3 +85,9 @@ independent simple proof branches.
 
 No publisher refresh is enabled for Akari until its format and permission
 are verified. Real Kobo/Android acceptance testing is still required.
+
+A follow-up medium-tier sample at 25, 35 and 50 using seeds 3 and 4 (12-second
+native timeout) produced all six candidates, all independently proven unique.
+Native times ranged from 0.41 to 7.63 seconds; verification took under 0.03 seconds
+for these additional candidates. This modest sample is encouraging but not a
+production-wide success-rate guarantee.
