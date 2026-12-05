@@ -64,7 +64,7 @@ function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers, l
     local actualLeftReveal, actualTopReveal = 0, 0
     if puzzle.game ~= "hashi" and puzzle.game ~= "fill-a-pix" and puzzle.game ~= "slitherlink"
         and puzzle.game ~= "nurikabe" and puzzle.game ~= "galaxies" and puzzle.game ~= "link-a-pix"
-        and puzzle.game ~= "shikaku" and puzzle.game ~= "shakashaka" then
+        and puzzle.game ~= "shikaku" and puzzle.game ~= "shakashaka" and puzzle.game ~= "akari" then
         leftSlots, leftEllipsis, leftShift, actualLeftReveal, maxLeftReveal =
             revealClues(puzzle.rowClues, clueLimit, maxLeft, leftReveal)
         topSlots, topEllipsis, topShift, actualTopReveal, maxTopReveal =

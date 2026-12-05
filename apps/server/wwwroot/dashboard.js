@@ -12,6 +12,7 @@ const games = [
     { id: "galaxies", name: "Galaxies" },
     { id: "shikaku", name: "Shikaku" },
     { id: "shakashaka", name: "Shakashaka" },
+    { id: "akari", name: "Akari (Light Up)" },
     { id: "link-a-pix", name: "Link-a-Pix" },
     { id: "tents", name: "Tents and Trees", generator: "Simon Tatham's Tents" },
     { id: "battleships", name: "Battleships", generator: "KoboLogicPuzzles" },

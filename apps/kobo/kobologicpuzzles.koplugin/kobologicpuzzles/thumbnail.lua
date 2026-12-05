@@ -1,3 +1,4 @@
+local Akari = require("kobologicpuzzles/akariboard")
 local BB = require("ffi/blitbuffer")
 local Galaxies = require("kobologicpuzzles/galaxiesboard")
 local GalaxiesRender = require("kobologicpuzzles/galaxiesrender")
@@ -68,6 +69,13 @@ function Thumbnail:render()
         for i = 1, #board.cells do
             local style = board.clueStates[i]
             visible[i] = style == "ink" and "#" or (style == "path" or board.clues[i]) and "x" or "."
+        end
+        marks = table.concat(visible)
+    end
+    if puzzle.game == "akari" then
+        local board, visible = Akari:new(puzzle, marks), {}
+        for row = 1, puzzle.height do
+            for col = 1, puzzle.width do visible[#visible + 1] = board:getOverviewMark(row, col) end
         end
         marks = table.concat(visible)
     end

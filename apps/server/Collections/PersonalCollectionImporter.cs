@@ -53,7 +53,7 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
             throw new InvalidDataException("An entry requires a supported game, source page, ID, title and author.");
         if ((source.Slug is "hanjie-star" or "nonograms-ru") && game != PuzzleGame.Nonogram)
             throw new InvalidDataException("This publisher source supplies monochrome Nonograms.");
-        if (source.Slug == PzlArchive.Source && !ImportedGrid.Games.Contains(game))
+        if (source.Slug == PzlArchive.Source && !ImportedGrid.ArchiveGames.Contains(game))
             throw new InvalidDataException("This PZL import supports Shikaku and Shakashaka.");
         if (entry.PuzzleUrl is not null)
             entry = PuzzLinkCollection.Decode(entry, game);
@@ -67,6 +67,7 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
         {
             case PuzzleGame.Shikaku:
             case PuzzleGame.Shakashaka:
+            case PuzzleGame.Akari:
                 var clues = Grid(entry).Select(clue => clue ?? (game == PuzzleGame.Shikaku ? 0 : Shakashaka.Playable)).ToArray();
                 return ImportedGrid.Store(store, game, width, height, clues, entry.Title,
                     new(source.Slug, source.Name, entry.SourceId, entry.SourceUrl, entry.Author, "archive", license), token, entry.Solution);
@@ -147,7 +148,7 @@ internal sealed class PersonalCollectionImporter(PuzzleStore store, TimeProvider
     private async Task<PersonalCollectionResult> ImportPzlArchiveAsync(PersonalSource source, Stream stream,
         PuzzleGame? game, ILogger logger, CancellationToken token)
     {
-        if (game is { } kind && !ImportedGrid.Games.Contains(kind))
+        if (game is { } kind && !ImportedGrid.ArchiveGames.Contains(kind))
             throw new InvalidDataException("Choose Shikaku or Shakashaka for the PZL archive.");
         var archiveId = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token))[..12];
         stream.Position = 0;

@@ -26,7 +26,7 @@ public sealed class ImportedGridSourceTests
         await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
         using var http = app.GetTestClient();
         var capabilities = await http.GetFromJsonAsync<JsonElement>("/api/v2/capabilities");
-        foreach (var game in ImportedGrid.Games)
+        foreach (var game in ImportedGrid.ArchiveGames)
         {
             var slug = ImportedGrid.Slug(game);
             Assert.Contains(slug, capabilities.GetProperty("games").EnumerateArray().Select(item => item.GetString()));

@@ -32,20 +32,29 @@ public sealed record ShakashakaDefinition(string Id, int Width, int Height, stri
     internal override bool ValidMarks(string marks, bool complete) => new Shakashaka(Width, Height, Clues).ValidMarks(marks, complete);
 }
 
+public sealed record AkariDefinition(string Id, int Width, int Height, string Title, int[] Clues,
+    GridMetadata Metadata, string? Solution) : ImportedGridDefinition(Id, Width, Height, Title, Clues, Metadata, Solution)
+{
+    internal override PuzzleGame Kind => PuzzleGame.Akari;
+    internal override bool ValidMarks(string marks, bool complete) => new Akari(Width, Height, Clues).ValidMarks(marks, complete);
+}
+
 internal static class ImportedGrid
 {
     internal const int MaxDimension = 50;
     internal const string PuzzleTeam = "puzzle-team";
-    internal static readonly PuzzleGame[] Games = [PuzzleGame.Shikaku, PuzzleGame.Shakashaka];
+    internal static readonly PuzzleGame[] ArchiveGames = [PuzzleGame.Shikaku, PuzzleGame.Shakashaka];
+    internal static readonly PuzzleGame[] Games = [.. ArchiveGames, PuzzleGame.Akari];
 
     internal static string Slug(PuzzleGame game) => game switch
     {
         PuzzleGame.Shikaku => "shikaku",
         PuzzleGame.Shakashaka => "shakashaka",
+        PuzzleGame.Akari => "akari",
         _ => throw new ArgumentOutOfRangeException(nameof(game)),
     };
 
-    internal static string Title(PuzzleGame game) => game == PuzzleGame.Shikaku ? "Shikaku" : "Shakashaka";
+    internal static string Title(PuzzleGame game) => game switch { PuzzleGame.Shikaku => "Shikaku", PuzzleGame.Shakashaka => "Shakashaka", PuzzleGame.Akari => "Akari", _ => throw new ArgumentOutOfRangeException(nameof(game)) };
 
     internal static PuzzleId Id(PuzzleGame game, int width, int height, int[] clues) => PuzzleId.FromImportedGrid(game,
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<object[]>([Slug(game), 1, width, height, clues]))));
@@ -72,6 +81,7 @@ internal static class ImportedGrid
         {
             PuzzleGame.Shikaku when new Shikaku(width, height, clues) is { } rectangles && rectangles.ValidClues() => rectangles.Prove(budget),
             PuzzleGame.Shakashaka when new Shakashaka(width, height, clues) is { } shading && shading.ValidClues() => shading.Prove(budget),
+            PuzzleGame.Akari when new Akari(width, height, clues) is { } lights && lights.ValidClues() => lights.Prove(budget),
             _ => throw new InvalidDataException("Invalid imported grid clues."),
         };
         if (proof is not { Count: 1, Solution: { } answer })
@@ -80,7 +90,16 @@ internal static class ImportedGrid
         var difficulty = Math.Min(width, height) >= 25 ? proof.Branched ? "expert" : "hard"
             : proof.Branched || Math.Max(width, height) >= 15 ? "medium" : "easy";
         var metadata = new GridMetadata(difficulty, proof.Branched ? "requires_search" : "basic_logic", [attribution], true, id.ContentHash!);
-        return game == PuzzleGame.Shikaku ? new ShikakuDefinition(id.Value, width, height, title, clues, metadata, answer)
-            : new ShakashakaDefinition(id.Value, width, height, title, clues, metadata, answer);
+        return game switch
+        {
+            PuzzleGame.Shikaku => new ShikakuDefinition(id.Value, width, height, title, clues, metadata, answer),
+            PuzzleGame.Shakashaka => new ShakashakaDefinition(id.Value, width, height, title, clues, metadata, answer),
+            PuzzleGame.Akari => new AkariDefinition(id.Value, width, height, title, clues, metadata with
+            {
+                // Search by the proof engine is not a calibrated human difficulty rating.
+                Difficulty = "medium", Solvability = proof.Branched ? "unknown" : "basic_logic",
+            }, answer),
+            _ => throw new ArgumentOutOfRangeException(nameof(game)),
+        };
     }
 }

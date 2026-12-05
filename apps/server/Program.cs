@@ -12,7 +12,7 @@ var command = args.FirstOrDefault() is "refresh" or "refresh-fill-a-pix" or "has
     or "slitherlink-generate" or "slitherlink-import" or "slitherlink-status"
     or "refresh-extra-collections" or "nurikabe-generate" or "nurikabe-import" or "nurikabe-refresh" or "nurikabe-status"
     or "placement-generate" or "placement-refresh" or "placement-status" or "link-a-pix-import" or "link-a-pix-refresh" or "link-a-pix-status"
-    or "grandgames-refresh" or "personal-collections" or "puzzle-team-refresh" ? args[0] : null;
+    or "akari-import" or "grandgames-refresh" or "personal-collections" or "puzzle-team-refresh" ? args[0] : null;
 var builder = WebApplication.CreateBuilder(command is null ? args : args[1..]);
 Server.AddServices(builder);
 await using var app = builder.Build();
@@ -39,6 +39,18 @@ Console.CancelKeyPress += (_, eventArgs) =>
 
 try
 {
+    if (command == "akari-import")
+    {
+        var file = app.Configuration["file"];
+        if (string.IsNullOrWhiteSpace(file))
+        {
+            Console.Error.WriteLine("akari-import --file <authorized JSON pack>");
+            return 2;
+        }
+        var added = await AkariPack.ImportAsync(app.Services.GetRequiredService<PuzzleStore>(), file, cancellation.Token);
+        Console.WriteLine($"Imported {added} new verified Akari boards.");
+        return 0;
+    }
     if (command == "personal-collections")
         return await PersonalCollectionsCli.RunAsync(app, cancellation.Token);
     if (command == "puzzle-team-refresh")

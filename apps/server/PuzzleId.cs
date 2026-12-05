@@ -7,7 +7,7 @@ using KoboLogicPuzzles.Server.Placement;
 
 namespace KoboLogicPuzzles.Server;
 
-public enum PuzzleGame { Nonogram, Hashi, FillAPix, Slitherlink, Nurikabe, Galaxies, Tents, Battleships, LinkAPix, Shikaku, Shakashaka }
+public enum PuzzleGame { Nonogram, Hashi, FillAPix, Slitherlink, Nurikabe, Galaxies, Tents, Battleships, LinkAPix, Shikaku, Shakashaka, Akari }
 
 public sealed record PuzzleId
 {

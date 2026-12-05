@@ -21,6 +21,7 @@ namespace KoboLogicPuzzles.Server;
 [JsonDerivedType(typeof(LinkAPixDefinition), LinkSources.Game)]
 [JsonDerivedType(typeof(ShikakuDefinition), "shikaku")]
 [JsonDerivedType(typeof(ShakashakaDefinition), "shakashaka")]
+[JsonDerivedType(typeof(AkariDefinition), "akari")]
 public abstract record GamePuzzleDefinition(string Id, int Width, int Height)
 {
     public int SchemaVersion => 1;

@@ -1,3 +1,4 @@
+local Akari = require("kobologicpuzzles/akariboard")
 local Board = require("kobologicpuzzles/board")
 local FillAPix = require("kobologicpuzzles/fillapixboard")
 local Galaxies = require("kobologicpuzzles/galaxiesboard")
@@ -10,17 +11,17 @@ local Shakashaka = require("kobologicpuzzles/shakashakaboard")
 local Slitherlink = require("kobologicpuzzles/slitherlinkboard")
 
 local Puzzle = {}
-Puzzle.games = { "nonogram", "hashi", "fill-a-pix", "slitherlink", "nurikabe", "galaxies", "tents", "battleships", "link-a-pix", "shikaku", "shakashaka" }
-Puzzle.gameNames = { nonogram = "Nonogram", hashi = "Hashi", ["fill-a-pix"] = "Fill-a-Pix", slitherlink = "Slitherlink", nurikabe = "Nurikabe", galaxies = "Galaxies", tents = "Tents and Trees", battleships = "Battleships", ["link-a-pix"] = "Link-a-Pix", shikaku = "Shikaku", shakashaka = "Shakashaka" }
+Puzzle.games = { "nonogram", "hashi", "fill-a-pix", "slitherlink", "nurikabe", "galaxies", "tents", "battleships", "link-a-pix", "shikaku", "shakashaka", "akari" }
+Puzzle.gameNames = { nonogram = "Nonogram", hashi = "Hashi", ["fill-a-pix"] = "Fill-a-Pix", slitherlink = "Slitherlink", nurikabe = "Nurikabe", galaxies = "Galaxies", tents = "Tents and Trees", battleships = "Battleships", ["link-a-pix"] = "Link-a-Pix", shikaku = "Shikaku", shakashaka = "Shakashaka", akari = "Akari (Light Up)" }
 Puzzle.families = {
     { title = "Cell shading", games = { "nonogram", "fill-a-pix", "nurikabe", "shakashaka" } },
     { title = "Line drawing", games = { "hashi", "slitherlink", "link-a-pix" } },
     { title = "Region partitioning", games = { "galaxies", "shikaku" } },
-    { title = "Object placement", games = { "tents", "battleships" } },
+    { title = "Object placement", games = { "tents", "battleships", "akari" } },
 }
 Puzzle.fillAPixSources = { janko = "Janko", grandgames = "GrandGames", fillapixnet = "Fill-a-Pix.net", graycell = "GrayCell",
     ["puzzle-team"] = "Puzzle Team" }
-local rules = { nonogram = Board, hashi = Hashi, ["fill-a-pix"] = FillAPix, slitherlink = Slitherlink, nurikabe = Nurikabe, galaxies = Galaxies, tents = Placement, battleships = Placement, ["link-a-pix"] = Link, shikaku = Shikaku, shakashaka = Shakashaka }
+local rules = { nonogram = Board, hashi = Hashi, ["fill-a-pix"] = FillAPix, slitherlink = Slitherlink, nurikabe = Nurikabe, galaxies = Galaxies, tents = Placement, battleships = Placement, ["link-a-pix"] = Link, shikaku = Shikaku, shakashaka = Shakashaka, akari = Akari }
 Puzzle.difficulties = { "easy", "medium", "hard", "expert" }
 Puzzle.difficultyNames = { easy = "Easy", medium = "Medium", hard = "Hard", expert = "Expert" }
 Puzzle.hashiSolvabilities = { "basic_logic", "advanced_logic", "bounded_lookahead", "requires_search", "unknown" }
@@ -78,11 +79,12 @@ function Puzzle.game(id)
     if type(id) == "string" and id:sub(1, 11) == "link-a-pix-" then return "link-a-pix" end
     if type(id) == "string" and id:sub(1, 8) == "shikaku-" then return "shikaku" end
     if type(id) == "string" and id:sub(1, 11) == "shakashaka-" then return "shakashaka" end
+    if type(id) == "string" and id:sub(1, 6) == "akari-" then return "akari" end
     return "hashi"
 end
 
 function Puzzle.isPlacement(game) return rules[game] == Placement end
-function Puzzle.isImportedGrid(game) return game == "shikaku" or game == "shakashaka" end
+function Puzzle.isImportedGrid(game) return game == "shikaku" or game == "shakashaka" or game == "akari" end
 
 function Puzzle.rules(id) return rules[Puzzle.game(id)] end
 
@@ -159,6 +161,7 @@ local filterDomains = {
     battleships = placementFilters,
     shikaku = placementFilters,
     shakashaka = placementFilters,
+    akari = placementFilters,
     nonogram = {
         width = dimension, height = dimension,
         difficulty = { min = 1, max = 5, step = 0.25 }, solvability = { min = 1, max = 6 },

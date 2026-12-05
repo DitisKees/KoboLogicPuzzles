@@ -136,7 +136,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         if (refresh is null)
             return (0, false);
         var (cursor, completedAt) = store.ReadExtraCollectionRefresh(resource);
-        var incremental = ImportedGrid.Games.Contains(game);
+        var incremental = ImportedGrid.ArchiveGames.Contains(game);
         if (!force && (incremental || cursor == 0) && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(completedAt) < Interval)
             return (0, false);
 
@@ -203,7 +203,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             return store.SaveCollectionNonogram(definition);
         }
 
-        if (ImportedGrid.Games.Contains(game))
+        if (ImportedGrid.ArchiveGames.Contains(game))
             return SaveImportedGrid(game, board, token);
 
         var islands = new List<HashiIsland>();

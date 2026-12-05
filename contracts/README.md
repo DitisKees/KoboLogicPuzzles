@@ -129,3 +129,15 @@ Shikaku uses a semicolon-separated string of rectangles. Each rectangle is `top,
 Shakashaka uses one character per cell in row-major order. `.` is undecided or a fixed black cell, `x` is explicit white, and `1`–`4` mark the black corner of a half-cell triangle clockwise from northwest. Completion treats undecided playable cells as white. Every connected white area must form a rectangle and each numbered black cell must match its count of orthogonally adjacent triangles.
 
 The solution uses the same format as marks and records explicit whites in Shakashaka. Offline queue and restore responses include the solution. Both games derive IDs from the game, dimensions, and ordered clues. Metadata carries `contentHash`, `unique`, difficulty, solvability, and source attributions with publisher IDs, source links, and available license information. Every attribution can match a source filter.
+
+### Akari (Light Up), local packs
+
+Akari uses game ID `akari` and a content-derived `akari-<64 lowercase hex digits>` ID.
+Definitions contain a flat row-major integer array `clues`: `-2` is a white cell,
+`-1` an unnumbered black wall and 0–4 numbered walls. Dimensions are 1–50.
+Progress and solutions use a row-major string: `#` bulb, `x` explicit no bulb,
+`.` undecided (also required on black cells). Solutions mark every white cell
+as bulb or no bulb. Completion permits undecided white cells if all cells are
+illuminated, no bulbs illuminate each other, and all wall numbers match.
+The existing grid metadata, API v2 catalog, offline queue, revision-based progress
+and restore apply. Local packs are independently checked for uniqueness before storage.
