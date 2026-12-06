@@ -41,6 +41,29 @@ local function text(bb, value, face, region, color, leading, strike)
 end
 Game.paintText = text
 
+-- Nonogram clues are drawn in slots that need not have the same dimensions
+-- as the grid cells. Leave whitespace even between the widest adjacent clues.
+local function fitClueFace(lines, width, height)
+    local labels = { ["0"] = true, ["…"] = true }
+    for _, line in ipairs(lines) do
+        for _, clue in ipairs(line) do labels[tostring(clue)] = true end
+    end
+    local maxWidth = math.max(1, width - math.max(2, math.ceil(width / 5)))
+    local maxHeight = math.max(1, height - math.max(2, math.ceil(height / 5)))
+    for fontSize = 16, 1, -1 do
+        local face = Font:getFace("cfont", fontSize)
+        local fits = true
+        for label in pairs(labels) do
+            local size = RenderText:sizeUtf8Text(0, false, face, label, true)
+            if size.x > maxWidth or size.y_top + size.y_bottom > maxHeight then
+                fits = false
+                break
+            end
+        end
+        if fits or fontSize == 1 then return face end
+    end
+end
+
 local function paintBulb(bb, region, color)
     local unit = math.max(1, math.floor(region.h / 14))
     local x = region.x + math.floor(region.w / 2)
@@ -134,6 +157,12 @@ function Game:resize()
     local sampleWidth = RenderText:sizeUtf8Text(0, false, self.clueFace, sample, true).x
     local gridFontSize = math.max(5, math.min(16, math.floor(16 * (layout.cell - 2) / sampleWidth)))
     self.gridClueFace = Font:getFace("cfont", gridFontSize)
+    if layout.leftSlots > 0 then
+        self.rowClueFace = fitClueFace(layout.puzzle.rowClues, layout.step, layout.cell)
+    end
+    if layout.topSlots > 0 then
+        self.columnClueFace = fitClueFace(layout.puzzle.columnClues, layout.cell, layout.step)
+    end
     if layout.numberGutter > 0 then self.gridNumberFace = Font:getFace("cfont", math.min(12, gridFontSize)) end
     self.markFace = self.zoom < 1 and self.gridClueFace or self.buttonFace
     self.buttons = {}
@@ -229,7 +258,7 @@ function Game:paintRowClues(bb, row, y)
     local status = board.rows[row]
     strip:fill(row == self.selectedRow and BB.COLOR_GRAY_D or BB.COLOR_WHITE)
     for slot = 1, l.leftSlots do
-        paintClue(strip, self.gridClueFace, rectangle((slot - 1) * l.step, 0, l.step, l.cell),
+        paintClue(strip, self.rowClueFace, rectangle((slot - 1) * l.step, 0, l.step, l.cell),
             board.puzzle.rowClues[row], slot, l.leftSlots, l.leftEllipsis, status, l.leftShift)
     end
     if status.impossible then strip:paintRect(strip:getWidth() - 4, 2, 3, l.cell - 4, BB.COLOR_BLACK) end
@@ -241,7 +270,7 @@ function Game:paintColumnClues(bb, column, x)
     local status = board.columns[column]
     strip:fill(column == self.selectedColumn and BB.COLOR_GRAY_D or BB.COLOR_WHITE)
     for slot = 1, l.topSlots do
-        paintClue(strip, self.gridClueFace, rectangle(0, (slot - 1) * l.step, l.cell, l.step),
+        paintClue(strip, self.columnClueFace, rectangle(0, (slot - 1) * l.step, l.cell, l.step),
             board.puzzle.columnClues[column], slot, l.topSlots, l.topEllipsis, status, l.topShift)
     end
     if status.impossible then strip:paintRect(2, strip:getHeight() - 4, l.cell - 4, 3, BB.COLOR_BLACK) end
