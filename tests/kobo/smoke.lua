@@ -1174,7 +1174,7 @@ end
 local function tapWidget(parent, widget)
     UI:forceRePaint()
     local dimen = widget.dimen
-    if parent.cropping_widget then
+    if parent.cropping_widget and require("util").arrayReferences(parent.cropping_widget, widget) then
         local scroll = parent.cropping_widget
         local crop = scroll:getCropRegion()
         if crop and crop.h then
@@ -1318,17 +1318,49 @@ local function testHomeUI()
     plugin.store = assert(Store.open(root))
     assert(plugin.store:updateSettings({ lastGame = "nonogram" }))
     plugin:showHome()
-    plugin.online = function(_, operation)
-        operation(function(method, path, payload)
-            if method == "GET" and path == "/restore" then return {} end
-            if method == "GET" and path:match("^/puzzles/metadata%?") then return {} end
-            assert(method == "POST" and path == "/offline-queue" and payload.game == "hashi")
-            return { puzzles = { hashi }, remaining = 0 }
-        end, { nonogram = true, hashi = true, ["fill-a-pix"] = true })
+    assert(plugin.store:updateSettings({ server = "http://example.test:8080" }))
+    local network = require("ui/network/manager")
+    local originalOnline, originalRequest = network.runWhenConnected, API.request
+    network.runWhenConnected = function(_, callback) callback() end
+    local stages = {}
+    API.request = function(_, method, path, payload, message)
+        assert(plugin.busy and plugin.home.syncStatus == message)
+        assert(homeButton(plugin, "sync").text == "Syncing…" and not homeButton(plugin, "sync").enabled)
+        assert(plugin.home.titleBar.subtitle_widget.text == message)
+        stages[#stages + 1] = message
+        -- Another sync activation must not issue requests while the first is in progress.
+        plugin:sync()
+        if path == "/capabilities" then
+            device.screen.bb:writePNG(home .. "/home-syncing.png")
+            return { apiVersion = 2, schemaVersion = 1, games = { "nonogram", "hashi", "fill-a-pix" } }
+        end
+        if method == "GET" and path == "/restore" then return {} end
+        if method == "GET" and path:match("^/puzzles/metadata%?") then return {} end
+        assert(method == "POST" and path == "/offline-queue" and payload.game == "hashi")
+        return { puzzles = { hashi }, remaining = 0 }
     end
     tapWidget(plugin.home, homeButton(plugin, "sync"))
-    assert(UI:getTopmostVisibleWidget().text == "0 backed up · 0 restored · 1 downloaded")
+    assert(UI:getTopmostVisibleWidget().text == "Sync complete\n0 backed up · 0 restored · 1 downloaded")
     UI:close(UI:getTopmostVisibleWidget())
+    assert(#stages == 4 and stages[1] == "Checking puzzle server…" and stages[3] == "Downloading Hashi puzzles…"
+        and stages[4] == "Updating puzzle ratings…")
+    local function assertSyncIdle()
+        assert(not plugin.busy and not plugin.home.syncStatus and homeButton(plugin, "sync").enabled)
+        assert(homeButton(plugin, "sync").text == "Sync now" and plugin.home.titleBar.subtitle_widget.text == plugin.home.backup)
+    end
+    assertSyncIdle()
+    for _, failure in ipairs({ "Request cancelled.", "Could not reach the server.", "exception" }) do
+        API.request = function()
+            assert(plugin.home.syncStatus == "Checking puzzle server…")
+            if failure == "exception" then error("Simulated sync error") end
+            return nil, failure
+        end
+        tapWidget(plugin.home, homeButton(plugin, "sync"))
+        assertSyncIdle()
+        assert(UI:getTopmostVisibleWidget().text == (failure == "exception" and "The operation could not finish. Please try again." or failure))
+        UI:close(UI:getTopmostVisibleWidget())
+    end
+    network.runWhenConnected, API.request = originalOnline, originalRequest
     assert(plugin.home.counts.hashi == 1 and plugin.home.resume.puzzle.id == fill.id)
     UI:forceRePaint()
     local nonogramButton, hashiButton = homeButton(plugin, "nonogram"), homeButton(plugin, "hashi")
@@ -1343,6 +1375,43 @@ local function testHomeUI()
     nonogramButton, hashiButton = homeButton(plugin, "nonogram"), homeButton(plugin, "hashi")
     assert(nonogramButton.dimen.x < hashiButton.dimen.x and nonogramButton.dimen.y == hashiButton.dimen.y)
     screen.bb:writePNG(home .. "/home-landscape.png")
+
+    -- Scroll only the game list; all three actions stay in the same place and remain tappable.
+    local function checkPinnedHeader()
+        UI:forceRePaint()
+        local scroll = plugin.home.cropping_widget
+        local fixed = { "sync", "settings", "continue" }
+        local positions = {}
+        local crop = scroll:getCropRegion()
+        for _, id in ipairs(fixed) do
+            local dimen = homeButton(plugin, id).dimen
+            assert(dimen.y + dimen.h <= crop.y)
+            positions[id] = dimen:copy()
+        end
+        assert(plugin.home:handleEvent(Event:new("Gesture", { ges = "swipe", direction = "north",
+            distance = crop.h, pos = Geom:new{ x = crop.x + 10, y = crop.y + 10 } })))
+        UI:forceRePaint()
+        local offset = scroll:getScrolledOffset().y
+        assert(offset > 0)
+        for _, id in ipairs(fixed) do
+            local dimen = homeButton(plugin, id).dimen
+            assert(dimen.x == positions[id].x and dimen.y == positions[id].y)
+        end
+        plugin.home:moveFocusTo(1, 1)
+        plugin.home:onFocusMove({ 1, 0 })
+        assert(scroll:getScrolledOffset().y == offset, "Moving focus between fixed buttons must not scroll")
+        tapWidget(plugin.home, homeButton(plugin, "settings"))
+        assert(UI:getTopmostVisibleWidget().title == "Settings")
+        UI:close(UI:getTopmostVisibleWidget())
+        plugin:updateHome()
+        UI:forceRePaint()
+        assert(plugin.home.cropping_widget:getScrolledOffset().y == offset)
+        screen.bb:writePNG(home .. "/home-scrolled-" .. screen:getRotationMode() .. ".png")
+    end
+    checkPinnedHeader()
+    screen:setRotationMode(rotation)
+    plugin.home:handleEvent(Event:new("ScreenResize", screen:getSize()))
+    checkPinnedHeader()
 
     plugin.online = function() error("Continue attempted a network request") end
     tapWidget(plugin.home, homeButton(plugin, "continue"))
