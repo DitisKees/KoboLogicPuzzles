@@ -813,6 +813,99 @@ local function testClueLayout()
     assert(small.leftReveal == 0 and small.topReveal == 0, "No overpan when no clues are hidden")
 end
 
+local function testNonogramClueSpacing()
+    local Game = require("kobologicpuzzles/game")
+    local RenderText = require("ui/rendertext")
+    local store = assert(Store.open(home .. "/clue-spacing"))
+    local screen = device.screen
+    local rotation = screen:getRotationMode()
+    for _, size in ipairs({ 99, 100 }) do
+        local function pattern(i)
+            return i <= 5 or i >= 7 and i <= 12 or i >= 14 and i <= 55 or i >= 57 and i <= 97
+        end
+        local function filled(row, column)
+            -- Reproduce the reported 5 6 42 41 in both directions. The 100×100
+            -- version also includes a three-digit clue on each axis.
+            return row == 1 and pattern(column) or column == 1 and pattern(row)
+                or size == 100 and (row == 2 or column == 2)
+        end
+        local function clues(index, transpose)
+            local result, run = {}, 0
+            for i = 1, size do
+                if transpose and filled(i, index) or not transpose and filled(index, i) then
+                    run = run + 1
+                elseif run > 0 then
+                    result[#result + 1], run = run, 0
+                end
+            end
+            if run > 0 then result[#result + 1] = run end
+            return result
+        end
+        local puzzle = { id = size, title = "Multi-digit clues", author = "Sample", width = size, height = size,
+            rowClues = {}, columnClues = {} }
+        for i = 1, size do
+            puzzle.rowClues[i], puzzle.columnClues[i] = clues(i), clues(i, true)
+        end
+        assert(table.concat(puzzle.rowClues[1], " ") == "5 6 42 41")
+        assert(store:download(puzzle))
+        local game = Game:new{ board = Board:new(puzzle), record = store.records[size], store = store, onExit = function() end }
+        UI:show(game)
+        -- Check the rendered ink bounds, not just the numerical slot widths.
+        local function checkStrip(strip, slots, step, horizontal, labels)
+            local previous
+            for slot = slots - #labels + 1, slots do
+                local first, last
+                for offset = 0, step - 1 do
+                    for cross = 0, (horizontal and strip:getHeight() or strip:getWidth()) - 1 do
+                        local x, y = (slot - 1) * step + offset, cross
+                        if not horizontal then x, y = y, x end
+                        if strip:getPixel(x, y):getColor8().a < 0xC0 then
+                            first, last = first or (slot - 1) * step + offset, (slot - 1) * step + offset
+                            break
+                        end
+                    end
+                end
+                assert(first and last, "Each clue must render visible ink")
+                if previous then
+                    assert(first - previous - 1 >= math.max(2, math.floor(step / 10)),
+                        "Adjacent clues must have a visible whitespace gap")
+                end
+                previous = last
+            end
+        end
+        local function checkFace(face, clues, width, height)
+            for _, line in ipairs(clues) do
+                for _, clue in ipairs(line) do
+                    local metrics = RenderText:sizeUtf8Text(0, false, face, tostring(clue), true)
+                    assert(metrics.x <= width - math.max(2, math.ceil(width / 5)))
+                    assert(metrics.y_top + metrics.y_bottom <= height - math.max(2, math.ceil(height / 5)))
+                end
+            end
+        end
+        for _, mode in ipairs({ rotation, screen.DEVICE_ROTATED_CLOCKWISE }) do
+            screen:setRotationMode(mode)
+            for zoom = Viewport.minZoom, Viewport.maxZoom do
+                game.zoom = zoom
+                game:resize()
+                UI:setDirty(game, "ui")
+                UI:forceRePaint()
+                local l, buffers = game.layout, game.buffers
+                checkFace(game.rowClueFace, puzzle.rowClues, l.step, l.cell)
+                checkFace(game.columnClueFace, puzzle.columnClues, l.cell, l.step)
+                game:paintRowClues(buffers.screen, 1, l.gridY)
+                checkStrip(buffers.rowClues, l.leftSlots, l.step, true, puzzle.rowClues[1])
+                game:paintColumnClues(buffers.screen, 1, l.gridX)
+                checkStrip(buffers.columnClues, l.topSlots, l.step, false, puzzle.columnClues[1])
+                if size == 99 and mode == rotation and zoom == Viewport.defaultZoom then
+                    screen.bb:writePNG(home .. "/nonogram-clue-spacing.png")
+                end
+            end
+        end
+        game:onClose()
+    end
+    screen:setRotationMode(rotation)
+end
+
 local function testPluginDiscovery()
     local lfs = require("libs/libkoreader-lfs")
     local plugins = home .. "/plugin-discovery"
@@ -3036,6 +3129,7 @@ testApiTransport()
 testPluginDiscovery()
 testPluginUpdate()
 testClueLayout()
+testNonogramClueSpacing()
 testAutosave()
 testSuspendResume()
 testMoveRedraw()
