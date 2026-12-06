@@ -619,7 +619,7 @@ function LogicPuzzles:installPluginUpdate(release)
     end)
 end
 
-function LogicPuzzles:online(operation)
+function LogicPuzzles:online(operation, showSyncProgress)
     if self.busy then return end
     if self.store.settings.server == "" then return self:editServer() end
     NetworkMgr:runWhenConnected(function()
@@ -629,7 +629,9 @@ function LogicPuzzles:online(operation)
         Trapper:wrap(function()
             local ok, err = xpcall(function()
                 local function request(method, path, payload, message)
-                    return API.request(server, method, path, payload, message or "Syncing with home server…")
+                    message = message or "Syncing with home server…"
+                    if showSyncProgress and self.home then self.home:setSyncStatus(message) end
+                    return API.request(server, method, path, payload, message)
                 end
                 local games, capabilityError = API.capabilities(request)
                 if not games then return notice(capabilityError) end
@@ -637,6 +639,7 @@ function LogicPuzzles:online(operation)
                 operation(request, games)
             end, debug.traceback)
             self.busy = false
+            if showSyncProgress and self.home then self.home:setSyncStatus(nil) end
             if not ok then
                 logger.warn("Kobo Logic Puzzles network operation failed", err)
                 notice("The operation could not finish. Please try again.")
@@ -669,6 +672,7 @@ function LogicPuzzles:sync()
             local _, metadataError = Sync.refreshMetadata(self.store, request)
             err = metadataError
         end
+        if self.home and self.home.syncStatus then self.home:setSyncStatus("Updating local library…") end
         self:updateLibrary()
         self:updateHome()
         local summary = string.format("%d backed up · %d restored · %d downloaded",
@@ -691,8 +695,8 @@ function LogicPuzzles:sync()
             summary = summary .. string.format("\n%d sync conflict%s. Open a puzzle marked Sync conflict in its library to choose a copy.",
                 conflicts, conflicts == 1 and "" or "s")
         end
-        notice(err and ("Sync incomplete\n" .. summary .. "\n\n" .. tostring(err)) or summary)
-    end)
+        notice(err and ("Sync incomplete\n" .. summary .. "\n\n" .. tostring(err)) or ("Sync complete\n" .. summary))
+    end, true)
 end
 
 function LogicPuzzles:browse(beforeId, beforeSolved)
