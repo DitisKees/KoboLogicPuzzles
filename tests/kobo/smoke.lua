@@ -1011,6 +1011,61 @@ local function testPluginDiscovery()
     assert(menu.kobologicpuzzles.text == "Kobo Logic Puzzles")
 end
 
+local function testUpdateConnectionUI()
+    local network = require("ui/network/manager")
+    local trapper = require("ui/trapper")
+    local originalConnected, originalRun = network.isConnected, network.runWhenConnected
+    local originalWrap, originalTask = trapper.wrap, trapper.dismissableRunInSubprocess
+    local plugin = dofile(pluginRoot .. "/main.lua"):new{
+        ui = { menu = { registerToMainMenu = function() end } },
+        store = assert(Store.open(home .. "/update-connection")),
+        path = pluginRoot,
+    }
+    local connected, calls = false, 0
+    network.isConnected = function() return connected end
+    network.runWhenConnected = function() error("Updates must not open the Wi-Fi confirmation") end
+    trapper.wrap = function(_, callback) callback() end
+    local mode = "success"
+    trapper.dismissableRunInSubprocess = function(_, task)
+        assert(plugin.busy)
+        if mode == "cancel" then return false end
+        if mode == "error" then error("simulated subprocess failure") end
+        return true, task()
+    end
+    local function request()
+        plugin:updateRequest("Checking update", function()
+            calls = calls + 1
+            return nil, "simulated GitHub timeout"
+        end, function(result, err)
+            assert(not plugin.busy and not result and err == "simulated GitHub timeout")
+        end)
+    end
+    plugin:checkPluginUpdate()
+    assert(not plugin.busy and calls == 0)
+    assert(UI:getTopmostVisibleWidget().text:find("Connect to Wi-Fi", 1, true))
+    UI:close(UI:getTopmostVisibleWidget())
+    plugin:installPluginUpdate({})
+    assert(not plugin.busy and calls == 0)
+    assert(UI:getTopmostVisibleWidget().text:find("Connect to Wi-Fi", 1, true))
+    UI:close(UI:getTopmostVisibleWidget())
+    connected = true
+    request()
+    assert(not plugin.busy and calls == 1)
+    mode = "cancel"
+    request()
+    assert(not plugin.busy and calls == 1)
+    mode = "error"
+    request()
+    assert(not plugin.busy and calls == 1)
+    assert(UI:getTopmostVisibleWidget().text == "The plugin update could not finish.")
+    UI:close(UI:getTopmostVisibleWidget())
+    mode = "success"
+    request()
+    assert(not plugin.busy and calls == 2)
+    network.isConnected, network.runWhenConnected = originalConnected, originalRun
+    trapper.wrap, trapper.dismissableRunInSubprocess = originalWrap, originalTask
+end
+
 local function testPluginUpdate()
     local lfs = require("libs/libkoreader-lfs")
     local Archive = require("ffi/archiver")
@@ -3248,6 +3303,7 @@ testQueueFilters()
 testApiTransport()
 testSecureApiTransport()
 testPluginDiscovery()
+testUpdateConnectionUI()
 testPluginUpdate()
 testClueLayout()
 testNonogramClueSpacing()
