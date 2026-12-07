@@ -1,3 +1,7 @@
+local RegionStyle = require("kobologicpuzzles/regionstyle")
+local Shakashaka = require("kobologicpuzzles/shakashakaboard")
+local FillAPix = require("kobologicpuzzles/fillapixboard")
+local FillAPixGame = require("kobologicpuzzles/fillapixgame")
 local GroupColors = require("kobologicpuzzles/groupcolors")
 local Display = require("kobologicpuzzles/displayprofile")
 local Palette = require("kobologicpuzzles/palette")
@@ -26,24 +30,28 @@ function Thumbnail:render()
     local puzzle, marks = self.record.puzzle, self.record.marks
     local profile = Display.resolve(self.displayProfile)
     local linkBoard, linkPalette
+    local palette=Palette.get(profile)
     if puzzle.game == "shikaku" or puzzle.game == "shakashaka" then
         local scale = (self.dimen.w - 2) / math.max(puzzle.width, puzzle.height)
         self.preview = BB.new(math.max(1, math.floor(puzzle.width * scale)),
-            math.max(1, math.floor(puzzle.height * scale)), BB.TYPE_BB8)
+            math.max(1, math.floor(puzzle.height * scale)), profile.bufferType)
         self.preview:fill(BB.COLOR_WHITE)
         if puzzle.game == "shikaku" then
-            ShikakuGame.paintRectangles(self.preview, Shikaku:new(puzzle, marks).rectangles, 0, 0, scale)
+            local board=Shikaku:new(puzzle,marks)
+            local colors=profile.color and RegionStyle.assign(board.owners,board.width,board.height,palette)
+            ShikakuGame.paintRectangles(self.preview,board.rectangles,0,0,scale,palette,colors)
         else
-            ShakashakaGame.paintTiles(self.preview, puzzle, marks, 0, 0, scale)
+            ShakashakaGame.paintTiles(self.preview,puzzle,marks,0,0,scale,
+                profile.color and Shakashaka:new(puzzle,marks).clueStates,palette)
         end
         return
     end
     if puzzle.game == "galaxies" then
         local board = Galaxies:new(puzzle, marks)
         local scale = (self.dimen.w - 4) / math.max(board.width, board.height)
-        self.preview = BB.new(math.ceil(board.width * scale) + 2, math.ceil(board.height * scale) + 2, BB.TYPE_BB8)
-        GalaxiesRender.paint(self.preview, board, 1, 1, scale, board:regions(),
-            self.record.completed and puzzle.metadata.picture and "picture")
+        self.preview = BB.new(math.ceil(board.width * scale) + 2, math.ceil(board.height * scale) + 2, profile.bufferType)
+        GalaxiesRender.paint(self.preview,board,1,1,scale,board:regions(),
+            self.record.completed and puzzle.metadata.picture and "picture",nil,palette,GalaxiesRender.fills(board,palette))
         return
     end
     if puzzle.game == "slitherlink" then
@@ -67,6 +75,22 @@ function Thumbnail:render()
             self.preview = RenderImage:scaleBlitBuffer(source, math.max(1, math.floor(size * puzzle.width / longest)),
                 math.max(1, math.floor(size * puzzle.height / longest)))
         end
+        return
+    end
+    if profile.color and puzzle.game=="fill-a-pix" then
+        local board=FillAPix:new(puzzle,marks)
+        local scale=(self.dimen.w-2)/math.max(board.width,board.height)
+        self.preview=BB.new(math.max(1,math.floor(board.width*scale)),math.max(1,math.floor(board.height*scale)),profile.bufferType)
+        self.preview:fill(BB.COLOR_WHITE)
+        for i,mark in ipairs(board.cells) do
+            local col,row=(i-1)%board.width,math.floor((i-1)/board.width)
+            local x,y=math.floor(col*scale),math.floor(row*scale)
+            local w,h=math.floor((col+1)*scale)-x,math.floor((row+1)*scale)-y
+            if w>0 and h>0 and mark~="." then
+                self.preview:paintRect(x,y,w,h,mark=="#" and BB.COLOR_BLACK or BB.COLOR_LIGHT_GRAY)
+            end
+        end
+        FillAPixGame.paintClueOverview(self.preview,board,0,0,scale,palette)
         return
     end
     if puzzle.game == "link-a-pix" then
@@ -95,6 +119,15 @@ function Thumbnail:render()
                 elseif board:getOverviewMark(row+1,col+1)~="." then self.preview:paintRect(x,y,w,h,BB.COLOR_LIGHT_GRAY) end
             end
         end
+        return
+    end
+    if profile.color and (puzzle.game=="nurikabe" or puzzle.game=="tapa" or puzzle.game=="heyawake" or puzzle.game=="fillomino") then
+        local board=(puzzle.game=="nurikabe" and Nurikabe or Logic):new(puzzle,marks)
+        local scale=(self.dimen.w-2)/math.max(puzzle.width,puzzle.height)
+        self.preview=BB.new(math.max(1,math.floor(puzzle.width*scale)),math.max(1,math.floor(puzzle.height*scale)),profile.bufferType)
+        self.preview:fill(BB.COLOR_WHITE)
+        local owners,regionColors,graph,states=RegionStyle.grid(board,palette)
+        RegionStyle.paintGrid(self.preview,board,palette,owners,regionColors,graph,0,0,scale,nil,nil,states)
         return
     end
     if Logic.games[puzzle.game] then

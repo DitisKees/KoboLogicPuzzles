@@ -80,7 +80,7 @@ function Galaxies:edgeCells(index)
 end
 
 function Galaxies:regions()
-    if self.shade then return self.shade end
+    if self.shade then return self.shade,self.closedOwners end
     local width, n = self.width, self.width * self.height
     local parent, center, invalid, cells = {}, {}, {}, {}
     for cell = 1, n do parent[cell] = cell end
@@ -127,7 +127,7 @@ function Galaxies:regions()
             end
         end
     end
-    local shade, closedCells = {}, 0
+    local shade, closedCells, closedOwners = {}, 0, {}
     for cell = 1, n do
         local group = cells[cell]
         local clue = self.puzzle.centers[center[group]]
@@ -135,10 +135,11 @@ function Galaxies:regions()
             closedCells = closedCells + 1
             -- Keep closed white cells distinct from cells in unresolved regions.
             shade[cell] = clue.black
+            closedOwners[cell] = center[group]
         end
     end
-    self.shade, self.closedCells, self.completed = shade, closedCells, closedCells == n
-    return shade
+    self.shade, self.closedCells, self.completed, self.closedOwners = shade, closedCells, closedCells == n, closedOwners
+    return shade,closedOwners
 end
 
 function Galaxies:isComplete()
@@ -147,7 +148,7 @@ function Galaxies:isComplete()
 end
 
 function Galaxies:apply(changes, key)
-    self.shade, self.closedCells = nil, nil
+    self.shade, self.closedCells, self.closedOwners = nil, nil, nil
     return EdgeHistory.apply(self, changes, key)
 end
 

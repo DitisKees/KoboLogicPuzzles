@@ -31,6 +31,14 @@ eink.groupColors = {rgb(34,96,141), rgb(165,44,38), rgb(54,112,74), rgb(119,66,1
 lcd.groupColors = {rgb(37,99,235), rgb(185,28,28), rgb(21,128,61), rgb(126,34,206),
     rgb(180,83,9), rgb(15,118,110), rgb(100,75,40), rgb(190,24,93)}
 
+-- Light, opaque region fills keep black clues and boundary lines readable.
+eink.selectionFill, eink.warningFill = rgb(201,218,232), rgb(244,205,198)
+lcd.selectionFill, lcd.warningFill = rgb(219,234,254), rgb(254,215,210)
+eink.regionColors = {rgb(195,219,235),rgb(237,223,169),rgb(202,229,202),rgb(222,205,235),
+    rgb(238,210,178),rgb(192,226,223),rgb(227,219,199),rgb(232,204,219)}
+lcd.regionColors = {rgb(191,219,254),rgb(254,240,138),rgb(187,247,208),rgb(221,214,254),
+    rgb(254,215,170),rgb(165,243,252),rgb(231,229,209),rgb(251,207,232)}
+
 function Palette.get(profile)
     local name = type(profile) == "table" and profile.name or profile
     return name == "color-eink" and eink or name == "color-lcd" and lcd or mono

@@ -1,3 +1,5 @@
+local RegionStyle = require("kobologicpuzzles/regionstyle")
+local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local Game = require("kobologicpuzzles/game")
 local FillAPixGame = require("kobologicpuzzles/fillapixgame")
@@ -26,6 +28,14 @@ end
 
 function ShikakuGame:paintGrid(bb, frame, full)
     local board, layout, preview = self.board, self.layout, self.rectanglePreview
+    if self.display.color then
+        if self.regionOwners~=board.owners or self.regionPalette~=self.palette then
+            self.regionOwners,self.regionPalette=board.owners,self.palette
+            self.regionColors=RegionStyle.assign(board.owners,board.width,board.height,self.palette)
+            full=true
+        end
+        if frame.anchor~=self.anchor then full=true;frame.anchor=self.anchor end
+    end
     for row = self.row, self.row + layout.rows - 1 do
         for col = self.column, self.column + layout.columns - 1 do
             local index = (row - 1) * board.width + col
@@ -55,34 +65,44 @@ function ShikakuGame:paintCell(bb, _, row, col, full, index, rect)
     if rect then
         local absoluteRow, absoluteCol = self.row + row, self.column + col
         local fill = rect.valid and BB.COLOR_GRAY_E or BB.COLOR_GRAY_C
-        bb:paintRect(x + 2, y + 2, cell - 2, cell - 2, fill)
+        if self.display.color then
+            fill=rect.valid and (self.regionColors[rect] or self.palette.selectionFill) or self.palette.warningFill
+            color=rect.valid and (rect==self.rectanglePreview and self.palette.selection or BB.COLOR_BLACK) or self.palette.conflict
+        end
+        Drawing.rect(bb,x+2,y+2,cell-2,cell-2,fill)
         local stroke = math.max(1, math.floor(cell / 14))
         local top = y + (absoluteRow == rect.top and 2 or 0)
         local left = x + (absoluteCol == rect.left and 2 or 0)
         local right, bottom = x + cell, y + cell
-        if absoluteRow == rect.top then bb:paintRect(left, top, right - left, stroke, color) end
-        if absoluteRow == rect.bottom then bb:paintRect(left, bottom - stroke, right - left, stroke, color) end
-        if absoluteCol == rect.left then bb:paintRect(left, top, stroke, bottom - top, color) end
-        if absoluteCol == rect.right then bb:paintRect(right - stroke, top, stroke, bottom - top, color) end
+        if absoluteRow == rect.top then Drawing.rect(bb,left, top, right - left, stroke, color) end
+        if absoluteRow == rect.bottom then Drawing.rect(bb,left, bottom - stroke, right - left, stroke, color) end
+        if absoluteCol == rect.left then Drawing.rect(bb,left, top, stroke, bottom - top, color) end
+        if absoluteCol == rect.right then Drawing.rect(bb,right - stroke, top, stroke, bottom - top, color) end
+    end
+    if self.display.color and self.anchor and self.anchor.row==self.row+row and self.anchor.col==self.column+col then
+        Drawing.border(bb,x+2,y+2,cell-3,cell-3,2,self.palette.selection)
     end
     local clue = self.board.puzzle.clues[index]
     if clue > 0 then
-        Game.paintText(bb, tostring(clue), self.gridClueFace, Geom:new{ x = x + 2, y = y + 2, w = cell - 3, h = cell - 3 }, color)
+        Game.paintText(bb, tostring(clue), self.gridClueFace, Geom:new{ x = x + 2, y = y + 2, w = cell - 3, h = cell - 3 }, BB.COLOR_BLACK)
     end
 end
 
 function ShikakuGame:paintOverview(bb)
     Game.paintOverview(self, bb)
     local x, y, scale = self.layout:overview()
-    ShikakuGame.paintRectangles(bb, self.board.rectangles, x, y, scale)
+    local colors=self.display.color and RegionStyle.assign(self.board.owners,self.board.width,self.board.height,self.palette)
+    ShikakuGame.paintRectangles(bb,self.board.rectangles,x,y,scale,self.palette,colors)
+    if colors then self:paintOverviewFrame(bb,x,y,scale) end
 end
 
-function ShikakuGame.paintRectangles(bb, rectangles, x, y, scale)
+function ShikakuGame.paintRectangles(bb, rectangles, x, y, scale, palette, colors)
     for _, rect in ipairs(rectangles) do
         local left, top = math.floor((rect.left - 1) * scale), math.floor((rect.top - 1) * scale)
         local right, bottom = math.floor(rect.right * scale), math.floor(rect.bottom * scale)
         if right > left and bottom > top then
-            bb:paintBorder(x + left, y + top, right - left, bottom - top, 1, BB.COLOR_BLACK)
+            if colors then Drawing.rect(bb,x+left,y+top,right-left,bottom-top,rect.valid and colors[rect] or palette.warningFill) end
+            Drawing.border(bb,x+left,y+top,right-left,bottom-top,1,colors and not rect.valid and palette.conflict or BB.COLOR_BLACK)
         end
     end
 end
@@ -108,6 +128,10 @@ function ShikakuGame:checkSolution()
 end
 
 function ShikakuGame:markAt() return nil end
+
+function ShikakuGame:changed(changes,refreshAll)
+    Game.changed(self,changes,refreshAll or self.display.color)
+end
 
 function ShikakuGame:place(rect, previous)
     local changes = self.board:edit(rect, previous)
