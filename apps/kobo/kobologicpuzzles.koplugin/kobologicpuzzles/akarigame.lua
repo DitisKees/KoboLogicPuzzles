@@ -1,3 +1,5 @@
+local Drawing = require("kobologicpuzzles/drawing")
+local Palette = require("kobologicpuzzles/palette")
 local BB = require("ffi/blitbuffer")
 local FillAPixGame = require("kobologicpuzzles/fillapixgame")
 local Game = require("kobologicpuzzles/game")
@@ -20,24 +22,25 @@ end
 function AkariGame:paintCell(bb, mark, row, col, full, index, state)
     Game.paintCell(self, bb, ".", row, col, full)
     local l = self.layout
+    local palette = self.palette or Palette.get("mono")
     local x, y, size = l.gridX + col * l.cell + 2, l.gridY + row * l.cell + 2, l.cell - 3
     local cx, cy = x + math.floor(size / 2), y + math.floor(size / 2)
     local clue = self.board.puzzle.clues[index]
     if clue >= -1 then
         local conflict = state == "conflict"
-        bb:paintRect(x, y, size, size, conflict and BB.COLOR_GRAY_D or BB.COLOR_BLACK)
-        if conflict then bb:paintBorder(x, y, size, size, 1, BB.COLOR_BLACK) end
+        Drawing.rect(bb, x, y, size, size, conflict and palette.wallConflict or BB.COLOR_BLACK)
+        if conflict then Drawing.border(bb, x, y, size, size, 1, palette.conflict) end
         if clue >= 0 then
             Game.paintText(bb, tostring(clue), self.gridClueFace, Geom:new{ x = x, y = y, w = size, h = size },
                 conflict and BB.COLOR_BLACK or state == "satisfied" and BB.COLOR_GRAY_B or BB.COLOR_WHITE, false, state == "satisfied")
         end
     else
-        if state == "lit" then bb:paintRect(x, y, size, size, BB.COLOR_GRAY_D) end
+        if state == "lit" then Drawing.rect(bb, x, y, size, size, palette.illuminated) end
         if mark == "#" then
             local radius = math.max(1, math.floor(size / 3))
-            bb:paintCircle(cx, cy, radius, BB.COLOR_BLACK)
-            if radius > 2 then bb:paintCircle(cx, cy, radius - 2, BB.COLOR_WHITE) end
-            if state == "conflict" then bb:paintBorder(x, y, size, size, 2, BB.COLOR_BLACK) end
+            Drawing.circle(bb, cx, cy, radius, palette.lampOutline)
+            if radius > 2 then Drawing.circle(bb, cx, cy, radius - 2, palette.lampFill) end
+            if state == "conflict" then Drawing.border(bb, x, y, size, size, 2, palette.conflict) end
         elseif mark == "x" then
             bb:paintCircle(cx, cy, math.max(1, math.floor(size / 10)), BB.COLOR_BLACK)
         end

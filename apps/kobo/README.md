@@ -11,6 +11,21 @@ The home screen groups Nonogram, Fill-a-Pix, Nurikabe, and Shakashaka under **Ce
 
 Enable **Settings → Hide solved puzzles** to hide completed puzzles across all game libraries and server catalogs. Home counts reflect visible offline puzzles. The setting is off by default; toggling it off restores the solved entries. All puzzle data, progress and backups remain intact, and puzzles with unresolved sync conflicts remain accessible in the offline library.
 
+## Display profiles
+
+**Settings → Display profile** controls the plugin's appearance on this device.
+
+- **Automatic** (default): chooses the palette based on KOReader's e-ink and color capabilities, the Color rendering setting and the framebuffer format.
+- **Black-and-white e-ink**: preserves the original grayscale appearance and memory-efficient buffers, including on a color device.
+- **Color e-ink**: limited, higher-contrast colors. Colored updates use KOReader's normal UI refresh rather than low-fidelity fast/A2 refresh, with a dithering hint on physical e-ink devices.
+- **Color LCD/OLED**: richer colors and normal UI updates.
+
+The manual choices select the palette, not hardware waveforms. Color profiles safely fall back to black and white when KOReader has color rendering disabled, reports no color display, or lacks an RGB framebuffer or compatible drawing operations. Enable Color rendering in KOReader's Screen settings if appropriate; some devices require a KOReader restart. The menu shows the effective profile. The plugin never changes KOReader's global setting.
+
+This first implementation introduces blue Hashi group highlighting, colored island states and yellow Akari illumination with conflict accents. Existing shapes, strikes and other non-color cues remain intact. Other games and library previews retain their existing appearance until their color-specific migrations. KOReader's existing inversion/night mode remains in effect; dedicated dark palettes are planned separately.
+
+The profile is stored in local plugin settings, not synchronized or applied to puzzle IDs, marks, checkpoints or server data. No server update is necessary. Color e-ink has automated software rendering coverage but physical panel calibration (contrast, ghosting, dithering and update latency) remains pending because a color e-ink device is not currently available.
+
 Catalog browsing and sync require a home server with API v2. You can open any of the game libraries offline.
 
 Download `kobologicpuzzles.koplugin.zip` from the release and extract its `kobologicpuzzles.koplugin` folder. The workflow also publishes test ZIPs as build artifacts. [Plugin releases](https://github.com/DitisKees/KoboLogicPuzzles/releases) · [Build workflow](https://github.com/DitisKees/KoboLogicPuzzles/actions/workflows/kobo-plugin.yml)

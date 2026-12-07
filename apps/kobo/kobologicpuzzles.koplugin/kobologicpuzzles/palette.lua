@@ -1,0 +1,33 @@
+local BB = require("ffi/blitbuffer")
+
+local Palette = {}
+local function rgb(r, g, b) return BB.ColorRGB32(r, g, b, 255) end
+
+-- Semantic roles; the mono entries deliberately keep the existing pixel values.
+local mono = {
+    groupActive = BB.COLOR_BLACK, groupInactive = BB.COLOR_GRAY_D,
+    selection = BB.COLOR_BLACK, satisfied = BB.COLOR_GRAY_6,
+    satisfiedFill = BB.COLOR_GRAY_D, conflictFill = BB.COLOR_BLACK,
+    conflict = BB.COLOR_BLACK, illuminated = BB.COLOR_GRAY_D,
+    lampOutline = BB.COLOR_BLACK, lampFill = BB.COLOR_WHITE,
+    wallConflict = BB.COLOR_GRAY_D,
+}
+local function colors(active, inactive, satisfied, satisfiedFill, conflict, lit, lamp)
+    return {
+        groupActive = active, groupInactive = inactive, selection = active,
+        satisfied = satisfied, satisfiedFill = satisfiedFill,
+        conflictFill = conflict, conflict = conflict, illuminated = lit,
+        lampOutline = BB.COLOR_BLACK, lampFill = lamp, wallConflict = rgb(245, 206, 202),
+    }
+end
+local eink = colors(rgb(34, 96, 141), rgb(204, 204, 204), rgb(54, 112, 74),
+    rgb(212, 229, 208), rgb(165, 44, 38), rgb(239, 215, 121), rgb(235, 181, 42))
+local lcd = colors(rgb(37, 99, 235), rgb(208, 213, 221), rgb(21, 128, 61),
+    rgb(220, 252, 231), rgb(185, 28, 28), rgb(254, 240, 138), rgb(234, 179, 8))
+
+function Palette.get(profile)
+    local name = type(profile) == "table" and profile.name or profile
+    return name == "color-eink" and eink or name == "color-lcd" and lcd or mono
+end
+
+return Palette

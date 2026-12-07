@@ -1,3 +1,4 @@
+local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local ButtonDialog = require("ui/widget/buttondialog")
 local InfoMessage = require("ui/widget/infomessage")
@@ -102,6 +103,7 @@ function LoopGame:paintGraph(graph, x, y, scale, face)
 end
 
 function LoopGame:paintTo(bb)
+    self:ensureDisplay()
     if not self.buffers then self:makeBuffers() end
     local canvas, layout, grid = self.buffers.screen, self.layout, self.grid
     local frame, complete = self.frame, self.board:isComplete()
@@ -119,7 +121,7 @@ function LoopGame:paintTo(bb)
         Game.paintText(canvas, self:graphLabel(), self.clueFace, rect(grid.x, grid.y + grid.h, grid.w, layout.status), BB.COLOR_BLACK)
     end
     if full or self.graphDirty then
-        self.graphBuffer = self.graphBuffer or BB.new(grid.w, grid.h, BB.TYPE_BB8)
+        self.graphBuffer = self.graphBuffer or Drawing.new(grid.w, grid.h, self.display)
         local graph = self.graphBuffer
         graph:setInverse(inverse)
         local x, y, scale = self:graphOrigin(self.overview)
@@ -147,15 +149,15 @@ function LoopGame:refreshStroke()
     self.graphDirty = true
     if self.mode == "trace" then
         self.frame = nil
-        UIManager:setDirty(self, "ui")
+        self:requestRefresh("ui")
     else
-        UIManager:setDirty(self, "ui", self.grid)
+        self:requestRefresh("ui", self.grid)
     end
 end
 
 function LoopGame:refreshTrace()
     self.frame = nil
-    UIManager:setDirty(self, "ui")
+    self:requestRefresh("ui")
 end
 
 function LoopGame:selectTrace(edge)
@@ -264,7 +266,7 @@ function LoopGame:panMotion(motion, position)
         motion.column + (motion.start.x - position.x) / scale)
     if row ~= self.row or column ~= self.column then
         self.row, self.column, motion.scrolled = row, column, true
-        UIManager:setDirty(self, "ui", self.grid)
+        self:requestRefresh("ui", self.grid)
     end
 end
 

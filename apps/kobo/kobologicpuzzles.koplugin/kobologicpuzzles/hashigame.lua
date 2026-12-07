@@ -1,3 +1,4 @@
+local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
@@ -35,7 +36,7 @@ end
 
 function HashiGame:makeBuffers()
     local l = self.layout
-    self.buffers = { screen = BB.new(l.width, l.height, BB.TYPE_BB8) }
+    self.buffers = { screen = Drawing.new(l.width, l.height, self.display) }
 end
 
 function HashiGame:gridOrigin()
@@ -64,13 +65,14 @@ function HashiGame:paintBridgeClues(canvas, frame, full, x, y)
     for key, marker in pairs(current) do
         if not old[key] or old[key].status ~= marker.status then
             clear(marker)
-            Render.paintIsland(canvas, self.board, marker.id, marker.x, marker.y, radius, self.bridgeClueFace, false, 1)
+            Render.paintIsland(canvas, self.board, marker.id, marker.x, marker.y, radius, self.bridgeClueFace, false, 1, self.palette)
         end
     end
     frame.bridgeClues = current
 end
 
 function HashiGame:paintTo(bb)
+    self:ensureDisplay()
     if not self.buffers then self:makeBuffers() end
     local l, canvas, frame = self.layout, self.buffers.screen, self.frame
     if canvas:getInverse() ~= bb:getInverse() then
@@ -94,7 +96,7 @@ function HashiGame:paintTo(bb)
     if self.overview then
         if full then
             local x, y, cell = l:overview()
-            Render.paint(canvas, self.board, x, y, cell, rect(x, y, self.board.width * cell, self.board.height * cell), nil, nil, false, group)
+            Render.paint(canvas, self.board, x, y, cell, rect(x, y, self.board.width * cell, self.board.height * cell), nil, nil, false, group, self.palette)
             local viewX, viewY = x + (self.column - 1) * cell, y + (self.row - 1) * cell
             canvas:paintBorder(viewX, viewY, l.columns * cell, l.rows * cell, 4, BB.COLOR_WHITE)
             canvas:paintBorder(viewX, viewY, l.columns * cell, l.rows * cell, 2, BB.COLOR_BLACK)
@@ -103,7 +105,7 @@ function HashiGame:paintTo(bb)
         local x, y = self:gridOrigin()
         for _, region in ipairs(full and { self.grid } or self.dirtyGrid) do
             Render.paint(canvas, self.board, x, y, l.cell, region, self.islandFace, self.selectedIsland,
-                self.store.settings.hashiGuides and self.mode ~= "groups", group)
+                self.store.settings.hashiGuides and self.mode ~= "groups", group, self.palette)
         end
         if full or self.bridgeCluesDirty then self:paintBridgeClues(canvas, frame, full, x, y) end
     end
@@ -134,14 +136,14 @@ function HashiGame:invalidate(region)
     region = Render.clip(region, self.grid)
     if region then
         self.dirtyGrid[#self.dirtyGrid + 1] = region
-        UIManager:setDirty(self, "ui", region)
+        self:requestRefresh("ui", region)
     end
 end
 
 function HashiGame:refreshStroke(changes)
     if self.mode == "groups" or not self.frame or #changes > 8 then
         self.frame = nil
-        UIManager:setDirty(self, "ui")
+        self:requestRefresh("ui")
         return
     end
     self.bridgeCluesDirty = true
@@ -150,7 +152,7 @@ function HashiGame:refreshStroke(changes)
         self:invalidate(Render.edgeRect(self.board, self.board.graph.edges[change.edge], x, y, self.layout.cell))
     end
     -- Buttons or the connectivity message can change when an edited edge is off screen.
-    if #self.dirtyGrid == 0 then UIManager:setDirty(self) end
+    if #self.dirtyGrid == 0 then self:requestRefresh() end
 end
 
 function HashiGame:selectIsland(id)
@@ -159,7 +161,7 @@ function HashiGame:selectIsland(id)
     self.selectedIsland = id
     if self.mode == "groups" then
         self.frame = nil
-        UIManager:setDirty(self, "ui")
+        self:requestRefresh("ui")
         return
     end
     local x, y = self:gridOrigin()
@@ -313,7 +315,7 @@ function HashiGame:onButton(action)
         self.mode = action == "groups" and self.mode == "groups" and "bridge" or action
         self.selectedIsland = nil
         self.frame = nil
-        UIManager:setDirty(self, "ui")
+        self:requestRefresh("ui")
         return true
     end
     if action == "restart" then
