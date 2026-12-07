@@ -1,3 +1,4 @@
+local ObjectRender = require("kobologicpuzzles/objectrender")
 local RegionStyle = require("kobologicpuzzles/regionstyle")
 local Shakashaka = require("kobologicpuzzles/shakashakaboard")
 local FillAPix = require("kobologicpuzzles/fillapixboard")
@@ -58,8 +59,8 @@ function Thumbnail:render()
         local board = Slitherlink:new(puzzle, marks)
         local scale = (self.dimen.w - 4) / math.max(1, board.width, board.height)
         local width, height = math.ceil(board.width * scale) + 2, math.ceil(board.height * scale) + 2
-        self.preview = BB.new(width, height, BB.TYPE_BB8)
-        SlitherlinkRender.paint(self.preview, board, 1, 1, scale, nil, true)
+        self.preview = BB.new(width, height, profile.bufferType)
+        SlitherlinkRender.paint(self.preview, board, 1, 1, scale, nil, true, {palette=palette})
         return
     end
     if puzzle.game == "hashi" then
@@ -67,8 +68,8 @@ function Thumbnail:render()
         local longest = math.max(puzzle.width, puzzle.height)
         local cell = math.max(1, math.floor(size / longest))
         local width, height = puzzle.width * cell, puzzle.height * cell
-        local source = BB.new(width, height, BB.TYPE_BB8)
-        HashiRender.paint(source, Hashi:new(puzzle, marks), 0, 0, cell, { x = 0, y = 0, w = width, h = height })
+        local source = BB.new(width, height, profile.bufferType)
+        HashiRender.paint(source, Hashi:new(puzzle, marks), 0, 0, cell, { x = 0, y = 0, w = width, h = height },nil,nil,false,nil,palette)
         if math.max(width, height) <= size then
             self.preview = source
         else
@@ -134,6 +135,14 @@ function Thumbnail:render()
         local board, visible = Logic:new(puzzle, marks), {}
         for row=1,puzzle.height do for col=1,puzzle.width do visible[#visible+1]=board:getOverviewMark(row,col) end end
         marks=table.concat(visible)
+    end
+    if profile.color and (puzzle.game=="akari" or puzzle.game=="tents" or puzzle.game=="battleships") then
+        local board=(puzzle.game=="akari" and Akari or Placement):new(puzzle,marks)
+        local scale=(self.dimen.w-2)/math.max(board.width,board.height)
+        self.preview=BB.new(math.max(1,math.floor(board.width*scale)),math.max(1,math.floor(board.height*scale)),profile.bufferType)
+        self.preview:fill(BB.COLOR_WHITE)
+        ObjectRender.paint(self.preview,board,0,0,scale,palette)
+        return
     end
     if puzzle.game == "akari" then
         local board, visible = Akari:new(puzzle, marks), {}

@@ -142,7 +142,8 @@ function Render.paint(canvas, board, originX, originY, cell, region, face, selec
             local centerX, centerY = x + island.x * cell, y + island.y * cell
             if not face then
                 local mark = math.max(1, math.floor(cell / 2))
-                local outline = board.degree[id] == island.clue and BB.COLOR_GRAY_6 or BB.COLOR_BLACK
+                local outline = board.degree[id] == island.clue and palette.satisfied or BB.COLOR_BLACK
+                if palette.groupColors and board.degree[id] > island.clue then outline = palette.conflict end
                 if group or colors then outline = GroupColors.line(palette, board.groups[id], group, colors ~= nil, colors, palette.groupInactive) end
                 Drawing.rect(bb, centerX - math.floor(mark / 2), centerY - math.floor(mark / 2), mark, mark, outline)
             else

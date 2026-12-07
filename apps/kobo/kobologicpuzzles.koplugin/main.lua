@@ -104,6 +104,7 @@ function LogicPuzzles:showHome()
     local counts, resume = self:homeStatus()
     self.home = Home:new{
         counts = counts, resume = resume, backup = backupLabel(self.store.settings.lastBackup),
+        displayProfile = self.store.settings.displayProfile,
         openGame = function(game) self:showLibrary(game) end,
         continueGame = function(id) self:showGame(id) end,
         sync = function() self:sync() end,
@@ -122,6 +123,7 @@ function LogicPuzzles:updateHome()
     if not self.home then return end
     self.home.counts, self.home.resume = self:homeStatus()
     self.home.backup = backupLabel(self.store.settings.lastBackup)
+    self.home.displayProfile = self.store.settings.displayProfile
     self.home:rebuild(true)
     UIManager:setDirty(self.home, "ui")
 end
@@ -161,6 +163,8 @@ function LogicPuzzles:libraryItems(game)
                 mandatory = game == "slitherlink" and string.format("%d cells  %s", puzzle.metadata.faceCount, progressLabel)
                     or string.format("%d×%d  %s", puzzle.width, puzzle.height, progressLabel),
                 displayProfile = self.store.settings.displayProfile,
+                statusKind = record.syncConflict and "conflict" or record.completed and "solved"
+                    or record.marks and "progress" or nil,
                 preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or game == "shakashaka" or game == "akari" or Puzzle.isLogicGrid(game) or Puzzle.isPlacement(game)) and record,
                 callback = function()
                     local current = self.store.records[puzzle.id]
@@ -882,7 +886,9 @@ function LogicPuzzles:browse(beforeId, beforeSolved)
             if self:showPuzzle(record, puzzle.status) then
                 local hasBackup = puzzle.status == "solved" or puzzle.status == "started"
                 local status = ""
-                if record and record.marks then
+                if record and record.syncConflict then
+                    status = "  Sync conflict"
+                elseif record and record.marks then
                     status = record.completed and "  Solved" or "  In progress"
                 elseif hasBackup then
                     status = puzzle.status == "solved" and "  Solved" or "  In progress"
@@ -897,6 +903,9 @@ function LogicPuzzles:browse(beforeId, beforeSolved)
                     text = Puzzle.title(puzzle),
                     details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
                     mandatory = size .. status,
+                    displayProfile = self.store.settings.displayProfile,
+                    statusKind = record and record.syncConflict and "conflict"
+                        or (status == "  Solved" and "solved") or (status == "  In progress" and "progress") or nil,
                     callback = function() self:downloadAndPlay(id, matches, hasBackup) end,
                 }
             end

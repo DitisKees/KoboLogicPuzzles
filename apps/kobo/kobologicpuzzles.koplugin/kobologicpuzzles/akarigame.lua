@@ -1,3 +1,4 @@
+local ObjectRender = require("kobologicpuzzles/objectrender")
 local Drawing = require("kobologicpuzzles/drawing")
 local Palette = require("kobologicpuzzles/palette")
 local BB = require("ffi/blitbuffer")
@@ -29,7 +30,10 @@ function AkariGame:paintCell(bb, mark, row, col, full, index, state)
     if clue >= -1 then
         local conflict = state == "conflict"
         Drawing.rect(bb, x, y, size, size, conflict and palette.wallConflict or BB.COLOR_BLACK)
-        if conflict then Drawing.border(bb, x, y, size, size, 1, palette.conflict) end
+        if conflict then Drawing.border(bb, x, y, size, size, 1, palette.conflict)
+        elseif self.display.color and state == "satisfied" then
+            Drawing.border(bb,x,y,size,size,2,palette.satisfied)
+        end
         if clue >= 0 then
             Game.paintText(bb, tostring(clue), self.gridClueFace, Geom:new{ x = x, y = y, w = size, h = size },
                 conflict and BB.COLOR_BLACK or state == "satisfied" and BB.COLOR_GRAY_B or BB.COLOR_WHITE, false, state == "satisfied")
@@ -57,6 +61,13 @@ end
 
 function AkariGame:refreshStroke()
     self:preview(nil, nil, nil, nil, "ui")
+end
+
+function AkariGame:paintOverview(bb)
+    if not self.display.color then return Game.paintOverview(self,bb) end
+    local x,y,scale = self.layout:overview()
+    ObjectRender.paint(bb,self.board,x,y,scale,self.palette)
+    self:paintOverviewFrame(bb,x,y,scale)
 end
 
 function AkariGame:showClues()

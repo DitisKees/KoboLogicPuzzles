@@ -1,3 +1,5 @@
+local Display = require("kobologicpuzzles/displayprofile")
+local Palette = require("kobologicpuzzles/palette")
 local Blitbuffer = require("ffi/blitbuffer")
 local Button = require("ui/widget/button")
 local Device = require("device")
@@ -96,6 +98,7 @@ function Home:rebuild(keepScroll)
     local actionStyle = { align = "center", bold = true, border = math.max(1, scale(1)) }
     local sync = button(self, self.syncStatus and "Syncing…" or "Sync now", buttonWidth, self.sync, actionStyle)
     if self.syncStatus then sync:disableWithoutDimming() end
+    self:applySyncAccent(sync)
     self.titleBar, self.syncButton = title, sync
     local settings = button(self, "Settings", buttonWidth, self.settings, actionStyle)
     sync.id, settings.id = "sync", "settings"
@@ -169,6 +172,16 @@ function Home:rebuild(keepScroll)
     self:moveFocusTo(x, y, self.NOT_UNFOCUS + self.FOCUS_ONLY_ON_NT)
 end
 
+function Home:applySyncAccent(button)
+    local palette = Palette.get(Display.resolve(self.displayProfile))
+    button.frame.background = self.syncStatus and Palette.statusFill(palette, "syncing") or Blitbuffer.COLOR_WHITE
+end
+
+function Home:onColorRenderingUpdate()
+    self:rebuild(true)
+    UIManager:setDirty(self, "full")
+end
+
 -- Keep feedback visible even during local processing between network requests.
 function Home:setSyncStatus(status)
     if self.syncStatus == status then return end
@@ -176,6 +189,7 @@ function Home:setSyncStatus(status)
     self.titleBar:setSubTitle(status or self.backup)
     self.syncButton:setText(status and "Syncing…" or "Sync now", self.syncButton.width)
     if status then self.syncButton:disableWithoutDimming() else self.syncButton:enable() end
+    self:applySyncAccent(self.syncButton)
     UIManager:setDirty(self, "ui", self.syncButton.dimen)
     UIManager:forceRePaint()
 end

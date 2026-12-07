@@ -202,10 +202,12 @@ function Game:paintButtons(bb, frame, full)
             or (action == "plus" and self.zoom == Viewport.maxZoom)
         local state = active and "active" or disabled and "disabled" or "enabled"
         if full or frame.buttons[action] ~= state then
-            local color = active and BB.COLOR_WHITE or (disabled and BB.COLOR_GRAY_7 or BB.COLOR_BLACK)
-            bb:paintRect(region.x, region.y, region.w, region.h, active and BB.COLOR_BLACK or BB.COLOR_WHITE)
-            bb:paintBorder(region.x, region.y, region.w, region.h, 1,
-                disabled and BB.COLOR_LIGHT_GRAY or BB.COLOR_BLACK)
+            local accent = active and self.display.color
+            local color = active and not accent and BB.COLOR_WHITE or (disabled and BB.COLOR_GRAY_7 or BB.COLOR_BLACK)
+            Drawing.rect(bb, region.x, region.y, region.w, region.h,
+                accent and self.palette.selectionFill or active and BB.COLOR_BLACK or BB.COLOR_WHITE)
+            Drawing.border(bb, region.x, region.y, region.w, region.h, accent and 2 or 1,
+                accent and self.palette.selection or disabled and BB.COLOR_LIGHT_GRAY or BB.COLOR_BLACK)
             if action == "frontlight" then
                 paintBulb(bb, region, color)
             else
