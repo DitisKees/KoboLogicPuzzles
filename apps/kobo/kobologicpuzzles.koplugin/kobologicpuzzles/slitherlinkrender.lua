@@ -61,7 +61,7 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail, displ
     -- A fulfilled clue excludes every remaining undecided edge, including a shared
     -- edge next to an unfulfilled clue. Keep this a visual cue, not an automatic mark.
     local fulfilledEdges, clueStates = {}, {}
-    if face then
+    if face or palette.groupColors then
         for _, polygon in ipairs(puzzle.faces) do
             local clue = polygon.clue
             if clue then
@@ -168,7 +168,19 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail, displ
             end
         end
     end
-    if not face then return end
+    if not face then
+        -- Compact views omit numbers but keep small normal-state clue accents.
+        if palette.groupColors and detail >= 6 then
+            for polygon,state in pairs(clueStates) do
+                if state.conflict or state.fulfilled then
+                    local x,y = math.floor(originX+polygon.x*scale+.5),math.floor(originY+polygon.y*scale+.5)
+                    local radius = math.max(1,math.min(3,math.floor(detail/8)))
+                    Drawing.circle(bb,x,y,radius,state.conflict and palette.conflict or palette.satisfied)
+                end
+            end
+        end
+        return
+    end
     local w, h = bb:getWidth(), bb:getHeight()
     for _, polygon in ipairs(puzzle.faces) do
         local clue = polygon.clue

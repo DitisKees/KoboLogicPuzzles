@@ -1,3 +1,5 @@
+local ObjectRender = require("kobologicpuzzles/objectrender")
+local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local ButtonDialog = require("ui/widget/buttondialog")
 local FillAPixGame = require("kobologicpuzzles/fillapixgame")
@@ -53,9 +55,13 @@ function FleetPanel:paintTo(bb, x, y)
         local top = y + math.floor((height - size) / 2)
         for _, group in ipairs(row) do
             local color = group.count == 0 and BB.COLOR_GRAY_6 or BB.COLOR_BLACK
+            local ink = self.palette and group.count and (group.count < 0 and self.palette.conflict
+                or group.count == 0 and self.palette.satisfied or self.palette.ship) or color
             if group.length then
                 local shipX = left + group.x
-                bb:paintRoundedRect(shipX, top, group.shipWidth, size, color, math.floor(size / 2))
+                if self.palette then
+                    bb:paintRoundedRectRGB32(shipX, top, group.shipWidth, size, ink, math.floor(size / 2))
+                else bb:paintRoundedRect(shipX, top, group.shipWidth, size, color, math.floor(size / 2)) end
                 local segment = group.shipWidth / group.length
                 if segment >= 3 then
                     for part = 1, group.length - 1 do
@@ -83,13 +89,22 @@ function PlacementGame:init()
     FillAPixGame.init(self)
 end
 
+function PlacementGame:ensureDisplay()
+    Game.ensureDisplay(self)
+    if self.tents then
+        self.board.clueStates = self.display.color and (self.board.clueStates or {}) or nil
+    end
+end
+
 function PlacementGame:paintGrid(bb, frame, full)
     local board, layout = self.board, self.layout
     if board.clueStates then
+        local warnings = self.display.color and board:warnings() or {}
         for row = self.row, self.row + layout.rows - 1 do
             for col = self.column, self.column + layout.columns - 1 do
                 local i = (row - 1) * board.width + col
-                board.clueStates[i] = board.cells[i] == "#" and board:shipShape(i) or nil
+                local shape = board.cells[i] == "#" and (self.tents and "tent" or board:shipShape(i)) or nil
+                board.clueStates[i] = shape and (warnings[i] and shape .. "!" or shape) or nil
             end
         end
     end
@@ -97,6 +112,12 @@ function PlacementGame:paintGrid(bb, frame, full)
 end
 
 function PlacementGame:preview(firstRow, firstCol, lastRow, lastCol, refreshType)
+    if self.display.color then
+        -- A distant segment can become part of an invalid ship; repaint only
+        -- changed cells but refresh the visible grid rather than its local patch.
+        local l = self.layout
+        return Game.preview(self, self.row, self.column, self.row+l.rows-1, self.column+l.columns-1, "ui")
+    end
     if firstRow and not self.tents and not refreshType then
         firstRow, firstCol, lastRow, lastCol = firstRow - 1, firstCol - 1, lastRow + 1, lastCol + 1
     end
@@ -119,17 +140,22 @@ function PlacementGame:paintCell(bb, mark, row, col, full, index, shape)
     local center = math.floor(cell / 2)
     local cx, cy = x + center, y + center
     local radius = math.max(2, math.floor(cell * 0.25))
-    local color = BB.COLOR_BLACK
+    local palette = self.palette
+    local colored = self.display.color
+    local conflict = shape and shape:sub(-1) == "!"
+    if conflict then shape = shape:sub(1, -2) end
+    local color = colored and (self.tents and palette.tent or palette.ship) or BB.COLOR_BLACK
     if clue ~= "." then bb:paintRect(x + 2, y + 2, cell - 3, cell - 3, BB.COLOR_GRAY_D) end
 
     if clue == "t" then
         local trunk = math.max(1, math.floor(radius / 4))
         local crown = math.max(1, math.floor(2 * radius / 3))
         local branch = math.max(1, math.floor(radius / 2))
-        bb:paintRect(cx - trunk, cy, 2 * trunk + 1, radius + 1, color)
-        bb:paintCircle(cx, cy - crown, radius, color)
-        bb:paintCircle(cx - branch, cy, crown, color)
-        bb:paintCircle(cx + branch, cy, crown, color)
+        Drawing.rect(bb, cx - trunk, cy, 2 * trunk + 1, radius + 1, colored and palette.tent or color)
+        local canopy = colored and palette.tree or color
+        Drawing.circle(bb, cx, cy - crown, radius, canopy)
+        Drawing.circle(bb, cx - branch, cy, crown, canopy)
+        Drawing.circle(bb, cx + branch, cy, crown, canopy)
     elseif mark == "#" and self.tents then
         local peak = cx - math.floor(radius / 3)
         local ridge = math.max(1, math.floor(radius * 0.9))
@@ -137,9 +163,9 @@ function PlacementGame:paintCell(bb, mark, row, col, full, index, shape)
             local yLine = cy - radius + dy
             local wall = math.floor(0.65 * dy)
             local right = peak + ridge + math.floor(dy / 2)
-            bb:paintRect(peak - wall, yLine, right - peak + wall + 1, 1, color)
+            Drawing.rect(bb, peak - wall, yLine, right - peak + wall + 1, 1, color)
             if dy > 0 and dy < 2 * radius and right > peak + wall + 1 then
-                bb:paintRect(peak + wall + 1, yLine, right - peak - wall - 1, 1, BB.COLOR_DARK_GRAY)
+                Drawing.rect(bb, peak + wall + 1, yLine, right - peak - wall - 1, 1, colored and palette.tentSide or BB.COLOR_DARK_GRAY)
             end
             if dy >= radius then
                 local door = math.floor((dy - radius) / 3)
@@ -147,28 +173,40 @@ function PlacementGame:paintCell(bb, mark, row, col, full, index, shape)
             end
         end
     elseif mark == "x" then
-        bb:paintRect(cx - radius, cy, 2 * radius + 1, 1, BB.COLOR_GRAY_5)
-        if not self.tents then bb:paintRect(cx - radius + 1, cy + 2, 2 * radius - 1, 1, BB.COLOR_GRAY_5) end
+        if colored and clue == "." then
+            Drawing.rect(bb,x+2,y+2,cell-3,cell-3,self.tents and palette.grassFill or palette.waterFill)
+        end
+        local ink = colored and (self.tents and palette.grass or palette.water) or BB.COLOR_GRAY_5
+        Drawing.rect(bb, cx - radius, cy, 2 * radius + 1, 1, ink)
+        if not self.tents then Drawing.rect(bb, cx - radius + 1, cy + 2, 2 * radius - 1, 1, ink) end
     elseif mark == "#" then
         if shape == "o" then
-            bb:paintCircle(cx, cy, radius, color)
+            Drawing.circle(bb, cx, cy, radius, color)
         elseif shape == "#" or shape == "m" then
-            bb:paintRect(cx - radius, cy - radius, 2 * radius + 1, 2 * radius + 1, color)
+            Drawing.rect(bb, cx - radius, cy - radius, 2 * radius + 1, 2 * radius + 1, color)
         else
             local left = (shape == "e" or shape == "=") and x + 2 or cx - radius
             local right = (shape == "w" or shape == "=") and x + cell - 1 or cx + radius + 1
             local top = (shape == "s" or shape == "|") and y + 2 or cy - radius
             local bottom = (shape == "n" or shape == "|") and y + cell - 1 or cy + radius + 1
             if shape == "w" or shape == "e" or shape == "n" or shape == "s" then
-                bb:paintCircle(cx, cy, radius, color)
+                Drawing.circle(bb, cx, cy, radius, color)
                 if shape == "w" then left = cx
                 elseif shape == "e" then right = cx + 1
                 elseif shape == "n" then top = cy
                 else bottom = cy + 1 end
             end
-            bb:paintRect(left, top, right - left, bottom - top, color)
+            Drawing.rect(bb, left, top, right - left, bottom - top, color)
         end
     end
+    if conflict then Drawing.border(bb,x+2,y+2,cell-3,cell-3,2,palette.conflict) end
+end
+
+function PlacementGame:paintOverview(bb)
+    if not self.display.color then return Game.paintOverview(self,bb) end
+    local x,y,scale = self.layout:overview()
+    ObjectRender.paint(bb,self.board,x,y,scale,self.palette)
+    self:paintOverviewFrame(bb,x,y,scale)
 end
 
 function PlacementGame:paintStatus(bb, frame, region, full)
@@ -178,7 +216,7 @@ function PlacementGame:paintStatus(bb, frame, region, full)
     if full or frame.status ~= status then
         if not full then bb:paintRect(region.x, region.y, region.w, region.h, BB.COLOR_WHITE) end
         FleetPanel:new{ width = region.w, rowHeight = region.h, face = self.clueFace,
-            fleet = self.board.puzzle.fleet, remaining = remaining, singleRow = true }:paintTo(bb, region.x, region.y)
+            fleet = self.board.puzzle.fleet, remaining = remaining, singleRow = true, palette = self.display.color and self.palette or nil }:paintTo(bb, region.x, region.y)
         frame.status = status
         if not full then UIManager:setDirty(nil, "ui", region) end
     end
@@ -207,7 +245,7 @@ function PlacementGame:showClues(row, col)
     }
     local width = dialog:getAddedWidgetAvailableWidth()
     dialog:addWidget(FleetPanel:new{ width = width, rowHeight = self.layout.status, face = self.clueFace,
-        fleet = board.puzzle.fleet, remaining = board:remainingFleet() })
+        fleet = board.puzzle.fleet, remaining = board:remainingFleet(), palette = self.display.color and self.palette or nil })
     lines[#lines + 1] = "Mark the ends of a ship with water to count it as placed. Ships are straight and cannot touch, even diagonally."
     dialog:addWidget(TextBoxWidget:new{ text = table.concat(lines, "\n\n"), width = width, face = self.clueFace,
         not_focusable = true })

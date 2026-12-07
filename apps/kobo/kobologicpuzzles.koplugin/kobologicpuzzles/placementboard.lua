@@ -76,9 +76,10 @@ local function matching(puzzle, cells)
     return true
 end
 
-local function fleetState(puzzle, cells, complete)
+local function fleetState(puzzle, cells, complete, warnings)
     local width, height = puzzle.width, puzzle.height
     local seen, remaining, conflicts = {}, {}, 0
+    local closedShips = warnings and {}
     for len, count in ipairs(puzzle.fleet) do remaining[len] = count end
     for i = 1, #cells do
         if cells[i] == "#" and not seen[i] then
@@ -108,8 +109,12 @@ local function fleetState(puzzle, cells, complete)
                     if cell ~= first + (k - 1) * width then straight = false break end
                 end
             end
+            local function warnShip()
+                if warnings then for _, cell in ipairs(ship) do warnings[cell] = true end end
+            end
             if not straight or #ship > #remaining then
                 conflicts = conflicts + 1
+                warnShip()
             else
                 local firstClue, lastClue = puzzle.givens:sub(first, first), puzzle.givens:sub(last, last)
                 local firstN, _, _, firstW = sides(first, width, height)
@@ -125,6 +130,18 @@ local function fleetState(puzzle, cells, complete)
                 end
                 if complete or closed then
                     remaining[#ship] = remaining[#ship] - 1
+                    if closedShips then
+                        local ships = closedShips[#ship] or {}
+                        closedShips[#ship] = ships
+                        ships[#ships + 1] = ship
+                        -- The fleet is overfull, but we cannot tell which of the
+                        -- closed ships is wrong. Mark every involved ship.
+                        if remaining[#ship] == -1 then
+                            for _, candidate in ipairs(ships) do
+                                for _, cell in ipairs(candidate) do warnings[cell] = true end
+                            end
+                        elseif remaining[#ship] < -1 then warnShip() end
+                    end
                     if remaining[#ship] < 0 then conflicts = conflicts + 1 end
                 end
                 for k, cell in ipairs(ship) do
@@ -132,7 +149,9 @@ local function fleetState(puzzle, cells, complete)
                     if clue ~= "." and clue ~= "#" then
                         local shape = #ship == 1 and "o" or k == 1 and (horizontal and "w" or "n")
                             or k == #ship and (horizontal and "e" or "s") or "m"
-                        if (complete or closed or clue == "o") and clue ~= shape then conflicts = conflicts + 1 end
+                        if (complete or closed or clue == "o") and clue ~= shape then
+                            conflicts = conflicts + 1; warnShip()
+                        end
                     end
                 end
             end
@@ -141,22 +160,26 @@ local function fleetState(puzzle, cells, complete)
     return remaining, conflicts
 end
 
-local function adjacency(puzzle, cells)
+local function adjacency(puzzle, cells, warnings)
     local width, height, conflicts = puzzle.width, puzzle.height, 0
     local tents = puzzle.game == "tents"
+    local function conflict(i, j)
+        conflicts = conflicts + 1
+        if warnings then warnings[i] = true; if j then warnings[j] = true end end
+    end
     for i = 1, #cells do
         if cells[i] == "#" then
             local row, col = math.floor((i - 1) / width), (i - 1) % width
             if row + 1 < height then
-                if col > 0 and cells[i + width - 1] == "#" then conflicts = conflicts + 1 end
-                if col + 1 < width and cells[i + width + 1] == "#" then conflicts = conflicts + 1 end
-                if tents and cells[i + width] == "#" then conflicts = conflicts + 1 end
+                if col > 0 and cells[i + width - 1] == "#" then conflict(i, i + width - 1) end
+                if col + 1 < width and cells[i + width + 1] == "#" then conflict(i, i + width + 1) end
+                if tents and cells[i + width] == "#" then conflict(i, i + width) end
             end
-            if tents and col + 1 < width and cells[i + 1] == "#" then conflicts = conflicts + 1 end
+            if tents and col + 1 < width and cells[i + 1] == "#" then conflict(i, i + 1) end
             if tents then
                 local n, e, s, w = sides(i, width, height)
                 local function tree(neighbor) return neighbor and puzzle.givens:sub(neighbor, neighbor) == "t" end
-                if not (tree(n) or tree(e) or tree(s) or tree(w)) then conflicts = conflicts + 1 end
+                if not (tree(n) or tree(e) or tree(s) or tree(w)) then conflict(i) end
             end
         end
     end
@@ -191,14 +214,33 @@ function Placement:new(puzzle, marks)
 end
 
 function Placement:refreshClues(changes)
-    self.complete, self.fleetRemaining = nil, nil
+    self.complete, self.fleetRemaining, self.visualWarnings = nil, nil, nil
     return Board.refreshClues(self, changes)
 end
 
 function Placement:markCell(row, col, stroke)
     local i = (row - 1) * self.width + col
     if self.puzzle.givens:sub(i, i) ~= "." then return false end
-    return Board.markCell(self, row, col, stroke)
+    local changed = Board.markCell(self, row, col, stroke)
+    if changed then self.visualWarnings = nil end
+    return changed
+end
+
+function Placement:cancelStroke()
+    Board.cancelStroke(self)
+    self.visualWarnings = nil
+end
+
+-- Derive only definite local violations from the current marks, never the solution.
+-- Cache across repaints; provisional drag marks invalidate the same cache.
+function Placement:warnings()
+    if not self.visualWarnings then
+        local warnings = {}
+        adjacency(self.puzzle, self.cells, warnings)
+        if self.puzzle.game == "battleships" then fleetState(self.puzzle, self.cells, false, warnings) end
+        self.visualWarnings = warnings
+    end
+    return self.visualWarnings
 end
 
 function Placement:isComplete()

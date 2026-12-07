@@ -1,3 +1,6 @@
+local Display = require("kobologicpuzzles/displayprofile")
+local Palette = require("kobologicpuzzles/palette")
+local FrameContainer = require("ui/widget/container/framecontainer")
 local Blitbuffer = require("ffi/blitbuffer")
 local BD = require("ui/bidi")
 local Device = require("device")
@@ -13,6 +16,7 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
 local Thumbnail = require("kobologicpuzzles/thumbnail")
 local TitleBar = require("ui/widget/titlebar")
+local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 
 local PuzzleMenu = Menu:extend{ modal = true, items_per_page = 10, single_line = true, covers_fullscreen = true }
@@ -121,13 +125,17 @@ local function puzzleContent(row, previewSize, padding)
     end
     if details:getWidth() > width then details:setMaxWidth(width) end
 
+    local statusFill = Palette.statusFill(Palette.get(Display.resolve(item.displayProfile)), item.statusKind)
+    local statusWidget = statusFill and FrameContainer:new{
+        background = statusFill, padding = 0, bordersize = 0, margin = 0, status,
+    } or status
     local lines = VerticalGroup:new{
         align = "left",
         HorizontalGroup:new{
             align = "center",
             title,
             HorizontalSpan:new{ width = width - title:getWidth() - status:getWidth() },
-            status,
+            statusWidget,
         },
         details,
     }
@@ -143,6 +151,11 @@ local function puzzleContent(row, previewSize, padding)
         }
     end
     return LeftContainer:new{ dimen = Geom:new{ w = row.content_width, h = height }, lines }
+end
+
+function PuzzleMenu:onColorRenderingUpdate()
+    self:updateItems()
+    UIManager:setDirty(self, "full")
 end
 
 function PuzzleMenu:updateItems(selectNumber, noRecalculation)

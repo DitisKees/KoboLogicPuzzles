@@ -4387,4 +4387,278 @@ do
     end
     G_reader_settings:saveSetting("color_rendering",false)
 end
+
+-- Combined final phases: every game widget, profile switch, cache, normal and
+-- inverse framebuffer, edit/full-redraw equivalence, previews and overviews.
+do
+    local BB=require("ffi/blitbuffer")
+    local Palette=require("kobologicpuzzles/palette")
+    local Thumbnail=require("kobologicpuzzles/thumbnail")
+    local store=assert(Store.open(home.."/profile-matrix"))
+    local function puzzle(kind,w,h,clues)
+        return {id=kind.."-"..string.rep("e",64),game=kind,schemaVersion=1,title="Profile fixture",
+            width=w,height=h,clues=clues}
+    end
+    local gp=puzzle("galaxies",3,2)
+    gp.metadata={picture=false};gp.centers={{x=1,y=2,black=true},{x=4,y=2,black=false}}
+    local sp=puzzle("slitherlink",1,2)
+    sp.metadata={tiling="snub-square",faceCount=2}
+    sp.vertices={{x=0,y=0},{x=0,y=40},{x=40,y=0},{x=40,y=40},{x=75,y=20}}
+    sp.edges={{first=0,second=1},{first=0,second=2},{first=1,second=3},
+        {first=2,second=3},{first=2,second=4},{first=3,second=4}}
+    sp.faces={{x=20,y=20,clue=1,edges={0,1,2,3}},{x=52,y=20,clue=3,edges={3,4,5}}}
+    local tp=puzzle("tents",3,3)
+    tp.givens=".t.......";tp.rowClues={{1},{0},{0}};tp.columnClues={{1},{0},{0}}
+    local bp=puzzle("battleships",3,3)
+    bp.givens=".........";bp.rowClues={{2},{0},{0}};bp.columnClues={{1},{1},{0}};bp.fleet={0,1}
+    local lp=puzzle("link-a-pix",3,2,{{cell=0,length=4},{cell=1,length=4},{cell=5,length=1}})
+    local cases={
+        {wireNonogram(902),"board","game","#....#"},
+        {wireFillAPix(902),"fillapixboard","fillapixgame","##...."},
+        {hashiSquare("e"),"hashiboard","hashigame","1xx2"},
+        {sp,"slitherlinkboard","slitherlinkgame","#....#"},
+        {gp,"galaxiesboard","galaxiesgame","...#.#."},
+        {lp,"linkapixboard","linkapixgame","4..1.."},
+        {puzzle("nurikabe",2,2,{2,0,0,0}),"nurikabeboard","nurikabegame","xx##"},
+        {puzzle("shikaku",3,2,{2,0,4,0,0,0}),"shikakuboard","shikakugame","0,0,1,0;0,1,1,2"},
+        {puzzle("shakashaka",3,2,{1,-2,-2,-1,-2,-2}),"shakashakaboard","shakashakagame",".12..."},
+        {puzzle("masyu",3,3,{0,0,0,0,1,0,0,0,0}),"logicboard","logicgame","28....28."},
+        {puzzle("yajilin",3,3,{-1,-1,-1,-1,0,-1,-1,-1,-1}),"logicboard","logicgame","28....28."},
+        {puzzle("tapa",2,2,{3,-1,-1,-1}),"logicboard","logicgame",".##."},
+        {puzzle("heyawake",2,2,{2,1001,2001,3001}),"logicboard","logicgame","#x.."},
+        {puzzle("fillomino",3,2,{2,0,0,0,0,0}),"logicboard","logicgame","22.33."},
+        {puzzle("akari",3,2,{-2,-2,0,-2,-2,-2}),"akariboard","akarigame","#....x"},
+        {tp,"placementboard","placementgame","#.x#....."},
+        {bp,"placementboard","placementgame","##.#....x"},
+    }
+    assert(#cases==17)
+    local function samePixel(actual,expected,message)
+        local a,b=actual:getColorRGB32(),expected:getColorRGB32()
+        assert(a:getR()==b:getR() and a:getG()==b:getG() and a:getB()==b:getB(),message)
+    end
+    local function compare(g,buf,message)
+        g:paintTo(buf)
+        local before=BB.tostring(buf)
+        g.frame=nil;g:paintTo(buf)
+        assert(before==BB.tostring(buf),message)
+    end
+    G_reader_settings:saveSetting("color_rendering",true)
+    for _,case in ipairs(cases) do
+        local p,bname,gname,marks=unpack(case)
+        local board=require("kobologicpuzzles/"..bname):new(p)
+        local initial=board:marks()
+        local record={puzzle=p,marks=initial}
+        local g=require("kobologicpuzzles/"..gname):new{board=board,record=record,store=store,onExit=function() end}
+        local buf=BB.new(g.layout.width,g.layout.height,BB.TYPE_BBRGB32)
+        local thumb=Thumbnail:new{record={puzzle=p,marks=marks},displayProfile="mono",dimen=Geom:new{w=62,h=62}}
+        local tb=BB.new(64,64,BB.TYPE_BBRGB32)
+        local originalMonoPreview
+        for _,name in ipairs({"mono","color-eink","color-lcd","mono"}) do
+            assert(store:updateSettings({displayProfile=name}))
+            local profileType=name=="mono" and BB.TYPE_BB8 or BB.TYPE_BBRGB32
+            for _,inverse in ipairs({0,1}) do
+                buf:setInverse(inverse)
+                g:paintTo(buf)
+                assert(g.display.name==name and g.buffers.screen:getType()==profileType,p.game)
+                local r=assert(g.buttons[g.mode],p.game.." active control")
+                local expected=name=="mono" and BB.COLOR_BLACK or Palette.get(name).selection
+                samePixel(buf:getPixel(r.x+1,r.y+1),expected,p.game.." active mode "..name)
+                if inverse==1 then
+                    buf:setInverse(0)
+                    samePixel(buf:getPixel(r.x+1,r.y+1),expected:invert(),p.game.." night inversion")
+                    buf:setInverse(1)
+                end
+                local change=assert(board:restoreCheckpoint(marks),p.game.." edit")
+                g:refreshStroke(change)
+                compare(g,buf,p.game.." edit redraw "..name.." inverse "..inverse)
+                assert(board:marks()==marks)
+                g.overview=true;g.frame=nil;compare(g,buf,p.game.." overview")
+                g.overview=false;g.frame=nil;g:paintTo(buf)
+                change=assert(board:undoStroke(),p.game.." undo")
+                g:refreshStroke(change);compare(g,buf,p.game.." undo redraw "..name)
+                assert(board:marks()==initial)
+                assert(board:redoStroke());g.frame=nil;g:paintTo(buf)
+                assert(board:marks()==marks)
+                change=assert(board:restoreCheckpoint(initial));g:refreshStroke(change)
+                compare(g,buf,p.game.." clear redraw "..name)
+            end
+            thumb.displayProfile=name;thumb:paintTo(tb,1,1)
+            assert(thumb.displayKey==g.display.key,p.game.." preview cache")
+            if name=="mono" then
+                local pixels=BB.tostring(thumb.preview)
+                if originalMonoPreview then assert(originalMonoPreview==pixels,p.game.." mono preview after switching")
+                else originalMonoPreview=pixels end
+            end
+            if p.game=="tents" or p.game=="battleships" or p.game=="akari" then
+                assert(thumb.preview:getType()==profileType,p.game.." object preview type")
+                if name~="mono" then
+                    local palette=Palette.get(name)
+                    local pixel=thumb.preview:getPixel(10,10)
+                    samePixel(pixel,p.game=="akari" and palette.lampFill or p.game=="tents" and palette.tent or palette.ship,p.game.." preview color")
+                end
+            end
+        end
+        G_reader_settings:saveSetting("color_rendering",false)
+        assert(store:updateSettings({displayProfile="color-lcd"}))
+        g:paintTo(buf);assert(g.display.fallback and g.buffers.screen:getType()==BB.TYPE_BB8)
+        G_reader_settings:saveSetting("color_rendering",true)
+        thumb:free();tb:free();g:cancelAutosave();g:freeBuffers();buf:free()
+        print("Profile matrix passed: "..p.game)
+    end
+    G_reader_settings:saveSetting("color_rendering",false)
+end
+
+-- Large placement boards: real pan events, changed-cell caching, memory and
+-- sync round trip with the display preference deliberately excluded from progress.
+do
+    local BB=require("ffi/blitbuffer")
+    local Placement=require("kobologicpuzzles/placementboard")
+    local PlacementGame=require("kobologicpuzzles/placementgame")
+    local Palette=require("kobologicpuzzles/palette")
+    local store=assert(Store.open(home.."/profile-large"))
+    local function fixture(kind)
+        local p={id=kind.."-"..string.rep("f",64),game=kind,schemaVersion=1,title="50×50 profile fixture",
+            width=50,height=50,rowClues={},columnClues={},givens=string.rep(".",2500)}
+        for i=1,50 do p.rowClues[i]={0};p.columnClues[i]={0} end
+        p.rowClues[1]={1};p.columnClues[1]={1}
+        if kind=="tents" then p.givens=".t"..p.givens:sub(3)
+        else p.fleet={1} end
+        assert(Puzzle.fromWire(p))
+        return p
+    end
+    local puzzles={tents=fixture("tents"),battleships=fixture("battleships")}
+    assert(store:updateSettings({target=0,tentsTarget=0,battleshipsTarget=0}))
+    G_reader_settings:saveSetting("color_rendering",true)
+    for _,p in pairs(puzzles) do
+        assert(store:download(p))
+        local board=Placement:new(p)
+        local g=PlacementGame:new{board=board,record=store.records[p.id],store=store,onExit=function() end}
+        local l=g.layout
+        local buf=BB.new(l.width,l.height,BB.TYPE_BBRGB32)
+        for _,name in ipairs({"mono","color-eink","color-lcd"}) do
+            assert(store:updateSettings({displayProfile=name}))
+            g:paintTo(buf)
+            g:moveViewport(12,12)
+            g:paintTo(buf)
+            local l=g.layout
+            local function pos(row,col)
+                return Geom:new{x=l.gridX+(col-g.column+.5)*l.cell,y=l.gridY+(row-g.row+.5)*l.cell}
+            end
+            local row,col=g.row+1,g.column+1
+            local start,finish=pos(row,col),pos(row,col+4)
+            local t=os.clock()
+            g.mode="fill"
+            local initial=board:marks()
+            local count=0
+            for _=1,5 do
+                g:onPan(nil,{start_pos=start,pos=finish});g:paintTo(buf)
+                g:onPanRelease(nil,{pos=finish});g:paintTo(buf)
+                local cached=board:warnings()
+                assert(cached==board:warnings())
+                local idx=(row-1)*50+col
+                assert(cached[idx] and cached[idx+4],p.game.." long conflict")
+                if name~="mono" then
+                    local x,y=math.floor(start.x-l.cell/2)+2,math.floor(start.y-l.cell/2)+2
+                    local actual=buf:getPixel(x,y):getColorRGB32()
+                    local expected=Palette.get(name).conflict
+                    assert(actual:getR()==expected:getR() and actual:getG()==expected:getG()
+                        and actual:getB()==expected:getB(),p.game.." conflict color")
+                end
+                local before=BB.tostring(buf);g.frame=nil;g:paintTo(buf);assert(before==BB.tostring(buf))
+                g:onButton("undo");g:paintTo(buf)
+                assert(board:marks()==initial and board:warnings()~=cached)
+                count=count+1
+            end
+            local elapsed=os.clock()-t
+            local memory=0
+            for _,b in pairs(g.buffers) do memory=memory+#BB.tostring(b) end
+            local pixelBytes=name=="mono" and 1 or 4
+            assert(#BB.tostring(g.buffers.screen)==l.width*l.height*pixelBytes)
+            assert(memory<l.width*l.height*pixelBytes*2,"Unexpected buffer memory growth")
+            assert(elapsed<15,"Large-grid rendering CPU regression")
+            print(string.format("50x50 %s %s: %d drag/undo iterations, %.3fs CPU, %.2f MiB buffers",
+                p.game,name,count,elapsed,memory/1048576))
+            g:cancelAutosave()
+        end
+        local initial=board:marks()
+        assert(board:beginStroke(g.row,g.column,"#"))
+        assert(board:finishStroke())
+        assert(board:marks()~=initial)
+        assert(store:saveGame(board,g,true));assert(store:saveCheckpoint(board))
+        g:cancelAutosave();g:freeBuffers();buf:free()
+    end
+    local reopened=assert(Store.open(store.root))
+    assert(reopened.settings.displayProfile=="color-lcd")
+    local plugin=dofile(pluginRoot.."/main.lua"):new{ui={menu={registerToMainMenu=function() end}},store=reopened}
+    plugin:showHome();UI:forceRePaint()
+    local fixed=plugin.home.fixedRows
+    plugin.home:setSyncStatus("Testing color sync")
+    assert(plugin.home.syncButton.frame.background==Palette.get("color-lcd").selectionFill)
+    assert(plugin.home.fixedRows==fixed and plugin.home.syncStatus)
+    plugin.home:setSyncStatus(nil)
+    assert(plugin.home.syncButton.frame.background==BB.COLOR_WHITE)
+    plugin:showLibrary("tents");UI:forceRePaint()
+    assert(plugin.library.item_table[3].statusKind=="progress")
+    plugin.library:onClose();plugin.home:onClose()
+    local backups
+    assert(Sync.run(reopened,function(method,path,payload)
+        if method=="GET" and path=="/restore" then return {} end
+        assert(method=="POST" and path=="/progress",method.." "..path)
+        backups=payload.boards
+        for _,progress in ipairs(backups) do assert(progress.displayProfile==nil) end
+        return {savedCount=#backups,backedUpAt="2026-12-07T00:00:00Z"}
+    end,{tents=true,battleships=true,advancedFilters=true}).backedUp==2)
+    local fresh=assert(Store.open(home.."/profile-large-restore"))
+    assert(Sync.restore(fresh,function()
+        local result={}
+        for _,progress in ipairs(backups) do
+            progress.schemaVersion=1
+            result[#result+1]={puzzle=puzzles[Puzzle.game(progress.puzzleId)],progress=progress}
+        end
+        return result
+    end)==2)
+    assert(fresh.settings.displayProfile=="auto")
+    for id,r in pairs(fresh.records) do
+        assert(r.marks==reopened.records[id].marks and r.completed==reopened.records[id].completed)
+        assert(reopened.records[id].checkpoint==r.marks)
+    end
+    G_reader_settings:saveSetting("color_rendering",false)
+end
+do
+    local BB=require("ffi/blitbuffer")
+    local FillAPixGame=require("kobologicpuzzles/fillapixgame")
+    local store=assert(Store.open(home.."/profile-large-picture"))
+    local p=wireFillAPix(903,118,100)
+    local b=FillAPix:new(p)
+    local g=FillAPixGame:new{board=b,record={puzzle=p},store=store,onExit=function() end}
+    local buf=BB.new(g.layout.width,g.layout.height,BB.TYPE_BBRGB32)
+    G_reader_settings:saveSetting("color_rendering",true)
+    for _,name in ipairs({"mono","color-eink","color-lcd"}) do
+        assert(store:updateSettings({displayProfile=name}))
+        g:paintTo(buf);g:moveViewport(30,40);g:paintTo(buf)
+        local row,col=g.row+1,g.column+1
+        local l=g.layout
+        local first=Geom:new{x=l.gridX+1.5*l.cell,y=l.gridY+1.5*l.cell}
+        local last=Geom:new{x=first.x+5*l.cell,y=first.y}
+        local t=os.clock()
+        for _=1,5 do
+            g:onPan(nil,{start_pos=first,pos=last});g:paintTo(buf)
+            g:onPanRelease(nil,{pos=last});g:paintTo(buf)
+            assert(b:get(row,col)=="#")
+            local pixels=BB.tostring(buf);g.frame=nil;g:paintTo(buf);assert(pixels==BB.tostring(buf))
+            g:onButton("undo");g:paintTo(buf);assert(b:get(row,col)==".")
+        end
+        g.overview=true;g.frame=nil;g:paintTo(buf);g.overview=false;g.frame=nil
+        local elapsed=os.clock()-t
+        local bytes=0
+        for _,buffer in pairs(g.buffers) do bytes=bytes+#BB.tostring(buffer) end
+        assert(elapsed<15 and bytes<l.width*l.height*(name=="mono" and 1 or 4)*2)
+        print(string.format("118x100 fill-a-pix %s: 5 drag/undo iterations and overview, %.3fs CPU, %.2f MiB buffers",name,elapsed,bytes/1048576))
+        g:cancelAutosave()
+    end
+    g:freeBuffers();buf:free()
+    G_reader_settings:saveSetting("color_rendering",false)
+end
+print("All display-profile regression and performance checks passed.")
+
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)
