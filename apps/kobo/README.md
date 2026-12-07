@@ -7,7 +7,7 @@
 3. Open **Tools → Kobo Logic Puzzles → Settings → Home server URL**. Enter the server’s HTTP address on your trusted home network, for example `http://192.168.1.10:8080`, or its HTTPS DNS hostname for authenticated remote access. In Settings → API access token, enter or import your device token, then select Test connection. See the [secure deployment guide](../server/SECURE-REMOTE-ACCESS.md). Never send a token over HTTP.
 4. Choose **Sync now** on the home screen. On a fresh installation, the app restores any backed-up boards and then downloads puzzles. To download a specific puzzle, open its game and choose **Browse server catalog**.
 
-The home screen groups Nonogram, Fill-a-Pix, Nurikabe, and Shakashaka under **Cell shading** and Hashi, Slitherlink, and Link-a-Pix under **Line drawing**. Galaxies and Shikaku are under **Region partitioning**. Tents and Trees and Battleships are under **Object placement**. Tap a game to open its offline library. **Continue** opens an unfinished puzzle directly when one is available. Use the back arrow in the catalog to return to the game library, and the back arrow in the library to return home.
+The home screen groups Nonogram, Fill-a-Pix, Nurikabe, and Shakashaka under **Cell shading** and Hashi, Slitherlink, and Link-a-Pix under **Line drawing**. Galaxies and Shikaku are under **Region partitioning**. Tents and Trees and Battleships are under **Object placement**. Tap a game to open its offline library. **Continue** opens an unfinished puzzle directly when one is available. Sync now, Settings, and Continue remain visible while you scroll through the game list. Use the back arrow in the catalog to return to the game library, and the back arrow in the library to return home.
 
 Enable **Settings → Hide solved puzzles** to hide completed puzzles across all game libraries and server catalogs. Home counts reflect visible offline puzzles. The setting is off by default; toggling it off restores the solved entries. All puzzle data, progress and backups remain intact, and puzzles with unresolved sync conflicts remain accessible in the offline library.
 
@@ -103,7 +103,7 @@ Both games support zoom, pan, overview, undo, redo, checkpoints, and offline **C
 
 Set **Settings → Autosave interval** to choose how often changed marks and views save locally in every game. The default is 2 minutes. Returning to the library also saves pending changes. On a device with a frontlight, tap the lightbulb next to **Library** to open KOReader’s frontlight controls.
 
-**Sync now** pulls changes from your other devices, uploads local moves, and tops up each available game. Use the same server on both Kobos and sync before switching devices. If both Kobos edited the same board offline, open the puzzle marked **Sync conflict** in its library to choose a copy.
+**Sync now** pulls changes from your other devices, uploads local moves, and tops up each available game. While syncing, the button reads **Syncing…** and the home screen shows the current step. A summary reports completion or an incomplete sync. Use the same server on both Kobos and sync before switching devices. If both Kobos edited the same board offline, open the puzzle marked **Sync conflict** in its library to choose a copy.
 
 For cross-device sync, update the home server and install plugin version **1.11.0** or later on each Kobo. Replacing an existing backup on the updated server requires a revision supplied by the updated plugin.
 

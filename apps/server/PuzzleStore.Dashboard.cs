@@ -22,6 +22,31 @@ public sealed partial class PuzzleStore
         return result;
     }
 
+    // Publisher breakdowns can overlap; match the catalog's content-key deduplication
+    // for the totals shown across all publishers.
+    internal IReadOnlyDictionary<string, DashboardPuzzleCount> CountDashboardContentKeys()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT 'fill-a-pix', count(DISTINCT coalesce(p.content_key, p.id)),
+                count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.completed = 1)
+            FROM fill_a_pix_puzzles p LEFT JOIN progress_revisions s
+                ON s.progress_key = 'fill-a-pix:' || coalesce(p.content_key, p.id)
+            WHERE p.active = 1
+            UNION ALL
+            SELECT 'slitherlink', count(DISTINCT coalesce(p.content_key, p.id)),
+                count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.completed = 1)
+            FROM slitherlink_puzzles p LEFT JOIN progress_revisions s
+                ON s.progress_key = 'slitherlink:' || coalesce(p.content_key, p.id)
+            """;
+        using var reader = command.ExecuteReader();
+        var result = new Dictionary<string, DashboardPuzzleCount>(StringComparer.Ordinal);
+        while (reader.Read())
+            result.Add(reader.GetString(0), new(reader.GetInt32(1), reader.GetInt32(2)));
+        return result;
+    }
+
     internal IReadOnlyList<DashboardCatalogCount> ReadDashboardCatalog()
     {
         using var connection = Open();
@@ -86,7 +111,8 @@ public sealed partial class PuzzleStore
             UNION ALL
             SELECT p.game, json_extract(a.value, '$.source'), min(json_extract(a.value, '$.sourceName')),
                 count(DISTINCT p.id), count(DISTINCT p.id) FILTER (WHERE s.puzzle_id IS NULL),
-                count(DISTINCT p.id) FILTER (WHERE s.completed = 1), 'collection'
+                count(DISTINCT p.id) FILTER (WHERE s.completed = 1),
+                CASE WHEN json_extract(a.value, '$.cadence') = 'generated' THEN 'generated' ELSE 'collection' END
                 FROM imported_grid_puzzles p LEFT JOIN imported_grid_progress s ON s.puzzle_id = p.id,
                     json_each(p.definition, '$.metadata.attributions') a
                 GROUP BY p.game, json_extract(a.value, '$.source')

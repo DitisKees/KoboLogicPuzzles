@@ -74,6 +74,11 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
                 page is null ? null : $"Next page {page}");
         }
 
+        var puzzleKit = config.GetValue("PuzzleKitCollections:RefreshEnabled", catalogRefresh);
+        foreach (var game in PuzzleKitCollections.Games)
+            Add(ImportedGrid.Slug(game), PuzzleKitCollections.Source, puzzleKit,
+                store.GetSlitherlinkCollectionRefreshState(PuzzleKitCollections.Resource(game))?.CompletedAt);
+
         var (nextIndex, nurikabeChecked) = store.GetNurikabeRefresh();
         Add("nurikabe", "janko", nurikabe.RefreshEnabled, Date(nurikabeChecked), nextIndex > 0 ? $"{nextIndex} checked" : null);
         foreach (var game in PlacementBoard.Games)
@@ -108,7 +113,7 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
                 source == "janko" ? NumberedCheckpoint(status.Cursor) : status.Cursor.Length > 0 ? "Checkpoint saved" : null,
                 source == "graycell" ? "Public archive" : null, status.Rejected, status.Inconclusive);
 
-        foreach (var game in new[] { "nonogram", "hashi", "shikaku", "shakashaka" })
+        foreach (var game in new[] { "nonogram", "hashi", "shikaku", "shakashaka", "akari", "masyu", "tapa", "yajilin", "heyawake", "fillomino" })
         {
             var resource = $"janko-{game}" + (extra.AllowNonCommercial ? "-noncommercial" : "");
             var (cursor, checkedAt) = store.ReadExtraCollectionRefresh(resource);

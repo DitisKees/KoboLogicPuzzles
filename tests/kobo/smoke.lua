@@ -83,9 +83,18 @@ local function testHashiRules()
     local puzzle = hashiSquare("a")
     local board = Hashi:new(puzzle, "2..2")
     assert(board.degreesMatch and not board:isComplete())
+    assert(board.groupCount == 2 and board.closedGroupCount == 2)
+    assert(board.groups[1] == board.groups[2] and board.groups[1] ~= board.groups[3])
+    assert(board:restart() and board.groupCount == 4 and board.closedGroupCount == 0)
+    assert(board:undoStroke() and board.closedGroupCount == 2)
+    assert(board:redoStroke() and board.closedGroupCount == 0)
+    assert(board:undoStroke() and board.closedGroupCount == 2)
     assert(not Hashi.validMarks(puzzle, "2..2", true))
     assert(board:restart() and board:marks() == "...." and board:undoStroke() and board:marks() == "2..2")
     assert(board:restoreCheckpoint("1111") and board:isComplete() and board:checkSolution() == 0)
+    assert(board.groupCount == 1 and board.closedGroupCount == 0)
+    assert(board:restoreCheckpoint("1xx1") and board.groupCount == 2 and board.closedGroupCount == 2)
+    assert(board:undoStroke() and board:isComplete())
     assert(board:edit(1, 2, "noBridge") and board:marks() == "x111" and board:checkSolution() == 1)
     assert(board:edit(1, 2, "clear") and board:marks() == ".111" and board:checkSolution() == 0)
     assert(not board:edit(1, 4, "bridge"))
@@ -886,6 +895,99 @@ local function testClueLayout()
     assert(small.leftReveal == 0 and small.topReveal == 0, "No overpan when no clues are hidden")
 end
 
+local function testNonogramClueSpacing()
+    local Game = require("kobologicpuzzles/game")
+    local RenderText = require("ui/rendertext")
+    local store = assert(Store.open(home .. "/clue-spacing"))
+    local screen = device.screen
+    local rotation = screen:getRotationMode()
+    for _, size in ipairs({ 99, 100 }) do
+        local function pattern(i)
+            return i <= 5 or i >= 7 and i <= 12 or i >= 14 and i <= 55 or i >= 57 and i <= 97
+        end
+        local function filled(row, column)
+            -- Reproduce the reported 5 6 42 41 in both directions. The 100×100
+            -- version also includes a three-digit clue on each axis.
+            return row == 1 and pattern(column) or column == 1 and pattern(row)
+                or size == 100 and (row == 2 or column == 2)
+        end
+        local function clues(index, transpose)
+            local result, run = {}, 0
+            for i = 1, size do
+                if transpose and filled(i, index) or not transpose and filled(index, i) then
+                    run = run + 1
+                elseif run > 0 then
+                    result[#result + 1], run = run, 0
+                end
+            end
+            if run > 0 then result[#result + 1] = run end
+            return result
+        end
+        local puzzle = { id = size, title = "Multi-digit clues", author = "Sample", width = size, height = size,
+            rowClues = {}, columnClues = {} }
+        for i = 1, size do
+            puzzle.rowClues[i], puzzle.columnClues[i] = clues(i), clues(i, true)
+        end
+        assert(table.concat(puzzle.rowClues[1], " ") == "5 6 42 41")
+        assert(store:download(puzzle))
+        local game = Game:new{ board = Board:new(puzzle), record = store.records[size], store = store, onExit = function() end }
+        UI:show(game)
+        -- Check the rendered ink bounds, not just the numerical slot widths.
+        local function checkStrip(strip, slots, step, horizontal, labels)
+            local previous
+            for slot = slots - #labels + 1, slots do
+                local first, last
+                for offset = 0, step - 1 do
+                    for cross = 0, (horizontal and strip:getHeight() or strip:getWidth()) - 1 do
+                        local x, y = (slot - 1) * step + offset, cross
+                        if not horizontal then x, y = y, x end
+                        if strip:getPixel(x, y):getColor8().a < 0xC0 then
+                            first, last = first or (slot - 1) * step + offset, (slot - 1) * step + offset
+                            break
+                        end
+                    end
+                end
+                assert(first and last, "Each clue must render visible ink")
+                if previous then
+                    assert(first - previous - 1 >= math.max(2, math.floor(step / 10)),
+                        "Adjacent clues must have a visible whitespace gap")
+                end
+                previous = last
+            end
+        end
+        local function checkFace(face, clues, width, height)
+            for _, line in ipairs(clues) do
+                for _, clue in ipairs(line) do
+                    local metrics = RenderText:sizeUtf8Text(0, false, face, tostring(clue), true)
+                    assert(metrics.x <= width - math.max(2, math.ceil(width / 5)))
+                    assert(metrics.y_top + metrics.y_bottom <= height - math.max(2, math.ceil(height / 5)))
+                end
+            end
+        end
+        for _, mode in ipairs({ rotation, screen.DEVICE_ROTATED_CLOCKWISE }) do
+            screen:setRotationMode(mode)
+            for zoom = Viewport.minZoom, Viewport.maxZoom do
+                game.zoom = zoom
+                game:resize()
+                UI:setDirty(game, "ui")
+                UI:forceRePaint()
+                local l, buffers = game.layout, game.buffers
+                checkFace(game.rowClueFace, puzzle.rowClues, l.step, l.cell)
+                checkFace(game.columnClueFace, puzzle.columnClues, l.cell, l.step)
+                game:paintRowClues(buffers.screen, 1, l.gridY)
+                checkStrip(buffers.rowClues, l.leftSlots, l.step, true, puzzle.rowClues[1])
+                game:paintColumnClues(buffers.screen, 1, l.gridX)
+                checkStrip(buffers.columnClues, l.topSlots, l.step, false, puzzle.columnClues[1])
+                if size == 99 and mode == rotation and zoom == Viewport.defaultZoom then
+                    screen.bb:writePNG(home .. "/nonogram-clue-spacing.png")
+                end
+            end
+        end
+        game:onClose()
+    end
+    screen:setRotationMode(rotation)
+end
+
 local function testPluginDiscovery()
     local lfs = require("libs/libkoreader-lfs")
     local plugins = home .. "/plugin-discovery"
@@ -1247,6 +1349,20 @@ end
 local function tapWidget(parent, widget)
     UI:forceRePaint()
     local dimen = widget.dimen
+    if parent.cropping_widget and require("util").arrayReferences(parent.cropping_widget, widget) then
+        local scroll = parent.cropping_widget
+        local crop = scroll:getCropRegion()
+        if crop and crop.h then
+            local top = dimen.y - crop.y
+            local bottom = top + dimen.h - crop.h
+            local delta = top < 0 and top or math.max(0, bottom)
+            if delta ~= 0 then
+                scroll:_scrollBy(0, delta)
+                UI:forceRePaint()
+                dimen = widget.dimen
+            end
+        end
+    end
     assert(parent:handleEvent(Event:new("Gesture", { ges = "tap", pos = Geom:new{
         x = dimen.x + math.floor(dimen.w / 2), y = dimen.y + math.floor(dimen.h / 2),
     } })))
@@ -1377,17 +1493,49 @@ local function testHomeUI()
     plugin.store = assert(Store.open(root))
     assert(plugin.store:updateSettings({ lastGame = "nonogram" }))
     plugin:showHome()
-    plugin.online = function(_, operation)
-        operation(function(method, path, payload)
-            if method == "GET" and path == "/restore" then return {} end
-            if method == "GET" and path:match("^/puzzles/metadata%?") then return {} end
-            assert(method == "POST" and path == "/offline-queue" and payload.game == "hashi")
-            return { puzzles = { hashi }, remaining = 0 }
-        end, { nonogram = true, hashi = true, ["fill-a-pix"] = true })
+    assert(plugin.store:updateSettings({ server = "http://example.test:8080" }))
+    local network = require("ui/network/manager")
+    local originalOnline, originalRequest = network.runWhenConnected, API.request
+    network.runWhenConnected = function(_, callback) callback() end
+    local stages = {}
+    API.request = function(_, method, path, payload, message)
+        assert(plugin.busy and plugin.home.syncStatus == message)
+        assert(homeButton(plugin, "sync").text == "Syncing…" and not homeButton(plugin, "sync").enabled)
+        assert(plugin.home.titleBar.subtitle_widget.text == message)
+        stages[#stages + 1] = message
+        -- Another sync activation must not issue requests while the first is in progress.
+        plugin:sync()
+        if path == "/capabilities" then
+            device.screen.bb:writePNG(home .. "/home-syncing.png")
+            return { apiVersion = 2, schemaVersion = 1, games = { "nonogram", "hashi", "fill-a-pix" } }
+        end
+        if method == "GET" and path == "/restore" then return {} end
+        if method == "GET" and path:match("^/puzzles/metadata%?") then return {} end
+        assert(method == "POST" and path == "/offline-queue" and payload.game == "hashi")
+        return { puzzles = { hashi }, remaining = 0 }
     end
     tapWidget(plugin.home, homeButton(plugin, "sync"))
-    assert(UI:getTopmostVisibleWidget().text == "0 backed up · 0 restored · 1 downloaded")
+    assert(UI:getTopmostVisibleWidget().text == "Sync complete\n0 backed up · 0 restored · 1 downloaded")
     UI:close(UI:getTopmostVisibleWidget())
+    assert(#stages == 4 and stages[1] == "Checking puzzle server…" and stages[3] == "Downloading Hashi puzzles…"
+        and stages[4] == "Updating puzzle ratings…")
+    local function assertSyncIdle()
+        assert(not plugin.busy and not plugin.home.syncStatus and homeButton(plugin, "sync").enabled)
+        assert(homeButton(plugin, "sync").text == "Sync now" and plugin.home.titleBar.subtitle_widget.text == plugin.home.backup)
+    end
+    assertSyncIdle()
+    for _, failure in ipairs({ "Request cancelled.", "Could not reach the server.", "exception" }) do
+        API.request = function()
+            assert(plugin.home.syncStatus == "Checking puzzle server…")
+            if failure == "exception" then error("Simulated sync error") end
+            return nil, failure
+        end
+        tapWidget(plugin.home, homeButton(plugin, "sync"))
+        assertSyncIdle()
+        assert(UI:getTopmostVisibleWidget().text == (failure == "exception" and "The operation could not finish. Please try again." or failure))
+        UI:close(UI:getTopmostVisibleWidget())
+    end
+    network.runWhenConnected, API.request = originalOnline, originalRequest
     assert(plugin.home.counts.hashi == 1 and plugin.home.resume.puzzle.id == fill.id)
     UI:forceRePaint()
     local nonogramButton, hashiButton = homeButton(plugin, "nonogram"), homeButton(plugin, "hashi")
@@ -1402,6 +1550,43 @@ local function testHomeUI()
     nonogramButton, hashiButton = homeButton(plugin, "nonogram"), homeButton(plugin, "hashi")
     assert(nonogramButton.dimen.x < hashiButton.dimen.x and nonogramButton.dimen.y == hashiButton.dimen.y)
     screen.bb:writePNG(home .. "/home-landscape.png")
+
+    -- Scroll only the game list; all three actions stay in the same place and remain tappable.
+    local function checkPinnedHeader()
+        UI:forceRePaint()
+        local scroll = plugin.home.cropping_widget
+        local fixed = { "sync", "settings", "continue" }
+        local positions = {}
+        local crop = scroll:getCropRegion()
+        for _, id in ipairs(fixed) do
+            local dimen = homeButton(plugin, id).dimen
+            assert(dimen.y + dimen.h <= crop.y)
+            positions[id] = dimen:copy()
+        end
+        assert(plugin.home:handleEvent(Event:new("Gesture", { ges = "swipe", direction = "north",
+            distance = crop.h, pos = Geom:new{ x = crop.x + 10, y = crop.y + 10 } })))
+        UI:forceRePaint()
+        local offset = scroll:getScrolledOffset().y
+        assert(offset > 0)
+        for _, id in ipairs(fixed) do
+            local dimen = homeButton(plugin, id).dimen
+            assert(dimen.x == positions[id].x and dimen.y == positions[id].y)
+        end
+        plugin.home:moveFocusTo(1, 1)
+        plugin.home:onFocusMove({ 1, 0 })
+        assert(scroll:getScrolledOffset().y == offset, "Moving focus between fixed buttons must not scroll")
+        tapWidget(plugin.home, homeButton(plugin, "settings"))
+        assert(UI:getTopmostVisibleWidget().title == "Settings")
+        UI:close(UI:getTopmostVisibleWidget())
+        plugin:updateHome()
+        UI:forceRePaint()
+        assert(plugin.home.cropping_widget:getScrolledOffset().y == offset)
+        screen.bb:writePNG(home .. "/home-scrolled-" .. screen:getRotationMode() .. ".png")
+    end
+    checkPinnedHeader()
+    screen:setRotationMode(rotation)
+    plugin.home:handleEvent(Event:new("ScreenResize", screen:getSize()))
+    checkPinnedHeader()
 
     plugin.online = function() error("Continue attempted a network request") end
     tapWidget(plugin.home, homeButton(plugin, "continue"))
@@ -1822,6 +2007,63 @@ local function testGameUI()
     plugin.home:onClose()
 end
 
+local function testHashiGroupContrast()
+    local BB = require("ffi/blitbuffer")
+    local Render = require("kobologicpuzzles/hashirender")
+    local Font = require("ui/font")
+    local cell = 28
+    local half = math.floor(cell / 2)
+    local span = 5 * cell
+    local canvas = BB.new(span, span, BB.TYPE_BB8)
+    local region = Geom:new{ x = 0, y = 0, w = span, h = span }
+    local board = Hashi:new(hashiSquare("a"), "1xx2")
+    local left, right = board.groups[1], board.groups[3]
+    assert(left ~= right)
+    local mid, far = half + 2 * cell, half + 4 * cell
+    local spacing, width = math.floor(cell / 8), math.floor(cell / 14)
+    for _, detailed in ipairs({ true, false }) do
+        local face = detailed and Font:getFace("cfont", 16) or nil
+        local function paint(group)
+            Render.paint(canvas, board, 0, 0, cell, region, face, nil, false, group)
+        end
+        local function bridgeColors(single, double)
+            assert(canvas:getPixel(half, mid) == single)
+            assert(canvas:getPixel(far - spacing, mid) == double)
+            assert(canvas:getPixel(far + spacing - width + 1, mid) == double)
+        end
+        paint(left)
+        bridgeColors(BB.COLOR_BLACK, BB.COLOR_GRAY_D)
+        -- Active single bridge spans four pixels, versus two normally.
+        assert(canvas:getPixel(half - 1, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(half + 2, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(half - 2, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far - spacing - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(mid, half) == BB.COLOR_GRAY_D)
+        paint(right)
+        bridgeColors(BB.COLOR_GRAY_D, BB.COLOR_BLACK)
+        assert(canvas:getPixel(half - 1, mid) == BB.COLOR_WHITE)
+        -- Both parallel active strokes widen outwards; their inner gap stays white.
+        assert(canvas:getPixel(far - spacing - width, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(far + spacing + width, mid) == BB.COLOR_BLACK)
+        assert(canvas:getPixel(far - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far + 1, mid) == BB.COLOR_WHITE)
+        paint(nil)
+        bridgeColors(BB.COLOR_BLACK, BB.COLOR_BLACK)
+        assert(canvas:getPixel(half - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(far - spacing - 1, mid) == BB.COLOR_WHITE)
+        assert(canvas:getPixel(mid, half) == BB.COLOR_BLACK)
+    end
+    canvas:free()
+    -- On a very small overview, even widened double bridges have a white gap.
+    local tiny = BB.new(30, 30, BB.TYPE_BB8)
+    Render.paint(tiny, board, 0, 0, 6, Geom:new{ x = 0, y = 0, w = 30, h = 30 }, nil, nil, false, right)
+    assert(tiny:getPixel(25, 15) == BB.COLOR_BLACK)
+    assert(tiny:getPixel(27, 15) == BB.COLOR_WHITE)
+    assert(tiny:getPixel(29, 15) == BB.COLOR_BLACK)
+    tiny:free()
+end
+
 local function testHashiUI()
     local BB = require("ffi/blitbuffer")
     local Render = require("kobologicpuzzles/hashirender")
@@ -1904,6 +2146,17 @@ local function testHashiUI()
     tap(0, 3)
     assert(game.board.states[1] == "1" and not plugin.store.records[large.id].marks)
     verifyPatch("Single bridge")
+    local groupMarks = game.board:marks()
+    game:onButton("groups")
+    tap(0, 0)
+    assert(game.mode == "groups" and game.selectedIsland == 1 and game.board.groups[1] == game.board.groups[2])
+    tap(0, 3)
+    assert(game.selectedIsland == 2 and game.board:marks() == groupMarks)
+    UI:forceRePaint()
+    game:onButton("bridge")
+    tap(0, 0)
+    UI:forceRePaint()
+
     tap(0, 3)
     assert(game.board.states[1] == "2" and game.board.degree[1] == large.islands[1].clue)
     verifyPatch("Double bridge")
@@ -2584,6 +2837,16 @@ local function testNurikabe()
     game:onButton("undo")
     game:onButton("redo")
     assert(game.board.cells[2] == "#")
+    game:onButton("groups")
+    local before=game.board:marks()
+    tap(game,1,2)
+    UI:forceRePaint()
+    assert(game:activeGroup().kind=="black" and game.board:marks()==before)
+    tap(game,1,1)
+    UI:forceRePaint()
+    assert(game:activeGroup().kind=="white" and game.board:marks()==before)
+    game:onButton("groups")
+    assert(game.mode=="fill" and not game:activeGroup())
     assertCheck(game, "No mistakes so far.")
     game:onButton("overview")
     UI:forceRePaint()
@@ -2976,12 +3239,14 @@ testSecureApiTransport()
 testPluginDiscovery()
 testPluginUpdate()
 testClueLayout()
+testNonogramClueSpacing()
 testAutosave()
 testSuspendResume()
 testMoveRedraw()
 testFrontlight()
 testCatalogRecovery()
 testGameUI()
+testHashiGroupContrast()
 testHashiUI()
 testFillAPixUI()
 testSlitherlinkRendering()
@@ -3410,22 +3675,27 @@ do
     local shakashaka = { id = "shakashaka-" .. string.rep("b", 64), game = "shakashaka", schemaVersion = 1,
         width = 3, height = 2, title = "Triangle fixture", metadata = metadata,
         clues = { 1, -2, -2, -1, -2, -2 }, solution = ".12.43" }
-    local puzzles = { shikaku = shikaku, shakashaka = shakashaka }
-    assert(Puzzle.fromWire(shikaku) and Puzzle.fromWire(shakashaka))
+    local akari = { id = "akari-" .. string.rep("c", 64), game = "akari", schemaVersion = 1,
+        width = 5, height = 1, title = "Light Up fixture",
+        metadata = { difficulty = "easy", solvability = "basic_logic",
+            attributions = {{ source = "tatham", sourceName = "Simon Tatham's Light Up", cadence = "generated" }} },
+        clues = {-2, -2, 0, -2, -2}, solution = "#x.x#" }
+    local puzzles = { shikaku = shikaku, shakashaka = shakashaka, akari = akari }
+    assert(Puzzle.fromWire(shikaku) and Puzzle.fromWire(shakashaka) and Puzzle.fromWire(akari))
     assert(not Shikaku.validMarks(shikaku, "0,0,1,1;0,1,1,2", false))
     assert(not Shikaku.validMarks(shikaku, "0,0,1,0", true))
     assert(not Shakashaka.validMarks(shakashaka, ".21.43", true))
     assert(not Shakashaka.validMarks(shakashaka, "x12.43", false))
     assert(Shakashaka.validMarks({ width = 2, height = 2, clues = { -2, -1, -1, -2 } }, "x..x", true))
     local store = assert(Store.open(home .. "/imported-grid-ui"))
-    assert(store:updateSettings({ shikakuTarget = 1, shakashakaTarget = 1 }))
-    local games = { shikaku = true, shakashaka = true, advancedFilters = true }
+    assert(store:updateSettings({ shikakuTarget = 1, shakashakaTarget = 1, akariTarget = 1 }))
+    local games = { shikaku = true, shakashaka = true, akari = true, advancedFilters = true }
     local queued = Sync.run(store, function(method, path, payload)
         if path == "/restore" then return {} end
         assert(method == "POST" and path == "/offline-queue")
         return { puzzles = { assert(puzzles[payload.game]) }, remaining = 0 }
     end, games)
-    assert(queued.added == 2)
+    assert(queued.added == 3)
 
     local plugin = dofile(pluginRoot .. "/main.lua"):new{
         ui = { menu = { registerToMainMenu = function() end } }, store = store,
@@ -3507,6 +3777,33 @@ do
     assert(game.overview)
     game:onClose()
     plugin.library:onClose()
+    homeButton(plugin, "akari").callback()
+    plugin:showGame(akari.id)
+    game = assert(plugin.game)
+    UI:forceRePaint()
+    tap(1, 3)
+    assert(game.board:marks() == ".....")
+    game:onButton("cross")
+    tap(1, 2)
+    tap(1, 4)
+    game:onButton("fill")
+    tap(1, 1)
+    assert(game.board.clueStates[2] == "lit")
+    compareRedraw()
+    tap(1, 5)
+    assert(game.board:isComplete() and game.board:marks() == akari.solution)
+    UI:close(UI:getTopmostVisibleWidget())
+    game:onButton("undo")
+    assert(not game.board:isComplete())
+    compareRedraw()
+    game:onButton("redo")
+    assert(game.board:isComplete())
+    UI:close(UI:getTopmostVisibleWidget())
+    game:onButton("overview")
+    UI:forceRePaint()
+    assert(game.overview)
+    game:onClose()
+    plugin.library:onClose()
     plugin.home:onClose()
 
     local fresh = assert(Store.open(home .. "/imported-grid-restore"))
@@ -3519,8 +3816,140 @@ do
                 marks = record.marks, completed = true } }
         end
         return saved
-    end) == 2)
-    assert(fresh.records[shikaku.id].completed and fresh.records[shakashaka.id].completed)
+    end) == 3)
+    assert(fresh.records[shikaku.id].completed and fresh.records[shakashaka.id].completed
+        and fresh.records[akari.id].completed)
 end
 
+do
+    local Akari = require("kobologicpuzzles/akariboard")
+    local puzzle = { id = "akari-" .. string.rep("c", 64), game = "akari", schemaVersion = 1,
+        title = "Light Up fixture", width = 5, height = 1, clues = {-2, -2, 0, -2, -2}, solution = "#x.x#" }
+    assert(Puzzle.fromWire(puzzle))
+    assert(Akari.validMarks(puzzle, "#...#", true))
+    assert(not Akari.validMarks(puzzle, "##.x#", true))
+    assert(not Akari.validMarks(puzzle, "#x#x#", false))
+    local board = Akari:new(puzzle)
+    assert(not board:isComplete())
+    assert(board:beginStroke(1, 1, "#"))
+    board:finishStroke()
+    assert(board.clueStates[2] == "lit")
+    assert(board:beginStroke(1, 5, "#"))
+    board:finishStroke()
+    assert(board:isComplete())
+    assert(board:undoStroke() and not board:isComplete())
+    assert(board:redoStroke() and board:isComplete())
+end
+
+do
+    local C=require("kobologicpuzzles/connectivity")
+    local function inspect(kind,w,h,marks,clues)
+        local board={width=w,height=h,cells={},puzzle={game=kind,clues=clues or {}}}
+        for i=1,#marks do
+            board.cells[i]=marks:sub(i,i)
+            if not clues then board.puzzle.clues[i]=kind=="masyu" and 0 or -1 end
+        end
+        return C.analyze(board)
+    end
+    local g=inspect("masyu",4,3,"6c..39..28..")
+    assert(#g.groups==2 and g.groups[1].closed and g.groups[2].ends==2 and g.warning)
+    assert(g.byCell[1]==g.byCell[6] and g.byCell[1]~=g.byCell[9])
+    assert(not inspect("masyu",2,2,"6c39").warning)
+    assert(inspect("masyu",3,2,"6c.39.",{0,0,2,0,0,0}).warning)
+    assert(inspect("yajilin",4,2,"6c..39..").warning)
+    assert(not inspect("yajilin",3,3,"6ac5.53a9",{-1,-1,-1,-1,0,-1,-1,-1,-1}).warning)
+    assert(not inspect("tapa",3,1,"#.#").warning)
+    assert(inspect("tapa",3,1,"#x#").warning)
+    assert(inspect("tapa",3,1,"#.#",{-1,0,-1}).warning)
+    assert(inspect("heyawake",3,1,".#.").warning)
+    assert(not inspect("heyawake",3,1,"x.x").warning)
+    assert(inspect("fillomino",2,2,"222.").warning)
+    assert(inspect("fillomino",2,2,"2333").warning)
+    assert(not inspect("fillomino",2,2,"2...").warning)
+    g=inspect("nurikabe",3,1,"#x#")
+    assert(g.warning and g.byCell[1]~=g.byCell[3] and g.byCell[2].kind=="white")
+    assert(not inspect("nurikabe",3,1,"#.#").warning)
+end
+
+do
+    local Logic=require("kobologicpuzzles/logicboard")
+    local samples={
+        masyu={3,3,{2,1,2,1,0,1,2,1,2},"6ac5.53a9"},
+        yajilin={3,3,{-1,-1,-1,-1,0,-1,-1,-1,-1},"6ac5.53a9"},
+        tapa={2,2,{3,-1,-1,-1},".###"},
+        heyawake={2,2,{2,1001,2001,3001},"#xxx"},
+        fillomino={2,2,{3,3,3,0},"3331"},
+    }
+    local store=assert(Store.open(home.."/logic-grid-ui"))
+    local puzzles,games={}, {advancedFilters=true}
+    local targets={}
+    for game,s in pairs(samples) do
+        local p={id=game.."-"..string.rep("a",64),game=game,schemaVersion=1,width=s[1],height=s[2],clues=s[3],solution=s[4],title="Fixture"}
+        p.metadata={difficulty="easy",solvability="basic_logic",attributions={{source="janko",sourceName="Janko",author="Fixture"}}}
+        assert(Puzzle.fromWire(p),game)
+        puzzles[game]=p;games[game]=true;targets[game.."Target"]=1
+        local b=Logic:new(p)
+        assert(not b:isComplete(),game)
+        assert(b:restoreCheckpoint(p.solution))
+        assert(b:isComplete(),game)
+        assert(b:undoStroke() and not b:isComplete())
+        assert(b:redoStroke() and b:isComplete())
+    end
+    assert(store:updateSettings(targets))
+    assert(Sync.run(store,function(method,path,payload)
+        if path=="/restore" then return {} end
+        assert(path=="/offline-queue")
+        return {puzzles={assert(puzzles[payload.game])},remaining=0}
+    end,games).added==5)
+    local plugin=dofile(pluginRoot.."/main.lua"):new{ui={menu={registerToMainMenu=function() end}},store=store}
+    plugin.online=function() error("Unexpected network access") end
+    plugin:showHome()
+    for kind,p in pairs(puzzles) do
+        assert(homeButton(plugin,kind)).callback()
+        plugin:showGame(p.id)
+        local game=assert(plugin.game)
+        UI:forceRePaint()
+        local function tap(r,c,dx,dy)
+            local l=game.layout
+            assert(game:onGesture{ges="tap",pos=Geom:new{x=l.gridX+(c-game.column+(dx or .5))*l.cell,y=l.gridY+(r-game.row+(dy or .5))*l.cell}})
+        end
+        if kind=="masyu" or kind=="yajilin" then
+            tap(1,1,.95,.5);assert(game.board:marks():sub(1,2)=="28")
+        elseif kind=="fillomino" then
+            tap(2,2)
+        elseif kind=="tapa" then
+            tap(1,2)
+        else tap(1,1) end
+        if game.board:isComplete() then UI:close(UI:getTopmostVisibleWidget()) end
+        local before=game.board:marks()
+        local previous=game.mode
+        game:onButton("groups")
+        if kind=="tapa" or kind=="heyawake" then tap(1,2) else tap(1,1) end
+        UI:forceRePaint()
+        assert(game.mode=="groups" and game:activeGroup() and game.board:marks()==before,kind)
+        game:onButton("overview");UI:forceRePaint()
+        game:onButton("overview");UI:forceRePaint()
+        game:onButton("groups")
+        assert(game.mode==previous and not game:activeGroup() and game.board:marks()==before,kind)
+        game:onButton("undo")
+        assert(not game.board:isComplete())
+        UI:forceRePaint()
+        game:changed(game.board:restoreCheckpoint(p.solution),true)
+        assert(game.board:isComplete())
+        UI:close(UI:getTopmostVisibleWidget())
+        game:onButton("overview");UI:forceRePaint()
+        game:onClose();plugin.library:onClose()
+    end
+    plugin.home:onClose()
+    local fresh=assert(Store.open(home.."/logic-grid-restore"))
+    assert(Sync.restore(fresh,function()
+        local saved={}
+        for _,p in pairs(puzzles) do
+            local r=store.records[p.id]
+            assert(r.completed and r.marks==p.solution)
+            saved[#saved+1]={puzzle=p,progress={puzzleId=p.id,schemaVersion=1,marks=r.marks,completed=true}}
+        end
+        return saved
+    end)==5)
+end
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)

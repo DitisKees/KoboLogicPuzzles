@@ -308,9 +308,12 @@ section[id], header[id] { scroll-margin-top: 1rem; }
 }
 .panel-heading h2 { font-size: 1.25rem; font-weight: 730; letter-spacing: -.025em; }
 .panel-heading p { margin-top: .25rem; color: var(--muted); font-size: .875rem; line-height: 1.4; }
+.inventory-panel .panel-heading { flex-wrap: wrap; }
 .tabs {
     display: flex;
-    flex: 0 0 auto;
+    flex-wrap: wrap;
+    max-width: 100%;
+    flex: 0 1 auto;
     gap: .12rem;
     background: #ebf0f8;
     border: 1px solid #e5ebf4;
@@ -439,7 +442,8 @@ select:disabled { color: #68758c; }
 .stock-cell[data-tone="met"] .stock-meter { background: #ceeade; }
 .stock-cell[data-tone="met"] .stock-meter > span { background: #38a58e; }
 .stock-cell[data-tone="missing"] .stock-meter { background: #f0ddc2; }
-.no-cell { color: #68778d; }
+.no-cell { color: #68778d; font-size: .75rem; }
+.stock-explanation { margin-top: .35rem; }
 .stock-note {
     color: var(--muted);
     font-size: .8125rem;

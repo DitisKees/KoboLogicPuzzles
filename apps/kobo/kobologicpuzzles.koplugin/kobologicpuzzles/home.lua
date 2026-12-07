@@ -91,14 +91,16 @@ function Home:rebuild(keepScroll)
 
     local title = TitleBar:new{
         width = width, fullscreen = true, title = "Kobo Logic Puzzles",
-        subtitle = self.backup, close_callback = function() self:onClose() end, show_parent = self,
+        subtitle = self.syncStatus or self.backup, close_callback = function() self:onClose() end, show_parent = self,
     }
     local actionStyle = { align = "center", bold = true, border = math.max(1, scale(1)) }
-    local sync = button(self, "Sync now", buttonWidth, self.sync, actionStyle)
+    local sync = button(self, self.syncStatus and "Syncing…" or "Sync now", buttonWidth, self.sync, actionStyle)
+    if self.syncStatus then sync:disableWithoutDimming() end
+    self.titleBar, self.syncButton = title, sync
     local settings = button(self, "Settings", buttonWidth, self.settings, actionStyle)
     sync.id, settings.id = "sync", "settings"
     self.layout = { { sync, settings } }
-    local content = VerticalGroup:new{ align = "left",
+    local header = VerticalGroup:new{ align = "left",
         HorizontalGroup:new{ sync, HorizontalSpan:new{ width = gap }, settings },
     }
     if self.resume then
@@ -106,11 +108,13 @@ function Home:rebuild(keepScroll)
         local label = "Continue  ·  " .. Puzzle.title(record.puzzle)
         local resume = button(self, label, contentWidth, function() self.continueGame(record.puzzle.id) end,
             { id = "continue", bold = true, border = actionStyle.border })
-        content[#content + 1] = VerticalSpan:new{ width = gap }
-        content[#content + 1] = resume
+        header[#header + 1] = VerticalSpan:new{ width = gap }
+        header[#header + 1] = resume
         self.layout[#self.layout + 1] = { resume }
     end
 
+    self.fixedRows = #self.layout
+    local content = VerticalGroup:new{ align = "left" }
     local families = {}
     for _, family in ipairs(Puzzle.families) do
         if #family.games > 0 then families[#families + 1] = family end
@@ -128,13 +132,16 @@ function Home:rebuild(keepScroll)
             end
         end
         for _, row in ipairs(rows) do self.layout[#self.layout + 1] = row end
-        content[#content + 1] = VerticalSpan:new{ width = gap }
+        if first > 1 then content[#content + 1] = VerticalSpan:new{ width = gap } end
         content[#content + 1] = group
     end
 
-    local scrollHeight = math.max(1, height - title:getHeight() - 2 * margin)
+    local scrollHeight = math.max(1, height - title:getHeight() - header:getSize().h - gap - 2 * margin)
     local overflow = math.max(0, content:getSize().h - scrollHeight)
     local scrollWidth = contentWidth + (overflow > 0 and scrollbarWidth or 0)
+    local fixedHeader = HorizontalGroup:new{
+        header, HorizontalSpan:new{ width = scrollWidth - header:getSize().w },
+    }
     self.cropping_widget = ScrollableContainer:new{
         dimen = Geom:new{ w = scrollWidth, h = scrollHeight }, show_parent = self,
         swipe_full_view = false, content,
@@ -147,7 +154,8 @@ function Home:rebuild(keepScroll)
         background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0,
         width = width, height = height,
         VerticalGroup:new{
-            title, VerticalSpan:new{ width = margin }, self.cropping_widget,
+            title, VerticalSpan:new{ width = margin }, fixedHeader,
+            VerticalSpan:new{ width = gap }, self.cropping_widget,
         },
     }
     local x, y = 1, 1
@@ -161,6 +169,17 @@ function Home:rebuild(keepScroll)
     self:moveFocusTo(x, y, self.NOT_UNFOCUS + self.FOCUS_ONLY_ON_NT)
 end
 
+-- Keep feedback visible even during local processing between network requests.
+function Home:setSyncStatus(status)
+    if self.syncStatus == status then return end
+    self.syncStatus = status
+    self.titleBar:setSubTitle(status or self.backup)
+    self.syncButton:setText(status and "Syncing…" or "Sync now", self.syncButton.width)
+    if status then self.syncButton:disableWithoutDimming() else self.syncButton:enable() end
+    UIManager:setDirty(self, "ui", self.syncButton.dimen)
+    UIManager:forceRePaint()
+end
+
 function Home:onScreenResize()
     if self.dimen.w == Screen:getWidth() and self.dimen.h == Screen:getHeight() then return end
     self:rebuild()
@@ -172,7 +191,7 @@ Home.onSetDimensions = Home.onScreenResize
 function Home:onFocusMove(args)
     local handled = FocusManager.onFocusMove(self, args)
     local scroll, item = self.cropping_widget, self:getFocusItem()
-    if not item or not scroll.dimen.y then return handled end
+    if not item or self.selected.y <= self.fixedRows or not scroll.dimen.y then return handled end
     local crop = scroll:getCropRegion()
     if crop.h then
         local top = item.dimen.y - crop.y

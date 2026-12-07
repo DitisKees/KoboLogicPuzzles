@@ -47,6 +47,9 @@ jobs:
       - name: Test the server
         run: dotnet test KoboLogicPuzzles.slnx --configuration Release
 
+      - name: Test the dashboard
+        run: node --test tests/server/dashboard.test.cjs
+
       - name: Build the server image
         shell: bash
         run: |
@@ -65,13 +68,14 @@ jobs:
           container="$(docker run --detach --publish 127.0.0.1::8080 \
             --env CatalogRefresh__Enabled=false --env HashiGeneration__Enabled=false \
             --env SlitherlinkGeneration__Enabled=false --env NurikabeGeneration__Enabled=false \
-            --env TentsGeneration__Enabled=false --env BattleshipsGeneration__Enabled=false \
+            --env TentsGeneration__Enabled=false --env BattleshipsGeneration__Enabled=false --env AkariGeneration__Enabled=false \
             --entrypoint bash "$image" -euc '
               dotnet KoboLogicPuzzles.Server.dll hashi-generate --size 20 --density 10 --seed 00000065
               dotnet KoboLogicPuzzles.Server.dll nurikabe-generate --size 50 --seed 2
               dotnet KoboLogicPuzzles.Server.dll slitherlink-generate --size 15 --tiling compass-dodecagonal --difficulty easy --seed 0123 --compact-loop true --diagnostic true
               dotnet KoboLogicPuzzles.Server.dll placement-generate --game tents --size 50 --seed 2 --require-difficulty true
               dotnet KoboLogicPuzzles.Server.dll placement-generate --game battleships --size 30 --seed 2 --require-difficulty true
+              dotnet KoboLogicPuzzles.Server.dll akari-generate --size 25 --difficulty medium --seed 2
               dotnet KoboLogicPuzzles.Server.dll refresh-extra-collections --source world-at-play
               dotnet KoboLogicPuzzles.Server.dll refresh-extra-collections --source sen-ltd
               cat << "PACK" > /tmp/link-a-pix-smoke.json
@@ -90,6 +94,10 @@ jobs:
           base="http://$(docker port "$container" 8080/tcp)"
           curl -fsS --retry 90 --retry-delay 1 --retry-all-errors --max-time 5 "$base/api/v2/capabilities" \
             | jq -e '.apiVersion == 2 and (.games | index("hashi") != null and index("nurikabe") != null and index("tents") != null and index("battleships") != null and index("link-a-pix") != null)'
+          # Verify newly enabled Hard sizes with the real native executable and exact solver.
+          for size in 45 50; do
+            docker exec "$container" dotnet KoboLogicPuzzles.Server.dll akari-generate --size "$size" --difficulty hard --seed 2 --diagnostic true
+          done
           id="$(curl -fsS "$base/api/v2/puzzles?game=hashi" | jq -er '.puzzles[] | select(.width == 20 and .height == 20) | .id')"
           jq -n --arg id "$id" '{schemaVersion:1,boards:[{puzzleId:$id,completed:false,marks:[{edge:0,count:1,noBridge:false}]}]}' \
             | curl -fsS -H 'Content-Type: application/json' --data-binary @- "$base/api/v2/progress" \
@@ -146,7 +154,7 @@ jobs:
           docker exec "$proxy" caddy validate --config /etc/caddy/Caddyfile
           test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' "$base/api/v2/capabilities")" = 401
           curl -fsS -H 'Host: puzzles.myhome.duckdns.org' -H "Authorization: Bearer $token" "$base/api/v2/capabilities" | jq -e '.apiVersion == 2'
-          for path in / /dashboard /health /index.html /api/v2/dashboard /api/v2/hashi/status /api/v2/future /api/v2/puzzles/invalid/extra; do
+          for path in / /dashboard /health /index.html /api/v2/dashboard /api/v2/hashi/status /api/v2/akari/status /api/v2/future /api/v2/puzzles/invalid/extra; do
             test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' -H "Authorization: Bearer $token" "$base$path")" = 404
           done
           test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Host: puzzles.myhome.duckdns.org' "$base/api/v2/capabilities")" = 404

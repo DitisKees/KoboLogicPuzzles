@@ -79,7 +79,8 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
             PuzzleGame.Nurikabe => Dimensions[..50],
             PuzzleGame.Tents or PuzzleGame.Battleships => Dimensions[..PlacementBoard.MaxDimension],
             PuzzleGame.LinkAPix => Enumerable.Range(1, LinkAPixBoard.MaxDimension).ToArray(),
-            PuzzleGame.Shikaku or PuzzleGame.Shakashaka => Dimensions[..ImportedGrid.MaxDimension],
+            _ when LogicGrid.Games.Contains(kind) => Dimensions[..LogicGrid.MaxDimension],
+            PuzzleGame.Shikaku or PuzzleGame.Shakashaka or PuzzleGame.Akari => Dimensions[..ImportedGrid.MaxDimension],
             PuzzleGame.Galaxies => GalaxiesDimensions,
             _ => Dimensions,
         };
@@ -89,7 +90,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
 
         if (sizeFilter is not null)
         {
-            if (kind is not (PuzzleGame.Hashi or PuzzleGame.Slitherlink or PuzzleGame.Nurikabe or PuzzleGame.Galaxies or PuzzleGame.Tents or PuzzleGame.Battleships or PuzzleGame.LinkAPix or PuzzleGame.Shikaku or PuzzleGame.Shakashaka) || widths is not null || heights is not null ||
+            if (kind is not (PuzzleGame.Hashi or PuzzleGame.Slitherlink or PuzzleGame.Nurikabe or PuzzleGame.Galaxies or PuzzleGame.Tents or PuzzleGame.Battleships or PuzzleGame.LinkAPix or PuzzleGame.Shikaku or PuzzleGame.Shakashaka or PuzzleGame.Akari or PuzzleGame.Masyu or PuzzleGame.Tapa or PuzzleGame.Yajilin or PuzzleGame.Heyawake or PuzzleGame.Fillomino) || widths is not null || heights is not null ||
                 !TrySelect(null, sizeFilter, kind == PuzzleGame.Hashi ? HashiSizes : dimensions, Integer, true, out widths))
                 return null;
             heights = widths;
@@ -172,6 +173,8 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         PuzzleGame.Nonogram => value is "webpbn" or "world-at-play" or "sen-ltd" or "janko" or "grandgames" or ImportedGrid.PuzzleTeam ||
             PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.LinkAPix => LinkSources.Valid(value),
+        _ when LogicGrid.Games.Contains(game) => value is "local" or "janko" or "grandgames" or "puzzlekit" or ImportedGrid.PuzzleTeam || PersonalSource.All.Any(item => item.Slug == value),
+        PuzzleGame.Akari => value is "local" or "janko" or "grandgames" or "puzzlekit" or ImportedGrid.PuzzleTeam or AkariGeneration.Source || PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.Hashi => value is "bridges" or "sen-ltd" or "janko" or "grandgames" or ImportedGrid.PuzzleTeam ||
             PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.FillAPix => Enum.GetValues<FillAPixSource>().Any(source => source.Slug() == value),

@@ -73,7 +73,7 @@ The seven added feeds verify and cache boards in small batches. To start a manua
 
 ## Server dashboard
 
-Open the home server address in a browser to see the dashboard. **Catalog** shows solved and total puzzle counts by game and source. **Refreshes** shows source activity, scan checkpoints, last checks, and publisher pauses. Expand a publisher or filter by game. **Inventory** and **Generation** show stock against targets and each generator’s current attempt and recent outcomes. The dashboard refreshes every 30 seconds while visible.
+Open the home server address in a browser to see the dashboard. **Catalog** shows solved and total puzzle counts by game and source. **Refreshes** shows source activity, scan checkpoints, last checks, and publisher pauses. Expand a publisher or filter by game. **Inventory** and **Generation** show stock against active targets and each generator’s current attempt and recent outcomes. Game and publisher lists are alphabetically ordered; sizes and difficulty tiers retain their natural progression. Inventory distinguishes empty targets from combinations without a target. Catalog totals deduplicate shared content keys, while individual publisher counts may overlap. The dashboard refreshes every 30 seconds while visible.
 
 Generation activity and attempt counts cover the server session. Catalog and stock counts come from the database and survive a restart.
 
@@ -129,6 +129,10 @@ Keep puzzle definitions and progress in persistent storage on the home server so
 
 Verify recovery by saving a partially solved puzzle with fills and crosses, syncing it, then restoring into clean app data. Reopen the restored board and continue playing offline.
 
+## Akari (Light Up)
+
+Akari is available under **Object placement** with verified authored collections (Janko, Puzzle Team, KrazyDad, GrandGames, PuzzleKit and local packs), plus opt-in server generation of Easy, Medium and Hard boards from 25×25 to 50×50. See [Akari generation and imports](apps/server/ImportedGrids/AKARI.md) for supported sizes, difficulty tiers and configuration.
+
 ## Future Android and web play
 
 An Android app or web player can use the same puzzle IDs, catalog, and versioned save format. The Kobo is the only device that edits progress in the first release. When a second client can edit, add per-puzzle revision checks and preserve both versions if the same board was edited on two devices while offline.
@@ -165,6 +169,10 @@ Open **Line drawing → Link-a-Pix** to connect equal numbers and reveal a pictu
 
 ### Publisher-level refresh controls
 
-Use `CatalogRefresh__Sources__<source-id>=false` in the server environment to disable a publisher's automatic and bundled imports across games (for example `CatalogRefresh__Sources__krazydad=false`). The default is true. Existing game-specific refresh switches, personal-source switches, and noncommercial licensing opt-ins remain prerequisites; setting a publisher switch to true does not override them. Restart the backend after editing environment settings. Existing puzzles remain playable, and explicit manual imports remain available.
+Use `CatalogRefresh__Sources__<source-id>=false` in the server environment to disable a publisher's automatic and bundled imports across games (for example `CatalogRefresh__Sources__krazydad=false`). The default is true. Existing game-specific refresh switches, personal-source switches, and noncommercial licensing opt-ins remain prerequisites; setting a publisher switch to true does not override them. Restart the backend after editing environment settings. Existing puzzles remain playable, and explicit manual imports remain available. PuzzleKit supplies Akari, Masyu, Tapa, Yajilin, Heyawake and Fillomino in addition to the existing Slitherlink feed; the new feeds import small, uniquely solvable boards incrementally. Disable them independently with `PuzzleKitCollections__RefreshEnabled=false`. Hashi has a Groups mode: tap an island to emphasize its connected component with thicker black bridges, with all other bridges in light gray, without editing bridges. The status line warns when a group has no available outgoing bridge under the current marks. Masyu and Yajilin also have Groups mode for tracing loop components, with thick black active paths and light-gray inactive paths, and warnings for premature loops or junctions. Tapa and Nurikabe inspect connected black groups (and Nurikabe white islands); Heyawake inspects potentially connected white areas; Fillomino inspects equal-number regions and their sizes. Warnings use current marks only.
 
 The dashboard separates refresh mode from operational status, displays the last attempt and last successful refresh, and persists errors and retry times in SQLite. An interrupted attempt is distinguished from active work after a restart. Counters describe the most recent recorded attempt, where the importer supplies them; existing collection checkpoints are retained. A percentage is shown only when the number of items in the attempt is known. The catalog count is the current stock for the whole source and game, not a per-edition count. The next eligible check is not a guarantee of the exact network request time.
+
+### Collection-first additional logic puzzles
+
+Masyu and Yajilin are in Line drawing; Tapa and Heyawake in Cell shading; Fillomino in Region partitioning. Akari is in Object placement. For existing authored puzzles, enable the optional Janko archive (`ExtraCollections__JankoEnabled=true`, and for personal noncommercial use `ExtraCollections__AllowNonCommercial=true`). Additional sources include Puzzle Team, KrazyDad, GrandGames, and manual PZL/Mindgames archives where compatible. Each imported board must pass its source eligibility and exact uniqueness checks. See [collection formats and limits](apps/server/Collections/README.md#additional-logic-puzzles-collection-first).

@@ -233,7 +233,7 @@ public sealed partial class PuzzleStore
         { Game: PuzzleGame.Galaxies } => ("galaxies_progress", "puzzle_id", id.Value),
         { Game: PuzzleGame.Tents or PuzzleGame.Battleships } => ("placement_progress", "puzzle_id", id.Value),
         { Game: PuzzleGame.LinkAPix } => ("link_a_pix_progress", "puzzle_id", id.Value),
-        { Game: PuzzleGame.Shikaku or PuzzleGame.Shakashaka } => ("imported_grid_progress", "puzzle_id", id.Value),
+        { Game: PuzzleGame.Shikaku or PuzzleGame.Shakashaka or PuzzleGame.Akari or PuzzleGame.Masyu or PuzzleGame.Tapa or PuzzleGame.Yajilin or PuzzleGame.Heyawake or PuzzleGame.Fillomino } => ("imported_grid_progress", "puzzle_id", id.Value),
         _ => throw new ArgumentOutOfRangeException(nameof(id)),
     };
 

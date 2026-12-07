@@ -16,7 +16,7 @@ internal static class GameApi
         if (app.Services.GetRequiredService<RemoteAccess>().Enabled)
             api.RequireAuthorization(RemoteAccess.Policy);
         var management = app.MapGroup("/api/v2");
-        api.MapGet("/capabilities", (HashiGenerationOptions options, SlitherlinkOptions slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, PuzzleStore store) =>
+        api.MapGet("/capabilities", (HashiGenerationOptions options, SlitherlinkOptions slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, AkariGeneration akari, PuzzleStore store) =>
         {
             var sources = store.ListSlitherlinkSources();
             if (slitherlink.Enabled)
@@ -54,6 +54,8 @@ internal static class GameApi
             {
                 var slug = ImportedGrid.Slug(game);
                 var gameSources = Sources(slug);
+                if (game == PuzzleGame.Akari && akari.Enabled && akari.Available)
+                    gameSources.TryAdd(AkariGeneration.Source, new(AkariGeneration.SourceName, "generated"));
                 puzzleSources.Add(slug, gameSources);
                 if (gameSources.Count > 0)
                     games.Add(slug);
@@ -73,6 +75,7 @@ internal static class GameApi
             Dictionary<string, PuzzleSource> Sources(string game) => catalog.Where(row => row.Game == game && (row.Total > 0 || row.Source == "webpbn"))
                 .ToDictionary(row => row.Source, row => new PuzzleSource(row.SourceName, row.SourceKind), StringComparer.Ordinal);
         });
+        management.MapGet("/akari/status", (AkariGeneration akari) => akari.Status());
         management.MapGet("/link-a-pix/status", (LinkAPixCollections collections) => collections.Status());
         management.MapGet("/puzzle-team/status", (PuzzleTeamCollections collections) => collections.Status());
         management.MapGet("/hashi/status", (HashiInventory inventory) => inventory.GetStatus());

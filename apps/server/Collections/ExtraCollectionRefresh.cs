@@ -128,6 +128,8 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             PuzzleGame.Nonogram => ("janko-nonogram", "Nonogramme/", "index-1.htm"),
             PuzzleGame.Shikaku => ("janko-shikaku", "Sikaku/", "index.htm"),
             PuzzleGame.Shakashaka => ("janko-shakashaka", "Shakashaka/", "index.htm"),
+            PuzzleGame.Akari => ("janko-akari", "Akari/", "index.htm"),
+            _ when LogicGrid.Games.Contains(game) => ("janko-" + ImportedGrid.Slug(game), ImportedGrid.Title(game) + "/", "index.htm"),
             _ => throw new ArgumentException("This puzzle type has no Janko feed.", nameof(game)),
         };
         if (allowNonCommercial)
@@ -136,7 +138,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         if (refresh is null)
             return (0, false);
         var (cursor, completedAt) = store.ReadExtraCollectionRefresh(resource);
-        var incremental = ImportedGrid.Games.Contains(game);
+        var incremental = ImportedGrid.ArchiveGames.Contains(game) || LogicGrid.Games.Contains(game) || game == PuzzleGame.Akari;
         if (!force && (incremental || cursor == 0) && time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(completedAt) < Interval)
             return (0, false);
 
@@ -203,7 +205,14 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
             return store.SaveCollectionNonogram(definition);
         }
 
-        if (ImportedGrid.Games.Contains(game))
+        if (LogicGrid.Games.Contains(game) || game == PuzzleGame.Akari)
+        {
+            var (clues, solution) = LogicCollection.DecodeJanko(game, board.Grid, board.Answer, board.Areas);
+            var source = board.Attribution;
+            return ImportedGrid.Store(store, game, board.Width, board.Height, clues, source.Title,
+                new(source.Source, source.SourceName, source.SourceId, source.SourceUrl, source.Author, "archive", source.License), token, solution);
+        }
+        if (ImportedGrid.ArchiveGames.Contains(game))
             return SaveImportedGrid(game, board, token);
 
         var islands = new List<HashiIsland>();
@@ -305,7 +314,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
         var attribution = new PublishedPuzzle("janko", "Janko", id, url.AbsoluteUri, terms.AbsoluteUri, title, author);
         var grid = ReadGrid(game == PuzzleGame.Nonogram ? "solution" : "problem")
             ?? throw new InvalidDataException("Missing puzzle grid.");
-        return new(width, height, grid, game == PuzzleGame.Nonogram ? null : ReadGrid("solution"), attribution);
+        return new(width, height, grid, game == PuzzleGame.Nonogram ? null : ReadGrid("solution"), attribution, game == PuzzleGame.Heyawake ? ReadGrid("areas") : null);
 
         string[]? ReadGrid(string name)
         {
@@ -335,7 +344,7 @@ internal sealed partial class ExtraCollectionRefresh(PuzzleStore store, HttpClie
 
     private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    internal sealed record CollectionBoard(int Width, int Height, string[] Grid, string[]? Answer, PublishedPuzzle Attribution);
+    internal sealed record CollectionBoard(int Width, int Height, string[] Grid, string[]? Answer, PublishedPuzzle Attribution, string[]? Areas = null);
     private sealed record BundledPack(string Source, string SourceName, PuzzleGame Game, string Name, string Url, string License, string Kind);
     private sealed record BundledPuzzle(string Id, string Title, string[] Rows, string[]? Answer = null);
     private sealed record BundledGridPuzzle([property: JsonConverter(typeof(JsonStringEnumConverter<PuzzleGame>))] PuzzleGame Game,
@@ -357,7 +366,8 @@ internal sealed class ExtraCollectionWorker(ExtraCollectionRefresh refresh, Extr
         options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Nonogram, stoppingToken) : Task.CompletedTask,
         options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Hashi, stoppingToken) : Task.CompletedTask,
         options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Shikaku, stoppingToken) : Task.CompletedTask,
-        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Shakashaka, stoppingToken) : Task.CompletedTask);
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunJankoAsync(PuzzleGame.Shakashaka, stoppingToken) : Task.CompletedTask,
+        options.JankoEnabled && activity?.Allowed("janko") != false ? RunLogicCollectionsAsync(stoppingToken) : Task.CompletedTask);
 
     private async Task ImportBundledAsync(CancellationToken token)
     {
@@ -383,6 +393,29 @@ internal sealed class ExtraCollectionWorker(ExtraCollectionRefresh refresh, Extr
                 activity?.Fail(RefreshActivity.Game(game), source, exception, null);
                 logger.LogWarning(exception, "Bundled {Source} {Game} import failed.", source, game);
             }
+        }
+    }
+
+    private async Task RunLogicCollectionsAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            bool more = false;
+            foreach (var game in LogicGrid.Games.Prepend(PuzzleGame.Akari))
+            {
+                try
+                {
+                    var result = await refresh.RefreshJankoAsync(game, options.AllowNonCommercial, false, token, activity);
+                    more |= result.More;
+                    activity?.Finish(RefreshActivity.Game(game), "janko", next: result.More ? TimeSpan.FromMinutes(3) : null);
+                }
+                catch (Exception e) when (!token.IsCancellationRequested)
+                {
+                    activity?.Fail(RefreshActivity.Game(game), "janko", e, TimeSpan.FromHours(1));
+                    logger.LogWarning(e, "Janko {Game} refresh failed.", game);
+                }
+            }
+            await Task.Delay(more ? TimeSpan.FromMinutes(3) : TimeSpan.FromHours(1), time, token);
         }
     }
 

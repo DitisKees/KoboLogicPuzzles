@@ -21,6 +21,12 @@ namespace KoboLogicPuzzles.Server;
 [JsonDerivedType(typeof(LinkAPixDefinition), LinkSources.Game)]
 [JsonDerivedType(typeof(ShikakuDefinition), "shikaku")]
 [JsonDerivedType(typeof(ShakashakaDefinition), "shakashaka")]
+[JsonDerivedType(typeof(AkariDefinition), "akari")]
+[JsonDerivedType(typeof(MasyuDefinition), "masyu")]
+[JsonDerivedType(typeof(TapaDefinition), "tapa")]
+[JsonDerivedType(typeof(YajilinDefinition), "yajilin")]
+[JsonDerivedType(typeof(HeyawakeDefinition), "heyawake")]
+[JsonDerivedType(typeof(FillominoDefinition), "fillomino")]
 public abstract record GamePuzzleDefinition(string Id, int Width, int Height)
 {
     public int SchemaVersion => 1;

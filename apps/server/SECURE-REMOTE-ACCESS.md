@@ -2,9 +2,7 @@
 
 Use this mode before exposing any puzzle API to an untrusted network. The existing LAN-only deployment is unchanged and **must not be forwarded publicly**. Device tokens protect all puzzle downloads (including personal collections), progress and restore. They do not create independent user libraries.
 
-## 1. Prepare and provision
-
-Back up the existing SQLite database/volume using a consistent SQLite backup or stop the container before copying it (include any WAL/SHM files if present). Back up the Kobo data directory separately; exclude `server-credential.json`, any temporary credential file and `server-token.txt` from ordinary backups. Update the server and plugin together. Keep the existing source and generator settings and existing external data volume.
+## 1. Device credentials
 
 Create one 256-bit random token per device on a trusted Linux machine with OpenSSL. Run from a private working directory; do not paste raw tokens into shell history, URLs, Compose files or logs.
 
@@ -23,9 +21,9 @@ To rotate, add a new named digest, restart, provision the new token and verify i
 
 ## 2. Docker networking and server configuration
 
-The standalone [secure Compose example](compose.secure.yaml) uses the same named volume as the LAN example. Do not start a second server against the same SQLite volume. Copy any custom environment settings from your current Compose configuration before migrating.
+The standalone [secure Compose example](compose.secure.yaml) uses an external SQLite volume. Run only one server per data volume. Configure desired source, generator and filter settings using the [LAN Compose example](compose.example.yaml) as a reference.
 
-Create a shared reverse-proxy network (or set `PUZZLE_PROXY_NETWORK` to an existing appropriate network). Connect your existing Caddy container to it persistently through its Compose definition.
+Create a dedicated reverse-proxy network for this server and Caddy (or set `PUZZLE_PROXY_NETWORK` to an existing dedicated network). Connect the separate Caddy container to it persistently through its Compose definition. Both listener ports are reachable by network peers, even without host port publication, so do not attach unrelated applications or management containers.
 
 ```sh
 docker network create puzzle-proxy
@@ -34,9 +32,9 @@ docker compose -f compose.secure.yaml config
 docker compose -f compose.secure.yaml up -d
 ```
 
-Place the digest file beside the Compose file, or set `PUZZLE_TOKEN_FILE` to its absolute path. Set `KOBOLOGICPUZZLES_IMAGE` to the verified release or branch image you intend to run. The server runs as its existing unprivileged user, with all Linux capabilities dropped and no-new-privileges. The default Docker network permits outbound publisher requests; the shared proxy network provides Caddy-to-server access.
+Place the digest file beside the Compose file, or set `PUZZLE_TOKEN_FILE` to its absolute path. Set `KOBOLOGICPUZZLES_IMAGE` to a verified image containing Token mode. The server workflow publishes GHCR images only from `main`; pull-request builds are tested but not published. The server runs as its existing unprivileged user, with all Linux capabilities dropped and no-new-privileges. The default Docker network permits outbound publisher requests; the shared proxy network provides Caddy-to-server access.
 
-Token mode uses two distinct listener ports. `8080` is the client API only (authenticated, no management/static/health routes); `8081` is a private management listener (dashboard, status and health; no client routes). The example does not publish 8080, and publishes 8081 **only on host loopback** for administration via SSH. Use `ssh -L 8081:127.0.0.1:8081 your-omv-host`, then open `http://localhost:8081/`. The management listener is intentionally LAN/trusted-admin-network based, not authenticated by device tokens. Do not route it on a public virtual host or expose it to untrusted Docker peers. An optional LAN-only reverse proxy is possible but must have an independently enforced firewall/listener boundary; private DNS alone is not protection.
+Token mode uses two distinct listener ports. `8080` is the client API only (authenticated, no management/static/health routes); `8081` is an unauthenticated private management listener (dashboard, status and health; no client routes). The example does not publish 8080, and publishes 8081 **only on host loopback** for administration via SSH. Use `ssh -L 8081:127.0.0.1:8081 your-omv-host`, then open `http://localhost:8081/`. The management listener is intentionally LAN/trusted-admin-network based, not authenticated by device tokens. Do not route it on a public virtual host or expose it to untrusted Docker peers. An optional LAN-only reverse proxy is possible but must have an independently enforced firewall/listener boundary; private DNS alone is not protection.
 
 Settings:
 
@@ -54,7 +52,7 @@ A configured token file with LAN mode is rejected instead of silently disabling 
 
 ## 3. Caddy, DNS and HTTPS
 
-Use the **official Caddy image**, no DNS module or custom build required. [Caddyfile.secure.example](Caddyfile.secure.example) provides an exact method/path allowlist. Replace the illustrative hostname with your public DNS name (for example `puzzles.myhome.duckdns.org`) and import the site block into your existing Caddyfile. Do not add a blanket proxy for the API, static files or management listener. Validate with `caddy validate --config /etc/caddy/Caddyfile` before reload.
+Use a separate Caddy container, such as an existing official Caddy Docker image deployment. Caddy is not bundled in the server image; no custom Caddy build, DNS module or external authentication service is required for this configuration. [Caddyfile.secure.example](Caddyfile.secure.example) provides an exact method/path allowlist. Replace the illustrative hostname with your public DNS name (for example `puzzles.myhome.duckdns.org`) and import the site block into your existing Caddyfile. Do not add a blanket proxy for the API, static files or management listener. Validate with `caddy validate --config /etc/caddy/Caddyfile` before reload.
 
 Use a public A record pointing to your router, and an AAAA record only if the IPv6 firewall and routing are configured correctly. DuckDNS nested names may already resolve to your registered address; check public resolution. Caddy issues individual public certificates automatically with HTTP-01/TLS-ALPN-01 (depending on port availability), no wildcard required. Forward only the existing Caddy ports (TCP 443 and TCP 80 if needed for validation/redirect). Never forward 8080/8081. If your ISP uses CGNAT, public inbound access may not be possible; solve that separately before exposing anything.
 
@@ -70,10 +68,9 @@ Select API access token → Import from USB file after copying `server-token.txt
 
 - Keep router access closed until the server, Caddy and Kobo have been tested locally.
 - With curl, check HTTPS capabilities without a token returns 401; incorrect/revoked tokens also return 401. Use a valid token securely (e.g. a protected curl config file, not shell history) and verify capabilities returns 200. No redirects should be necessary.
-- Verify /, /dashboard, /health, /api/v2/dashboard, /api/v2/hashi/status, unknown paths and wrong methods are denied by the public Caddy host, even with a valid token. Check both IPv4 and IPv6 and ensure direct 8080/8081 access is impossible externally.
+- Verify /, /dashboard, /health, /api/v2/dashboard, /api/v2/hashi/status, /api/v2/akari/status, unknown paths and wrong methods are denied by the public Caddy host, even with a valid token. Check both IPv4 and IPv6 and ensure direct 8080/8081 access is impossible externally.
 - Test local Pi-hole resolution and the real Kobo with Wi-Fi; sync multiple games, download, play offline, sync progress, and restore into a clean test data directory. Verify existing progress, revision conflicts and updater continue working. Test invalid token and invalid certificate failure; never disable certificate verification.
 - Test again from an external mobile hotspot, using exactly the same URL. Revoke a test device token and verify it stops working after restart.
 - Observe rate limits/timeouts and check that normal large-board syncs work. Do not enable public exposure until these checks pass. Keep the backend and Caddy updated and maintain SQLite backups.
-- Rollback: **remove public routing/forwarding first**, then revert to the old LAN-only server/plugin if necessary. Restore backups only if needed; avoid discarding newer puzzle progress.
 
 An authenticated device can modify shared progress and download all licensed collections. Only authorize your own devices. Protect the management network and proxy configuration; TLS terminates at Caddy and traffic on the dedicated backend network is trusted.

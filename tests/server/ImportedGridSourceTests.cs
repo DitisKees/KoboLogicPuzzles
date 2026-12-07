@@ -26,7 +26,7 @@ public sealed class ImportedGridSourceTests
         await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
         using var http = app.GetTestClient();
         var capabilities = await http.GetFromJsonAsync<JsonElement>("/api/v2/capabilities");
-        foreach (var game in ImportedGrid.Games)
+        foreach (var game in ImportedGrid.ArchiveGames)
         {
             var slug = ImportedGrid.Slug(game);
             Assert.Contains(slug, capabilities.GetProperty("games").EnumerateArray().Select(item => item.GetString()));
@@ -52,13 +52,19 @@ public sealed class ImportedGridSourceTests
     }
 
     [Theory]
-    [InlineData(PuzzleGame.Shikaku, "Sikaku", "sikaku", "2 - 4\n- - -", "1 2 2\n1 2 2")]
-    [InlineData(PuzzleGame.Shakashaka, "Shakashaka", "shakashaka", "1 - -\nx - -", "- nw ne\n- sw se")]
+    [InlineData(PuzzleGame.Shikaku, "Sikaku", "sikaku", "2 - 4\n- - -", "1 2 2\n1 2 2", 3, 2, null)]
+    [InlineData(PuzzleGame.Shakashaka, "Shakashaka", "shakashaka", "1 - -\nx - -", "- nw ne\n- sw se", 3, 2, null)]
+    [InlineData(PuzzleGame.Masyu, "Masyu", "masyu", "b w b\nw - w\nb w b", "se ew sw\nns - ns\nne ew nw", 3, 3, null)]
+    [InlineData(PuzzleGame.Tapa, "Tapa", "tapa", "3 -\n- -", "- x\nx x", 2, 2, null)]
+    [InlineData(PuzzleGame.Yajilin, "Yajilin", "yajilin", "- - -\n- 0n -\n- - -", "se ew sw\nns - ns\nne ew nw", 3, 3, null)]
+    [InlineData(PuzzleGame.Heyawake, "Heyawake", "heyawake", "1 0\n0 0", "x -\n- -", 2, 2, "a b\nc d")]
+    [InlineData(PuzzleGame.Fillomino, "Fillomino", "fillomino", "3 3\n3 -", "3 3\n3 1", 2, 2, null)]
+    [InlineData(PuzzleGame.Akari, "Akari", "akari", "- - 0 - -", "o - 0 - o", 5, 1, null)]
     public async Task JankoImportsLicensedBoardsAndDoesNotRefetchCheckedPages(PuzzleGame game, string directory,
-        string kind, string clues, string solution)
+        string kind, string clues, string solution, int width, int height, string? areas)
     {
         using var database = new TestDatabase();
-        using var handler = new JankoFeed(directory, kind, clues, solution);
+        using var handler = new JankoFeed(directory, kind, clues, solution, width, height, areas);
         using var http = new HttpClient(handler);
         var refresh = new ExtraCollectionRefresh(database.Store, http, TimeProvider.System, NullLogger<ExtraCollectionRefresh>.Instance);
         Assert.Equal((0, false), await refresh.RefreshJankoAsync(game, false, false, default));
@@ -97,6 +103,9 @@ public sealed class ImportedGridSourceTests
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
+            Write("akari.pyw", "2,2,20,1,7,0,5");
+            Write("masyu_data.py", "100,3,3,N,A,H,D,S,D,Q,A,K");
+            Write("fillomino.pyw", "56,2,2,-3,-3,-3,1");
             Write("shikaku.pyw", "30,3,2,2,0,4,0,0,0");
             Write("shakashaka_data.py", "31, 3, 2, -2,2,1,5,3,4\n");
 
@@ -115,9 +124,15 @@ public sealed class ImportedGridSourceTests
         Assert.Equal(new int?[] { 2, 0, 4, 0, 0, 0 }, boards[0].Clues);
         Assert.Equal(new int?[] { 1, null, null, -1, null, null }, boards[1].Clues);
         Assert.Equal(".12.43", boards[1].Solution);
+        Assert.Equal(new int?[] { 1, -2, 0, -2 }, boards[2].Clues);
+        Assert.Equal(".#.x", boards[2].Solution);
+        Assert.Equal(new int?[] { 2,1,2,1,0,1,2,1,2 }, boards[3].Clues);
+        Assert.Equal("6ac5.53a9", boards[3].Solution);
+        Assert.Equal(new int?[] { 3,3,3,0 }, boards[4].Clues);
+        Assert.Equal("3331", boards[4].Solution);
     }
 
-    private sealed class JankoFeed(string directory, string game, string clues, string solution) : HttpMessageHandler
+    private sealed class JankoFeed(string directory, string game, string clues, string solution, int width, int height, string? areas) : HttpMessageHandler
     {
         internal int BoardRequests { get; private set; }
 
@@ -136,12 +151,13 @@ public sealed class ImportedGridSourceTests
                 <script type="application/x-janko">
                 [begin]
                 puzzle {{game}}
-                rows 2
-                cols 3
+                rows {{height}}
+                cols {{width}}
                 [problem]
                 {{clues}}
                 [solution]
                 {{solution}}
+                {{(areas is null ? "" : "[areas]\n" + areas)}}
                 [end]
                 </script>
                 """;

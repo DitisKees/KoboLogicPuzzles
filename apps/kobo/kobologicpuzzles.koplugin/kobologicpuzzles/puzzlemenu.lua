@@ -39,7 +39,8 @@ function PuzzleMenu.details(metadata, game, author)
     local source = Puzzle.sourceLabel(game, metadata.source, metadata.sourceName, metadata.sourceKind)
     if Puzzle.isImportedGrid(game) then
         local attribution = metadata.attributions and metadata.attributions[1]
-        source = attribution and attribution.sourceName
+        source = attribution and Puzzle.sourceLabel(game, attribution.source, attribution.sourceName,
+            attribution.cadence == "generated" and "generated" or "collection")
         author = author or attribution and attribution.author
     end
     if game == "hashi" or game == "nurikabe" or game == "galaxies" or game == "link-a-pix"

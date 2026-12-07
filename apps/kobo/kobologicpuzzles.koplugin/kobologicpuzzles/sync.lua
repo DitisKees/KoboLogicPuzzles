@@ -376,7 +376,7 @@ function Sync.run(store, request, games)
             batch[#batch + 1] = dirty[i]
             encoded[#encoded + 1] = Puzzle.encodeProgress(dirty[i])
         end
-        local receipt, err = request("POST", "/progress", { schemaVersion = 1, boards = encoded })
+        local receipt, err = request("POST", "/progress", { schemaVersion = 1, boards = encoded }, "Backing up puzzle progress…")
         if not receipt then return result, err end
         if games.progressSync then
             local ok, saveError = acknowledgeBatch(store, request, batch, receipt, result)

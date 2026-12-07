@@ -58,6 +58,9 @@ public sealed class CatalogDeduplicationTests
         Assert.Equal(duplicate, Assert.Single(solvedPage.Puzzles).Id);
         Assert.Null(solvedPage.NextBeforeId);
         var dashboard = await http.GetFromJsonAsync<JsonElement>("/api/v2/dashboard");
+        var distinct = dashboard.GetProperty("distinctCatalog").GetProperty(game);
+        Assert.Equal(2, distinct.GetProperty("total").GetInt32());
+        Assert.Equal(1, distinct.GetProperty("solved").GetInt32());
         var dashboardSources = dashboard.GetProperty("catalog").EnumerateArray()
             .Where(row => row.GetProperty("game").GetString() == game)
             .ToDictionary(row => row.GetProperty("source").GetString()!);
