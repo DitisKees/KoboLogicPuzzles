@@ -32,6 +32,7 @@ local UpdateArchive = require("kobologicpuzzles/updatearchive")
 local Viewport = require("kobologicpuzzles/viewport")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
+local _ = require("gettext")
 
 local LogicPuzzles = WidgetContainer:extend{ name = "kobologicpuzzles", is_doc_only = false }
 local gameWidgets = { nonogram = Game, hashi = HashiGame, ["fill-a-pix"] = FillAPixGame, slitherlink = SlitherlinkGame, nurikabe = NurikabeGame, galaxies = GalaxiesGame,
@@ -686,23 +687,50 @@ function LogicPuzzles:gameSettings(game)
     UIManager:show(dialog)
 end
 
-function LogicPuzzles:updateRequest(message, task, onResult)
-    if self.busy then return end
-    -- KOReader's Wi-Fi prompt runs its connection callback before closing the
-    -- confirmation dialog. A failed connection can leave a timeout over that
-    -- dialog. Updates are optional and can safely be retried once connected.
-    if not NetworkMgr:isConnected() then
-        return notice("Connect to Wi-Fi with internet access in KOReader, then try updating again.")
+-- Keep KOReader's network policy and power saving, but avoid starting a
+-- blocking Wi-Fi connection inside its confirmation button callback.
+function LogicPuzzles:runWhenConnected(operation)
+    if self.busy or NetworkMgr.pending_connection then return end
+    if NetworkMgr:isConnected() then
+        return NetworkMgr:runWhenConnected(operation)
     end
-    self.busy = true
-    Trapper:wrap(function()
-        local ok, completed, result, err = pcall(Trapper.dismissableRunInSubprocess, Trapper, task, message)
-        self.busy = false
-        if not ok then
-            notice("The plugin update could not finish.")
-        elseif completed then
-            onResult(result, err)
-        end
+    local function connected()
+        -- Let KOReader finish closing its connection widgets and updating its
+        -- network state before launching the cancellable HTTP operation.
+        UIManager:nextTick(function()
+            if not self.busy and NetworkMgr:isConnected() then operation() end
+        end)
+    end
+    local policy = G_reader_settings:readSetting("wifi_enable_action")
+    if policy == "turn_on" or policy == "ignore" then
+        return NetworkMgr:runWhenConnected(connected)
+    end
+    UIManager:show(ConfirmBox:new{
+        text = _("Do you want to turn on Wi-Fi?"),
+        ok_text = _("Turn on"),
+        ok_callback = function()
+            -- ConfirmBox closes itself after ok_callback returns.
+            UIManager:nextTick(function()
+                if self.busy or NetworkMgr.pending_connection then return end
+                NetworkMgr:turnOnWifiAndWaitForConnection(connected)
+            end)
+        end,
+    })
+end
+
+function LogicPuzzles:updateRequest(message, task, onResult)
+    self:runWhenConnected(function()
+        if self.busy then return end
+        self.busy = true
+        Trapper:wrap(function()
+            local ok, completed, result, err = pcall(Trapper.dismissableRunInSubprocess, Trapper, task, message)
+            self.busy = false
+            if not ok then
+                notice("The plugin update could not finish.")
+            elseif completed then
+                onResult(result, err)
+            end
+        end)
     end)
 end
 
@@ -739,7 +767,7 @@ end
 function LogicPuzzles:online(operation, showSyncProgress)
     if self.busy then return end
     if self.store.settings.server == "" then return self:editServer() end
-    NetworkMgr:runWhenConnected(function()
+    self:runWhenConnected(function()
         if self.busy then return end
         self.busy = true
         local server = self.store.settings.server
