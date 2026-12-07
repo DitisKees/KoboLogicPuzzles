@@ -1015,15 +1015,40 @@ local function testUpdateConnectionUI()
     local network = require("ui/network/manager")
     local trapper = require("ui/trapper")
     local originalConnected, originalRun = network.isConnected, network.runWhenConnected
+    local originalTurn, originalTick = network.turnOnWifiAndWaitForConnection, UI.nextTick
     local originalWrap, originalTask = trapper.wrap, trapper.dismissableRunInSubprocess
+    local originalPolicy = G_reader_settings:readSetting("wifi_enable_action")
     local plugin = dofile(pluginRoot .. "/main.lua"):new{
         ui = { menu = { registerToMainMenu = function() end } },
         store = assert(Store.open(home .. "/update-connection")),
         path = pluginRoot,
     }
-    local connected, calls = false, 0
+    local connected, calls, attempts = false, 0, 0
+    local queue, connectionSucceeds, prompt = {}, false, nil
+    G_reader_settings:saveSetting("wifi_enable_action", "prompt")
     network.isConnected = function() return connected end
-    network.runWhenConnected = function() error("Updates must not open the Wi-Fi confirmation") end
+    UI.nextTick = function(_, callback) queue[#queue + 1] = callback end
+    local function tick()
+        local callback = table.remove(queue, 1)
+        assert(callback)
+        callback()
+    end
+    network.turnOnWifiAndWaitForConnection = function(_, callback)
+        assert(not prompt or UI:getTopmostVisibleWidget() ~= prompt,
+            "Wi-Fi activation must wait until its confirmation has closed")
+        attempts = attempts + 1
+        if connectionSucceeds then
+            connected = true
+            callback()
+        end
+    end
+    network.runWhenConnected = function(_, callback)
+        if connected then callback()
+        else
+            assert(G_reader_settings:readSetting("wifi_enable_action") ~= "prompt")
+            network:turnOnWifiAndWaitForConnection(callback)
+        end
+    end
     trapper.wrap = function(_, callback) callback() end
     local mode = "success"
     trapper.dismissableRunInSubprocess = function(_, task)
@@ -1040,16 +1065,28 @@ local function testUpdateConnectionUI()
             assert(not plugin.busy and not result and err == "simulated GitHub timeout")
         end)
     end
+    local function accept()
+        prompt = UI:getTopmostVisibleWidget()
+        assert(prompt.text == require("gettext")("Do you want to turn on Wi-Fi?"))
+        prompt.ok_callback()
+        assert(#queue == 1 and not plugin.busy)
+        UI:close(prompt)
+        tick()
+    end
     plugin:checkPluginUpdate()
-    assert(not plugin.busy and calls == 0)
-    assert(UI:getTopmostVisibleWidget().text:find("Connect to Wi-Fi", 1, true))
-    UI:close(UI:getTopmostVisibleWidget())
+    prompt = UI:getTopmostVisibleWidget()
+    assert(prompt.text == require("gettext")("Do you want to turn on Wi-Fi?"))
+    prompt.cancel_callback()
+    UI:close(prompt)
+    assert(not plugin.busy and calls == 0 and attempts == 0 and #queue == 0)
     plugin:installPluginUpdate({})
-    assert(not plugin.busy and calls == 0)
-    assert(UI:getTopmostVisibleWidget().text:find("Connect to Wi-Fi", 1, true))
-    UI:close(UI:getTopmostVisibleWidget())
-    connected = true
+    accept()
+    assert(not plugin.busy and calls == 0 and attempts == 1 and #queue == 0)
     request()
+    connectionSucceeds = true
+    accept()
+    assert(not plugin.busy and calls == 0 and attempts == 2)
+    tick()
     assert(not plugin.busy and calls == 1)
     mode = "cancel"
     request()
@@ -1062,7 +1099,32 @@ local function testUpdateConnectionUI()
     mode = "success"
     request()
     assert(not plugin.busy and calls == 2)
+    -- Automatic activation follows KOReader's setting without prompting.
+    connected = false
+    G_reader_settings:saveSetting("wifi_enable_action", "turn_on")
+    request()
+    assert(attempts == 3 and calls == 2)
+    tick()
+    assert(calls == 3 and not plugin.busy)
+    -- Home-server operations use the same connection path.
+    connected = false
+    G_reader_settings:saveSetting("wifi_enable_action", "prompt")
+    assert(plugin.store:updateSettings({ server = "http://example.test:8080" }))
+    local originalRequest = API.request
+    API.request = function()
+        assert(plugin.busy)
+        return { apiVersion = 2, schemaVersion = 1, games = { "nonogram" } }
+    end
+    local synced = false
+    plugin:online(function() synced = true end)
+    accept()
+    assert(not synced)
+    tick()
+    assert(synced and not plugin.busy)
+    API.request = originalRequest
+    G_reader_settings:saveSetting("wifi_enable_action", originalPolicy)
     network.isConnected, network.runWhenConnected = originalConnected, originalRun
+    network.turnOnWifiAndWaitForConnection, UI.nextTick = originalTurn, originalTick
     trapper.wrap, trapper.dismissableRunInSubprocess = originalWrap, originalTask
 end
 
