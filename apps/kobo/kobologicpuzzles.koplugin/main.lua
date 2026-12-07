@@ -159,6 +159,7 @@ function LogicPuzzles:libraryItems(game)
                 details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
                 mandatory = game == "slitherlink" and string.format("%d cells  %s", puzzle.metadata.faceCount, progressLabel)
                     or string.format("%d×%d  %s", puzzle.width, puzzle.height, progressLabel),
+                displayProfile = self.store.settings.displayProfile,
                 preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or game == "shakashaka" or game == "akari" or Puzzle.isLogicGrid(game) or Puzzle.isPlacement(game)) and record,
                 callback = function()
                     local current = self.store.records[puzzle.id]

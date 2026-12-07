@@ -1,3 +1,4 @@
+local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local ConfirmBox = require("ui/widget/confirmbox")
 local Game = require("kobologicpuzzles/game")
@@ -20,6 +21,25 @@ function LinkGame:init()
     if self.wasComplete and not self.record.marks then self.pendingSave = true end
 end
 
+function LinkGame:colorAnchor()
+    local path = self.board.stroke and self.board.stroke.path or self.active and self.board.paths[self.active]
+    return path and path[1] or self.active
+end
+
+function LinkGame:activePath(index)
+    local anchor = self:colorAnchor()
+    local path = self.board.paths[index]
+    return anchor and (index == anchor or (path and path[1] == anchor))
+end
+
+function LinkGame:paintTo(bb)
+    self:ensureDisplay()
+    local anchor = self.display.color and self:colorAnchor()
+    if self.paintedAnchor ~= anchor then self.frame = nil end
+    self.paintedAnchor = anchor
+    Game.paintTo(self, bb)
+end
+
 function LinkGame:paintCell(bb, mark, r, c, full, index, style)
     Game.paintCell(self, bb, ".", r, c, full)
     local l = self.layout
@@ -36,12 +56,15 @@ function LinkGame:paintCell(bb, mark, r, c, full, index, style)
     elseif style == "path" then
         local mask = tonumber(mark, 16)
         local cx, cy = x + math.floor(s / 2), y + math.floor(s / 2)
-        local t = math.max(2, math.floor(s / 7))
+        local active = self.display.color and self:activePath(index)
+        local t = math.max(2, math.floor(s / (active and 4 or 7)))
+        local color = self.display.color and self.palette.groupActive or BB.COLOR_GRAY_6
+        if self.display.color and self:colorAnchor() and not active then color = self.palette.groupInactive end
         local dx, dy = cx - math.floor(t / 2), cy - math.floor(t / 2)
-        if bit.band(mask, 1) ~= 0 then bb:paintRect(dx, y + 2, t, dy + t - y - 2, BB.COLOR_GRAY_6) end
-        if bit.band(mask, 2) ~= 0 then bb:paintRect(dx, dy, x + s - dx, t, BB.COLOR_GRAY_6) end
-        if bit.band(mask, 4) ~= 0 then bb:paintRect(dx, dy, t, y + s - dy, BB.COLOR_GRAY_6) end
-        if bit.band(mask, 8) ~= 0 then bb:paintRect(x + 2, dy, dx + t - x - 2, t, BB.COLOR_GRAY_6) end
+        if bit.band(mask, 1) ~= 0 then Drawing.rect(bb, dx, y + 2, t, dy + t - y - 2, color) end
+        if bit.band(mask, 2) ~= 0 then Drawing.rect(bb, dx, dy, x + s - dx, t, color) end
+        if bit.band(mask, 4) ~= 0 then Drawing.rect(bb, dx, dy, t, y + s - dy, color) end
+        if bit.band(mask, 8) ~= 0 then Drawing.rect(bb, x + 2, dy, dx + t - x - 2, t, color) end
     elseif mark == "x" then
         bb:paintRect(x + math.floor(s / 3), y + math.floor(s / 2), math.max(2, math.floor(s / 3)), 2, BB.COLOR_GRAY_6)
     end
@@ -52,11 +75,14 @@ function LinkGame:paintCell(bb, mark, r, c, full, index, style)
             bb:paintRect(x + p, y + p, s - 2 * p, s - 2 * p, BB.COLOR_GRAY_D)
         end
         Game.paintText(bb, tostring(clue), self.gridClueFace, region, BB.COLOR_BLACK)
+        if self.display.color and self:activePath(index) then
+            Drawing.border(bb, x+2, y+2, s-3, s-3, math.max(1, math.floor(s/12)), self.palette.selection)
+        end
     end
 end
 
 function LinkGame:paintOverview(bb)
-    if not self.board:isComplete() then return Game.paintOverview(self, bb) end
+    if not self.board:isComplete() and not self.display.color then return Game.paintOverview(self, bb) end
     local x, y, scale = self.layout:overview()
     local board = self.board
     for row = 0, board.height - 1 do
@@ -64,12 +90,19 @@ function LinkGame:paintOverview(bb)
         if bottom > top then
             for col = 0, board.width - 1 do
                 local left, right = math.floor(col * scale), math.floor((col + 1) * scale)
-                if right > left and board.clueStates[board:index(row + 1, col + 1)] == "ink" then
-                    bb:paintRect(x + left, y + top, right - left, bottom - top, BB.COLOR_BLACK)
+                if right > left then
+                    local index=board:index(row+1,col+1)
+                    local style=board.clueStates[index]
+                    local color=style=="ink" and BB.COLOR_BLACK
+                    if style=="path" and self.display.color then
+                        color=self:colorAnchor() and not self:activePath(index) and self.palette.groupInactive or self.palette.groupActive
+                    elseif not board:isComplete() and board.clues[index] and not color then color=BB.COLOR_LIGHT_GRAY end
+                    if color then Drawing.rect(bb,x+left,y+top,right-left,bottom-top,color) end
                 end
             end
         end
     end
+    if not board:isComplete() then self:paintOverviewFrame(bb,x,y,scale) end
 end
 
 function LinkGame:statusText()
@@ -85,8 +118,13 @@ function LinkGame:statusText()
 end
 
 function LinkGame:refreshStatus()
+    if self.display.color and self.paintedAnchor ~= self:colorAnchor() then
+        self.frame=nil
+        self:requestRefresh("ui")
+        return
+    end
     local l = self.layout
-    UIManager:setDirty(self, "ui", Geom:new{ x = l.pad, y = l.footerY - l.status, w = l.width - 2 * l.pad, h = l.status })
+    self:requestRefresh("ui", Geom:new{ x = l.pad, y = l.footerY - l.status, w = l.width - 2 * l.pad, h = l.status })
 end
 
 function LinkGame:markAt(row, col)
@@ -96,6 +134,7 @@ end
 function LinkGame:beginMotion(start, multi)
     self.active, self.board.feedback = nil, nil
     Game.beginMotion(self, start, multi)
+    if self.display.color then self:refreshStatus() end
 end
 
 function LinkGame:edgeOrigin()
@@ -199,7 +238,10 @@ function LinkGame:checkSolution()
 end
 
 function LinkGame:onButton(action)
-    if action ~= "draw" then self.active, self.board.feedback = nil, nil end
+    if action ~= "draw" then
+        self.active, self.board.feedback = nil, nil
+        if self.display.color then self:refreshStatus() end
+    end
     if action == "rules" then
         UIManager:show(InfoMessage:new{ text = "Connect equal numbers through exactly that many cells, including both ends. "
             .. "Drag along rows and columns or tap to extend. Backtrack to shorten a path, or hold a path to clear it. "

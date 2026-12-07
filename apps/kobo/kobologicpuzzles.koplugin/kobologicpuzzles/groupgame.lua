@@ -1,8 +1,8 @@
+local GroupColors = require("kobologicpuzzles/groupcolors")
 local BB = require("ffi/blitbuffer")
 local Connectivity = require("kobologicpuzzles/connectivity")
 local FillAPixGame = require("kobologicpuzzles/fillapixgame")
 local Game = require("kobologicpuzzles/game")
-local UIManager = require("ui/uimanager")
 
 local GroupGame = FillAPixGame:extend{}
 
@@ -22,13 +22,24 @@ function GroupGame:groupAt(index)
     return self.groupGraph and self.groupGraph.byCell[index]
 end
 
+function GroupGame:allLoopGroups()
+    return self.loop and self.display and self.display.color and self.mode=="groups" and self.allGroups
+end
+
+function GroupGame:loopColor(group)
+    return GroupColors.line(self.palette, group, self:activeGroup(), self:allLoopGroups(), self.loopColors, BB.COLOR_GRAY_D)
+end
+
 function GroupGame:onButton(action)
     if action=="groups" then
-        if self.mode=="groups" then self.mode=self.previousGroupMode or self.defaultMode or "fill"
-        else self.previousGroupMode, self.mode=self.mode, "groups" end
+        self:ensureDisplay()
+        local inspecting, all=GroupColors.next(self.mode=="groups", self.allGroups, self.loop and self.display.color)
+        if not inspecting then self.mode=self.previousGroupMode or self.defaultMode or "fill"
+        elseif self.mode~="groups" then self.previousGroupMode, self.mode=self.mode, "groups" end
+        self.allGroups=all
         self.groupAnchor=nil
         self.frame=nil
-        UIManager:setDirty(self,"ui")
+        self:requestRefresh("ui")
         return true
     end
     local before=self.mode
@@ -36,7 +47,7 @@ function GroupGame:onButton(action)
     if before=="groups" and self.mode~="groups" then
         self.groupAnchor=nil
         self.frame=nil
-        UIManager:setDirty(self,"ui")
+        self:requestRefresh("ui")
     end
     return result
 end
@@ -47,7 +58,7 @@ function GroupGame:paintTap(row,col,double)
     local i=(row-1)*self.board.width+col
     self.groupAnchor=self.groupAnchor~=i and self:groupAt(i) and i or nil
     self.frame=nil
-    UIManager:setDirty(self,"ui")
+    self:requestRefresh("ui")
 end
 
 function GroupGame:markAt(row,col)
@@ -57,11 +68,17 @@ end
 
 function GroupGame:changed(changes,refreshAll)
     if changes then self:connectivity() end
-    Game.changed(self,changes,refreshAll or self.mode=="groups")
+    Game.changed(self,changes,refreshAll or self.mode=="groups" or (self.loop and self.display.color))
 end
 
 function GroupGame:paintTo(bb)
-    self:connectivity()
+    self:ensureDisplay()
+    local graph=self:connectivity()
+    if self:allLoopGroups() then
+        local anchors={}
+        for _, group in ipairs(graph.groups) do anchors[group]=group.cells[1] end
+        self.loopColors=GroupColors.prepare(self, graph, anchors, self.palette)
+    else self.loopColors=nil end
     Game.paintTo(self,bb)
 end
 
@@ -73,7 +90,11 @@ function GroupGame:statusText()
         if active and active.invalid and active.target then return "Warning: "..Connectivity.describe(active,self.board.puzzle.game) end
         return graph.warning
     end
-    if self.mode=="groups" then return Connectivity.describe(self:activeGroup(),self.board.puzzle.game) end
+    if self.mode=="groups" then
+        local active=self:activeGroup()
+        if self:allLoopGroups() and not active then return "All groups · tap a line · Groups to exit" end
+        return (self.loop and self.display.color and active and "Group "..active.cells[1].." · " or "")..Connectivity.describe(active,self.board.puzzle.game)
+    end
     return Game.statusText(self)
 end
 
@@ -92,7 +113,7 @@ end
 
 function GroupGame:paintOverview(bb)
     local selected=self:activeGroup()
-    if not selected then return Game.paintOverview(self,bb) end
+    if not selected and not (self.loop and self.display.color) then return Game.paintOverview(self,bb) end
     local l,board=self.layout,self.board
     local x,y,cell=l:overview()
     for i,mark in ipairs(board.cells) do
@@ -101,19 +122,16 @@ function GroupGame:paintOverview(bb)
         local w,h=math.floor((col+1)*cell)-left,math.floor((row+1)*cell)-top
         local group=self:groupAt(i)
         if w>0 and h>0 and group then
-            local color=group==selected and BB.COLOR_BLACK or BB.COLOR_GRAY_D
+            local color=group.kind=="loop" and self:loopColor(group) or group==selected and BB.COLOR_BLACK or BB.COLOR_GRAY_D
             if group.kind=="loop" then
                 local v=tonumber(mark,16) or 0
-                local t=math.max(1,math.floor(math.min(w,h)*(group==selected and .28 or .14)))
-                local cx,cy=math.floor(w/2),math.floor(h/2)
-                local a=math.floor(t/2)
-                if v%2==1 then bb:paintRect(x+left+cx-a,y+top,t,cy+1,color) end
-                if math.floor(v/2)%2==1 then bb:paintRect(x+left+cx,y+top+cy-a,w-cx,t,color) end
-                if math.floor(v/4)%2==1 then bb:paintRect(x+left+cx-a,y+top+cy,t,h-cy,color) end
-                if math.floor(v/8)%2==1 then bb:paintRect(x+left,y+top+cy-a,cx+1,t,color) end
+                GroupColors.paintMask(bb,x+left,y+top,w,h,v,color,group==selected)
             else
                 bb:paintRect(x+left,y+top,w,h,color)
             end
+        elseif w>0 and h>0 and self.loop and self.display.color then
+            local overview=board:getOverviewMark(row+1,col+1)
+            if overview~="." then bb:paintRect(x+left,y+top,w,h,overview=="#" and BB.COLOR_BLACK or BB.COLOR_LIGHT_GRAY) end
         end
     end
     self:paintOverviewFrame(bb,x,y,cell)

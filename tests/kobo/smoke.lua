@@ -4084,6 +4084,92 @@ do
     hg:requestRefresh("fast")
     UI.setDirty = oldSetDirty
     assert(requestedMode == "ui" and not requestedDither)
+    local GroupColors = require("kobologicpuzzles/groupcolors")
+    local assigned = GroupColors.assign({1,9,17},8)
+    assert(assigned[1]~=assigned[9] and assigned[9]~=assigned[17])
+    local merged = GroupColors.assign({1,17},8,assigned)
+    assert(merged[1]==assigned[1] and merged[17]==assigned[17])
+    local split = GroupColors.assign({1,9,17},8,merged)
+    assert(split[1]==assigned[1] and split[17]==assigned[17] and split[9]~=split[1])
+    hg:onButton("groups")
+    assert(hg.mode=="groups" and hg.allGroups)
+    hg:paintTo(hb)
+    local ha=hg.colorAssignments
+    assert(ha[1] and ha[3] and ha[1]~=ha[3])
+    hg:onButton("overview");hg:paintTo(hb)
+    assert(hg.colorAssignments==ha)
+    hg:onButton("overview")
+    hg:onButton("groups")
+    assert(hg.mode=="bridge" and not hg.allGroups and hg.board:marks()=="1xx2")
+
+    -- Exercise actual RGB Slitherlink marks, endpoint colors and stable anchors.
+    local sr=require("kobologicpuzzles/slitherlinkrender")
+    local sp={vertices={{x=10,y=10},{x=10,y=50},{x=50,y=10},{x=50,y=50}},
+        edges={{first=0,second=1},{first=0,second=2},{first=2,second=3}},faces={}}
+    local sb=Slitherlink:new(sp,"#.#")
+    for _,name in ipairs({"color-eink","color-lcd"}) do
+        local palette=Palette.get(name)
+        local graph=sb:wallComponents()
+        local a,b=graph.byEdge[1],graph.byEdge[3]
+        local buffer=BB.new(64,64,BB.TYPE_BBRGB32)
+        sr.paint(buffer,sb,0,0,1,nil,false,{graph=graph,selected=a,palette=palette,endpointMode="circles"})
+        equalRGB(buffer:getPixel(10,30),palette.groupActive)
+        equalRGB(buffer:getPixel(50,30),palette.groupInactive)
+        local colors={[a]=palette.groupColors[1],[b]=palette.groupColors[2]}
+        sr.paint(buffer,sb,0,0,1,nil,false,{graph=graph,colors=colors,palette=palette})
+        equalRGB(buffer:getPixel(10,30),colors[a])
+        equalRGB(buffer:getPixel(50,30),colors[b])
+        buffer:free()
+    end
+
+    -- Masyu/Yajilin: two independent paths and a color-to-mono fallback.
+    local Logic=require("kobologicpuzzles/logicboard")
+    local LogicGame=require("kobologicpuzzles/logicgame")
+    for _,kind in ipairs({"masyu","yajilin"}) do
+        local lp={id=kind.."-"..string.rep("c",64),game=kind,schemaVersion=1,title="Two lines",
+            width=3,height=3,clues=kind=="masyu" and {0,0,0,0,1,0,0,0,0} or {-1,-1,-1,-1,0,-1,-1,-1,-1}}
+        assert(store:download(lp))
+        local lg=LogicGame:new{board=Logic:new(lp,"28....28."),record=store.records[lp.id],store=store,onExit=function() end}
+        local lb=BB.new(lg.layout.width,lg.layout.height,BB.TYPE_BBRGB32)
+        lg:onButton("groups");lg:paintTap(1,1);lg:paintTo(lb)
+        assert(lg:activeGroup())
+        equalRGB(lg:loopColor(lg:groupAt(1)),lg.palette.groupActive)
+        equalRGB(lg:loopColor(lg:groupAt(7)),lg.palette.groupInactive)
+        lg:onButton("groups");lg:paintTo(lb)
+        assert(lg:allLoopGroups() and lg.loopColors[lg:groupAt(1)]~=lg.loopColors[lg:groupAt(7)])
+        local l=lg.layout
+        local cx,cy=l.gridX+math.floor(l.cell/2),l.gridY+math.floor(l.cell/2)
+        equalRGB(lg.buffers.screen:getPixel(cx+math.floor(l.cell/4),cy),lg.loopColors[lg:groupAt(1)])
+        lg:onButton("overview");lg:paintTo(lb)
+        lg:onButton("overview");lg:onButton("groups")
+        assert(lg.mode=="draw" and lg.board:marks()=="28....28.")
+        lg:freeBuffers();lb:free()
+    end
+
+    local Link=require("kobologicpuzzles/linkapixboard")
+    local LinkGame=require("kobologicpuzzles/linkapixgame")
+    local Thumbnail=require("kobologicpuzzles/thumbnail")
+    local lp={id="link-a-pix-"..string.rep("c",64),game="link-a-pix",schemaVersion=1,title="Color path",
+        width=3,height=2,clues={{cell=0,length=4},{cell=1,length=4},{cell=5,length=1}}}
+    assert(store:download(lp))
+    local link=Link:new(lp)
+    link:beginStroke(1,1);link:extendStroke(2,1);assert(link:finishStroke())
+    local lg=LinkGame:new{board=link,record=store.records[lp.id],store=store,onExit=function() end}
+    local lb=BB.new(lg.layout.width,lg.layout.height,BB.TYPE_BBRGB32)
+    lg:paintTo(lb)
+    local l=lg.layout
+    equalRGB(lg.buffers.screen:getPixel(l.gridX+math.floor(l.cell/2),l.gridY+l.cell+math.floor(l.cell/4)),lg.palette.groupActive)
+    lg.active=4;lg:refreshStatus();lg:paintTo(lb)
+    assert(lg.paintedAnchor==1 and lg:activePath(4))
+    local thumb=Thumbnail:new{record={puzzle=lp,marks=link:marks()},displayProfile="color-lcd",dimen=Geom:new{w=62,h=62}}
+    thumb:render()
+    equalRGB(thumb.preview:getPixel(10,30),lg.palette.groupActive)
+    thumb:free()
+    link:beginStroke(2,1);link:extendStroke(2,2);link:extendStroke(1,2);assert(link:finishStroke() and link:isComplete())
+    lg.active=nil;lg.frame=nil;lg.overview=true;lg:paintTo(lb)
+    local x,y,scale=lg.layout:overview()
+    equalRGB(lg.buffers.screen:getPixel(x+math.floor(scale/2),y+math.floor(scale/2)),BB.COLOR_BLACK:getColorRGB32())
+    lg:freeBuffers();lb:free()
     G_reader_settings:saveSetting("color_rendering", false)
     hg:paintTo(hb)
     assert(hg.display.fallback and hg.buffers.screen:getType() == BB.TYPE_BB8)

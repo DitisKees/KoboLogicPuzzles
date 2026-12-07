@@ -1,3 +1,4 @@
+local GroupColors = require("kobologicpuzzles/groupcolors")
 local Drawing = require("kobologicpuzzles/drawing")
 local Palette = require("kobologicpuzzles/palette")
 local BB = require("ffi/blitbuffer")
@@ -100,7 +101,7 @@ function Render.bridgeClues(board, x, y, cell, grid, pad, radius)
     return markers
 end
 
-function Render.paint(canvas, board, originX, originY, cell, region, face, selected, guides, group, palette)
+function Render.paint(canvas, board, originX, originY, cell, region, face, selected, guides, group, palette, colors)
     palette = palette or Palette.get("mono")
     -- KOReader's fill shortcuts can write over a viewport's full stride.
     local bb = BB.new(region.w, region.h, canvas:getType())
@@ -117,7 +118,7 @@ function Render.paint(canvas, board, originX, originY, cell, region, face, selec
             local x1, y1, x2, y2 = x + a.x * cell, y + a.y * cell, x + b.x * cell, y + b.y * cell
             -- E-ink needs a much stronger separation than mid-gray.
             local active = group and board.groups[edge.first] == group
-            local color = group and (active and palette.groupActive or palette.groupInactive) or BB.COLOR_BLACK
+            local color = GroupColors.line(palette, board.groups[edge.first], group, colors ~= nil, colors, palette.groupInactive)
             -- Double the active stroke width when there is room, without merging
             -- parallel bridges or spilling into adjacent grid cells at tiny zooms.
             local lineWidth = active and math.min(2 * width, math.max(width, math.floor(cell / 3))) or width
@@ -142,11 +143,15 @@ function Render.paint(canvas, board, originX, originY, cell, region, face, selec
             if not face then
                 local mark = math.max(1, math.floor(cell / 2))
                 local outline = board.degree[id] == island.clue and BB.COLOR_GRAY_6 or BB.COLOR_BLACK
-                if group then outline = board.groups[id] == group and palette.groupActive or palette.groupInactive end
+                if group or colors then outline = GroupColors.line(palette, board.groups[id], group, colors ~= nil, colors, palette.groupInactive) end
                 Drawing.rect(bb, centerX - math.floor(mark / 2), centerY - math.floor(mark / 2), mark, mark, outline)
             else
                 Render.paintIsland(bb, board, id, centerX, centerY, math.max(2, math.floor(cell * 0.36)),
                     face, (group and board.groups[id] == group) or (not group and selected == id), math.max(1, math.floor(cell / 24)), palette)
+                if colors then
+                    Drawing.circle(bb, centerX, centerY, math.max(2, math.floor(cell * 0.36)) + 2,
+                        colors[board.groups[id]], board.groups[id] == group and 2 or 1)
+                end
             end
         end
     end

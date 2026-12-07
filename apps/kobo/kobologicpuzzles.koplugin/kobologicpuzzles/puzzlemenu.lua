@@ -133,7 +133,7 @@ local function puzzleContent(row, previewSize, padding)
     }
     if previewSize > 0 then
         row.thumbnail = item.preview and Thumbnail:new{
-            record = item.preview, dimen = Geom:new{ w = previewSize, h = previewSize },
+            record = item.preview, displayProfile = item.displayProfile, dimen = Geom:new{ w = previewSize, h = previewSize },
         }
         lines = HorizontalGroup:new{
             align = "center",

@@ -1,3 +1,6 @@
+local Drawing = require("kobologicpuzzles/drawing")
+local GroupColors = require("kobologicpuzzles/groupcolors")
+local Palette = require("kobologicpuzzles/palette")
 local BB = require("ffi/blitbuffer")
 local Device = require("device")
 local Font = require("ui/font")
@@ -22,7 +25,7 @@ local function line(bb, x1, y1, x2, y2, width, color)
     for step = math.ceil(first * steps), math.floor(last * steps) do
         local x = math.floor(x1 + dx * step / steps + 0.5) - half
         local y = math.floor(y1 + dy * step / steps + 0.5) - half
-        bb:paintRect(x, y, width, width, color)
+        Drawing.rect(bb, x, y, width, width, color)
     end
 end
 
@@ -39,6 +42,8 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail, displ
     local stroke = math.max(2, math.min(3, math.floor(detail / 18)))
     local graph = not thumbnail and display and display.graph
     local selected = graph and display.selected
+    local colors = graph and display.colors
+    local palette = display and display.palette or Palette.get("mono")
     local endpointMode = graph and display.endpointMode or "off"
     local function endpoints(edge)
         local a, b = puzzle.vertices[edge.first + 1], puzzle.vertices[edge.second + 1]
@@ -120,7 +125,7 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail, displ
         if board.state[i] == "#" then
             local x1, y1, x2, y2 = endpoints(edge)
             local active = selected and graph.byEdge[i] == selected
-            local color = selected and not active and BB.COLOR_GRAY_6 or BB.COLOR_BLACK
+            local color = GroupColors.line(palette, graph and graph.byEdge[i], selected, colors ~= nil, colors, BB.COLOR_GRAY_6)
             line(bb, x1, y1, x2, y2, thumbnail and 1 or thick + (active and 1 or 0), color)
         end
     end
@@ -128,12 +133,12 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail, displ
         local w, h = bb:getWidth(), bb:getHeight()
         local radius = math.max(4, math.min(screen:scaleBySize(7), math.floor(detail / 5)))
         local labelFace
-        if endpointMode == "labels" and not selected and detail >= 18 then
+        if endpointMode == "labels" and (not selected or colors) and detail >= 18 then
             labelFace = Font:getFace("cfont", math.max(8, math.min(12, math.floor(detail / 4))))
         end
         for _, component in ipairs(graph.components) do
-            if component == selected or (not selected and endpointMode ~= "off") then
-                local label = labelFace and component.label
+            if component == selected or ((not selected or colors) and endpointMode ~= "off") then
+                local label = labelFace and (colors and component.colorLabel or component.label)
                 local size = label and RenderText:sizeUtf8Text(0, false, labelFace, label, true, true)
                 local r = size and math.max(radius, math.ceil(size.x / 2) + 2,
                     math.ceil((size.y_top + size.y_bottom) / 2) + 2) or radius
@@ -141,7 +146,7 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail, displ
                     local v = puzzle.vertices[index]
                     local x, y = math.floor(originX + v.x * scale + 0.5), math.floor(originY + v.y * scale + 0.5)
                     if x >= 0 and x < w and y >= 0 and y < h then
-                        bb:paintCircle(x, y, r, BB.COLOR_BLACK)
+                        Drawing.circle(bb, x, y, r, GroupColors.line(palette, component, selected, colors ~= nil, colors, BB.COLOR_GRAY_6))
                         if label and x - r >= 0 and x + r < w and y - r >= 0 and y + r < h then
                             RenderText:renderUtf8Text(bb, x - math.floor(size.x / 2),
                                 y + math.floor((size.y_top - size.y_bottom) / 2), labelFace, label,
@@ -149,6 +154,15 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail, displ
                         else
                             bb:paintCircle(x, y, r - 2, BB.COLOR_WHITE)
                         end
+                    end
+                end
+            end
+            if palette.groupColors then
+                for _, index in ipairs(component.junctions) do
+                    local v = puzzle.vertices[index]
+                    local x, y = math.floor(originX + v.x * scale + .5), math.floor(originY + v.y * scale + .5)
+                    if x >= 0 and x < w and y >= 0 and y < h then
+                        Drawing.circle(bb, x, y, radius, palette.conflict, 2)
                     end
                 end
             end
@@ -169,7 +183,7 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail, displ
                 local top = y - math.ceil((size.y_top + size.y_bottom) / 2)
                 local labelHeight = math.max(1, size.y_top + size.y_bottom)
                 if conflict then
-                    bb:paintRect(left - 2, top - 2, size.x + 4, labelHeight + 4, BB.COLOR_BLACK)
+                    Drawing.rect(bb, left - 2, top - 2, size.x + 4, labelHeight + 4, palette.conflictFill)
                 end
                 RenderText:renderUtf8Text(bb, left, y + math.floor((size.y_top - size.y_bottom) / 2), face, label,
                     true, not fulfilled, conflict and BB.COLOR_WHITE or fulfilled and BB.COLOR_GRAY or BB.COLOR_BLACK)

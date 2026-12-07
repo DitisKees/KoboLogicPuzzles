@@ -1,3 +1,4 @@
+local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local Board = require("kobologicpuzzles/logicboard")
 local Game = require("kobologicpuzzles/game")
@@ -138,14 +139,24 @@ function LogicGame:paintCell(bb,mark,row,col,full,index)
             local active=selected and self:groupAt(index)==selected
             local t=math.max(2,math.floor(s/10));if active then t=math.min(t*2,math.max(t,math.floor(s/3))) end
             local a=math.floor(t/2)
-            local lineColor=selected and not active and BB.COLOR_GRAY_D or BB.COLOR_BLACK
+            local lineColor=self:loopColor(self:groupAt(index))
             local color=p.game=="masyu" and clue==2 and BB.COLOR_WHITE or BB.COLOR_BLACK
             -- Retain black pearl visibility: use a contrasting inner line through its center.
-            if Board.has(v,1) then bb:paintRect(cx-a,y+1,t,cy-y+1,lineColor) end
-            if Board.has(v,2) then bb:paintRect(cx,cy-a,x+s-cx,t,lineColor) end
-            if Board.has(v,4) then bb:paintRect(cx-a,cy,t,y+s-cy,lineColor) end
-            if Board.has(v,8) then bb:paintRect(x+1,cy-a,cx-x+1,t,lineColor) end
+            if Board.has(v,1) then Drawing.rect(bb,cx-a,y+1,t,cy-y+1,lineColor) end
+            if Board.has(v,2) then Drawing.rect(bb,cx,cy-a,x+s-cx,t,lineColor) end
+            if Board.has(v,4) then Drawing.rect(bb,cx-a,cy,t,y+s-cy,lineColor) end
+            if Board.has(v,8) then Drawing.rect(bb,x+1,cy-a,cx-x+1,t,lineColor) end
             if clue==2 and p.game=="masyu" then bb:paintCircle(cx,cy,math.max(1,a),color) end
+            if self.display.color then
+                local group=self:groupAt(index)
+                local degree=0
+                for _, flag in ipairs({1,2,4,8}) do if math.floor(v/flag)%2==1 then degree=degree+1 end end
+                if degree>2 or (group and group.invalid) then
+                    Drawing.circle(bb,cx,cy,math.max(3,math.floor(s*.38)),self.palette.conflict,2)
+                elseif degree==1 and self.mode=="groups" and (active or self:allLoopGroups()) then
+                    Drawing.circle(bb,cx,cy,math.max(3,t),lineColor,1)
+                end
+            end
         end
     end
 end

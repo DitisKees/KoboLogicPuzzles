@@ -1,3 +1,6 @@
+local GroupColors = require("kobologicpuzzles/groupcolors")
+local Display = require("kobologicpuzzles/displayprofile")
+local Palette = require("kobologicpuzzles/palette")
 local Logic = require("kobologicpuzzles/logicboard")
 local Akari = require("kobologicpuzzles/akariboard")
 local BB = require("ffi/blitbuffer")
@@ -21,6 +24,8 @@ local colors = { [string.byte("t")] = BB.COLOR_GRAY_5, [string.byte("#")] = BB.C
 
 function Thumbnail:render()
     local puzzle, marks = self.record.puzzle, self.record.marks
+    local profile = Display.resolve(self.displayProfile)
+    local linkBoard, linkPalette
     if puzzle.game == "shikaku" or puzzle.game == "shakashaka" then
         local scale = (self.dimen.w - 2) / math.max(puzzle.width, puzzle.height)
         self.preview = BB.new(math.max(1, math.floor(puzzle.width * scale)),
@@ -66,12 +71,31 @@ function Thumbnail:render()
     end
     if puzzle.game == "link-a-pix" then
         local board = Link:new(puzzle, marks)
+        if profile.color then linkBoard, linkPalette = board, Palette.get(profile) end
         local visible = {}
         for i = 1, #board.cells do
             local style = board.clueStates[i]
             visible[i] = style == "ink" and "#" or (style == "path" or board.clues[i]) and "x" or "."
         end
         marks = table.concat(visible)
+    end
+    if profile.color and (puzzle.game == "masyu" or puzzle.game == "yajilin") then
+        local board=Logic:new(puzzle,marks)
+        local scale=(self.dimen.w-2)/math.max(puzzle.width,puzzle.height)
+        self.preview=BB.new(math.max(1,math.floor(puzzle.width*scale)), math.max(1,math.floor(puzzle.height*scale)),profile.bufferType)
+        self.preview:fill(BB.COLOR_WHITE)
+        for i,mark in ipairs(board.cells) do
+            local col,row=(i-1)%board.width,math.floor((i-1)/board.width)
+            local x,y=math.floor(col*scale),math.floor(row*scale)
+            local w,h=math.floor((col+1)*scale)-x,math.floor((row+1)*scale)-y
+            if w>0 and h>0 then
+                local v=tonumber(mark,16)
+                if v then GroupColors.paintMask(self.preview,x,y,w,h,v,BB.COLOR_BLACK)
+                elseif mark=="#" then self.preview:paintRect(x,y,w,h,BB.COLOR_BLACK)
+                elseif board:getOverviewMark(row+1,col+1)~="." then self.preview:paintRect(x,y,w,h,BB.COLOR_LIGHT_GRAY) end
+            end
+        end
+        return
     end
     if Logic.games[puzzle.game] then
         local board, visible = Logic:new(puzzle, marks), {}
@@ -94,10 +118,11 @@ function Thumbnail:render()
             marks = table.concat(visible)
         end
     end
-    local source = BB.new(puzzle.width, puzzle.height, BB.TYPE_BB8)
+    local source = BB.new(puzzle.width, puzzle.height, linkBoard and profile.bufferType or BB.TYPE_BB8)
     source:fill(BB.COLOR_WHITE)
     for index = 0, #marks - 1 do
         local color = colors[marks:byte(index + 1)]
+        if linkBoard and linkBoard.clueStates[index+1] == "path" then color=linkPalette.groupActive end
         if color then source:setPixel(index % puzzle.width, math.floor(index / puzzle.width), color) end
     end
 
@@ -113,6 +138,8 @@ function Thumbnail:render()
 end
 
 function Thumbnail:paintTo(bb, x, y)
+    local key = Display.resolve(self.displayProfile).key
+    if key ~= self.displayKey then self:free(); self.displayKey = key end
     if not self.preview then self:render() end
     local width, height = self.preview:getWidth(), self.preview:getHeight()
     x = x + math.floor((self.dimen.w - width) / 2)

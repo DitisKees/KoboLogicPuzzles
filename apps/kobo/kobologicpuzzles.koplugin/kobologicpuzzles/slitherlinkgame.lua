@@ -1,3 +1,4 @@
+local GroupColors = require("kobologicpuzzles/groupcolors")
 local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local ButtonDialog = require("ui/widget/buttondialog")
@@ -80,12 +81,17 @@ end
 function LoopGame:graphLabel()
     if self.mode == "trace" then
         local component = self:traceComponent()
-        if not component then return "Trace: tap a wall; tap Trace to exit" end
+        if not component then return self.allGroups and self.display.color and "All groups · tap a wall · Trace to exit" or "Trace: tap a wall to inspect" end
         local description = component.closed and "closed loop" or (#component.endpoints .. " open ends")
         if #component.junctions > 0 then
             description = description .. " · " .. #component.junctions .. " invalid junctions"
         end
-        return "Trace " .. component.label .. " · " .. component.edgeCount .. " walls · " .. description
+        return "Trace " .. (self.allGroups and self.display.color and component.colorLabel or component.label) .. " · " .. component.edgeCount .. " walls · " .. description
+    end
+    if self.display.color then
+        local junctions = 0
+        for _, component in ipairs(self.board:wallComponents().components) do junctions = junctions + #component.junctions end
+        if junctions > 0 then return "Invalid loop junctions: " .. junctions end
     end
     local metadata = self.board.puzzle.metadata
     return self.overview and "Tap the overview to jump to a location"
@@ -96,8 +102,17 @@ end
 function LoopGame:paintGraph(graph, x, y, scale, face)
     local endpointMode = self.store.settings.slitherlinkEndpoints or "off"
     local display
-    if endpointMode ~= "off" or self.mode == "trace" then
-        display = { graph = self.board:wallComponents(), endpointMode = endpointMode, selected = self:traceComponent() }
+    if endpointMode ~= "off" or self.mode == "trace" or self.display.color then
+        local walls = self.board:wallComponents()
+        local all = self.mode == "trace" and self.allGroups and self.display.color
+        local colors
+        if all then
+            local anchors = {}
+            for _, component in ipairs(walls.components) do anchors[component] = component.anchor end
+            colors = GroupColors.prepare(self, walls, anchors, self.palette)
+        end
+        display = { graph = walls, endpointMode = endpointMode, selected = self:traceComponent(),
+            palette = self.palette, colors = colors }
     end
     Render.paint(graph, self.board, x, y, scale, face, false, display)
 end
@@ -147,7 +162,7 @@ end
 
 function LoopGame:refreshStroke()
     self.graphDirty = true
-    if self.mode == "trace" then
+    if self.mode == "trace" or self.display.color then
         self.frame = nil
         self:requestRefresh("ui")
     else
@@ -172,7 +187,7 @@ function LoopGame:selectTrace(edge)
 end
 
 function LoopGame:exitTrace(mode)
-    self.mode, self.traceEdge = mode or self.previousMode or "draw", nil
+    self.mode, self.traceEdge, self.allGroups = mode or self.previousMode or "draw", nil, false
     self.previousMode = nil
     self:refreshTrace()
 end
@@ -303,7 +318,12 @@ function LoopGame:onButton(action)
         self:showEndpointSettings()
         return true
     elseif action == "trace" then
-        if self.mode == "trace" then self:exitTrace()
+        self:ensureDisplay()
+        local inspecting, all = GroupColors.next(self.mode == "trace", self.allGroups, self.display.color)
+        if not inspecting then self:exitTrace()
+        elseif self.mode == "trace" then
+            self.allGroups = all
+            self:refreshTrace()
         else
             self.previousMode, self.mode = self.mode, "trace"
             self:refreshTrace()
