@@ -8,9 +8,13 @@ puzzles.myhome.duckdns.org {
         method GET
         path_regexp definition ^/api/v2/puzzles/[^/]+$
     }
+    @progress {
+        method POST
+        path /api/v2/progress
+    }
     @write {
         method POST
-        path /api/v2/offline-queue /api/v2/progress /api/v2/progress/read
+        path /api/v2/offline-queue /api/v2/progress/read
     }
     handle @read {
         reverse_proxy puzzle-server:8080
@@ -18,9 +22,15 @@ puzzles.myhome.duckdns.org {
     handle @definition {
         reverse_proxy puzzle-server:8080
     }
+    handle @progress {
+        request_body {
+            max_size 16777216
+        }
+        reverse_proxy puzzle-server:8080
+    }
     handle @write {
         request_body {
-            max_size 16MB
+            max_size 1048576
         }
         reverse_proxy puzzle-server:8080
     }
