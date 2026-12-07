@@ -687,18 +687,21 @@ end
 
 function LogicPuzzles:updateRequest(message, task, onResult)
     if self.busy then return end
-    NetworkMgr:runWhenConnected(function()
-        if self.busy then return end
-        self.busy = true
-        Trapper:wrap(function()
-            local ok, completed, result, err = pcall(Trapper.dismissableRunInSubprocess, Trapper, task, message)
-            self.busy = false
-            if not ok then
-                notice("The plugin update could not finish.")
-            elseif completed then
-                onResult(result, err)
-            end
-        end)
+    -- KOReader's Wi-Fi prompt runs its connection callback before closing the
+    -- confirmation dialog. A failed connection can leave a timeout over that
+    -- dialog. Updates are optional and can safely be retried once connected.
+    if not NetworkMgr:isConnected() then
+        return notice("Connect to Wi-Fi with internet access in KOReader, then try updating again.")
+    end
+    self.busy = true
+    Trapper:wrap(function()
+        local ok, completed, result, err = pcall(Trapper.dismissableRunInSubprocess, Trapper, task, message)
+        self.busy = false
+        if not ok then
+            notice("The plugin update could not finish.")
+        elseif completed then
+            onResult(result, err)
+        end
     end)
 end
 
@@ -713,7 +716,9 @@ function LogicPuzzles:checkPluginUpdate()
         UIManager:show(ConfirmBox:new{
             text = string.format("Update Kobo Logic Puzzles from %s to %s?", self.version, release.version),
             ok_text = "Install update",
-            ok_callback = function() self:installPluginUpdate(release) end,
+            ok_callback = function()
+                UIManager:nextTick(function() self:installPluginUpdate(release) end)
+            end,
         })
     end)
 end
