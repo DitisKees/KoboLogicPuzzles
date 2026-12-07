@@ -1,3 +1,4 @@
+local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local FillAPixGame = require("kobologicpuzzles/fillapixgame")
 local Game = require("kobologicpuzzles/game")
@@ -40,8 +41,11 @@ function ShakashakaGame:paintCell(bb, mark, row, col, full, index, state)
     local clue = self.board.puzzle.clues[index]
     if clue >= -1 then
         local conflict = state == "conflict"
-        bb:paintRect(x, y, size, size, conflict and BB.COLOR_GRAY_D or BB.COLOR_BLACK)
-        if conflict then bb:paintBorder(x, y, size, size, 1, BB.COLOR_BLACK) end
+        Drawing.rect(bb, x, y, size, size, conflict and (self.palette.warningFill or BB.COLOR_GRAY_D) or BB.COLOR_BLACK)
+        if conflict then Drawing.border(bb,x,y,size,size,1,self.palette.conflict)
+        elseif state=="satisfied" and self.display.color then
+            Drawing.border(bb,x,y,size,size,1,self.palette.satisfied)
+        end
         if clue >= 0 then
             local color = conflict and BB.COLOR_BLACK or state == "satisfied" and BB.COLOR_GRAY_B or BB.COLOR_WHITE
             Game.paintText(bb, tostring(clue), self.gridClueFace, Geom:new{ x = x, y = y, w = size, h = size }, color,
@@ -54,7 +58,7 @@ function ShakashakaGame:paintCell(bb, mark, row, col, full, index, state)
     end
 end
 
-function ShakashakaGame.paintTiles(bb, puzzle, marks, x, y, scale)
+function ShakashakaGame.paintTiles(bb, puzzle, marks, x, y, scale, states, palette)
     for row = 0, puzzle.height - 1 do
         local top, bottom = math.floor(row * scale), math.floor((row + 1) * scale)
         for col = 0, puzzle.width - 1 do
@@ -63,7 +67,11 @@ function ShakashakaGame.paintTiles(bb, puzzle, marks, x, y, scale)
             local mark = marks and marks:sub(index, index) or "."
             if bottom > top and right > left then
                 if puzzle.clues[index] >= -1 then
-                    bb:paintRect(x + left, y + top, right - left, bottom - top, BB.COLOR_BLACK)
+                    Drawing.rect(bb,x+left,y+top,right-left,bottom-top,states and states[index]=="conflict" and palette.warningFill or BB.COLOR_BLACK)
+                    if states and bottom-top>=3 and right-left>=3 and states[index] then
+                        if states[index]=="conflict" then Drawing.border(bb,x+left,y+top,right-left,bottom-top,1,palette.conflict)
+                        elseif states[index]=="satisfied" then Drawing.border(bb,x+left,y+top,right-left,bottom-top,1,palette.satisfied) end
+                    end
                 elseif mark ~= "" and mark ~= "." and mark ~= "x" then
                     paintTriangle(bb, x + left, y + top, right - left, bottom - top, mark)
                 end
@@ -74,7 +82,7 @@ end
 
 function ShakashakaGame:paintOverview(bb)
     local x, y, scale = self.layout:overview()
-    ShakashakaGame.paintTiles(bb, self.board.puzzle, self.board:marks(), x, y, scale)
+    ShakashakaGame.paintTiles(bb,self.board.puzzle,self.board:marks(),x,y,scale,self.display.color and self.board.clueStates,self.palette)
     self:paintOverviewFrame(bb, x, y, scale)
 end
 

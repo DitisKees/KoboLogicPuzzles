@@ -1,3 +1,4 @@
+local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local GroupGame = require("kobologicpuzzles/groupgame")
 local Game = require("kobologicpuzzles/game")
@@ -24,14 +25,16 @@ function NurikabeGame:paintCell(bb, mark, row, col, full, index, state)
     local cell = layout.cell
     local x, y = layout.gridX + col * cell, layout.gridY + row * cell
     Game.paintCell(self, bb, clue > 0 and "." or mark, row, col, full)
-    if mark=="#" then self:paintGroupCell(bb,index,mark,x,y,cell) end
+    if self.display.color or mark=="#" then self:paintGroupCell(bb,index,mark,x,y,cell) end
     local color = mark == "#" and BB.COLOR_WHITE or BB.COLOR_BLACK
     if state == "conflict" then
-        bb:paintBorder(x + 2, y + 2, cell - 3, cell - 3, 2, color)
+        Drawing.border(bb,x+2,y+2,cell-3,cell-3,2,self.display.color and self.palette.conflict or color)
+    elseif state == "satisfied" and self.display.color then
+        Drawing.border(bb,x+2,y+2,cell-3,cell-3,1,self.palette.satisfied)
     elseif state == "satisfied" and clue == 0 then
         bb:paintRect(x + 3, y + 3, cell - 5, cell - 5, BB.COLOR_LIGHT_GRAY)
     end
-    if mark~="#" then self:paintGroupCell(bb,index,mark,x,y,cell) end
+    if not self.display.color and mark~="#" then self:paintGroupCell(bb,index,mark,x,y,cell) end
     if clue > 0 then
         if state == "satisfied" then color = BB.COLOR_GRAY_5 end
         Game.paintText(bb, tostring(clue), self.gridClueFace,

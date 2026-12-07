@@ -2,7 +2,6 @@ local Device = require("device")
 local Geom = require("ui/geometry")
 local LoopGame = require("kobologicpuzzles/slitherlinkgame")
 local Render = require("kobologicpuzzles/galaxiesrender")
-local UIManager = require("ui/uimanager")
 
 local GalaxiesGame = LoopGame:extend{
     buttonLabels = { draw = "Wall", cross = "Open", restart = "Restart" },
@@ -35,15 +34,16 @@ function GalaxiesGame:paintGraph(graph, x, y, scale, _, full)
     local shade = self.board:regions()
     local picturePreview = self.overview and self.board:isComplete() and self.board.puzzle.metadata.picture
     local mode = self.overview and (picturePreview and "picture" or "overview")
-    Render.paint(graph, self.board, x, y, scale, shade, mode, not full and self.graphClip)
-    self.graphClip, self.drawnShade = nil, shade
+    local fills=Render.fills(self.board,self.palette)
+    Render.paint(graph,self.board,x,y,scale,shade,mode,not full and self.graphClip,self.palette,fills)
+    self.graphClip,self.drawnShade,self.drawnFills=nil,shade,fills
     return picturePreview or self.overview and self.edgeScale == self.fit
 end
 
 function GalaxiesGame:refreshStroke(changes)
     if not self.frame or not self.drawnShade or self.frame.complete ~= self.board:isComplete() then
         self.frame = nil
-        UIManager:setDirty(self, "ui")
+        self:requestRefresh("ui")
         return
     end
     local board, grid, before = self.board, self.grid, self.drawnShade
@@ -65,8 +65,13 @@ function GalaxiesGame:refreshStroke(changes)
     local after = board:regions()
     for cell, shaded in pairs(before) do if shaded ~= after[cell] then include(cell) end end
     for cell in pairs(after) do if before[cell] == nil then include(cell) end end
+    local fills=Render.fills(board,self.palette)
+    if fills then
+        for cell,color in pairs(self.drawnFills or {}) do if color~=fills[cell] then include(cell) end end
+        for cell,color in pairs(fills) do if not self.drawnFills or self.drawnFills[cell]~=color then include(cell) end end
+    end
     if x1 <= x0 or y1 <= y0 then
-        UIManager:setDirty(self)
+        self:requestRefresh()
         return
     end
     local pad = math.ceil(scale / 4) + 2
@@ -79,7 +84,7 @@ function GalaxiesGame:refreshStroke(changes)
     end
     self.graphClip = Geom:new{ x = x0, y = y0, w = x1 - x0, h = y1 - y0 }
     self.graphDirty = true
-    UIManager:setDirty(self, "ui", Geom:new{ x = x0 + grid.x, y = y0 + grid.y, w = x1 - x0, h = y1 - y0 })
+    self:requestRefresh("ui", Geom:new{ x = x0 + grid.x, y = y0 + grid.y, w = x1 - x0, h = y1 - y0 })
 end
 
 function GalaxiesGame:edgeAt(x, y, direction)

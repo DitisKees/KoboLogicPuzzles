@@ -100,7 +100,7 @@ function LogicGame:paintCell(bb,mark,row,col,full,index)
     local s=l.cell;local x,y=l.gridX+col*s,l.gridY+row*s
     local cx,cy=x+math.floor(s/2),y+math.floor(s/2)
     Game.paintCell(self,bb,self.loop and mark~="#" and mark~="x" and "." or self.numeric and "." or mark,row,col,full)
-    if mark=="#" then self:paintGroupCell(bb,index,mark,x,y,s) end
+    if mark=="#" or (self.display.color and not self.loop) then self:paintGroupCell(bb,index,mark,x,y,s) end
     local function label(text,color)
         Game.paintText(bb,text,self.gridClueFace,Geom:new{x=x+2,y=y+2,w=s-3,h=s-3},color or BB.COLOR_BLACK,false,false)
     end
@@ -127,11 +127,14 @@ function LogicGame:paintCell(bb,mark,row,col,full,index)
     elseif self.numeric then
         local v=Board.alphabet:find(mark,1,true)
         if v and v>1 then
-            if clue>0 then bb:paintRect(x+2,y+2,s-3,s-3,BB.COLOR_GRAY_D) end
+            if clue>0 then
+                if self.display.color then Drawing.border(bb,x+3,y+3,s-5,s-5,1,BB.COLOR_BLACK)
+                else bb:paintRect(x+2,y+2,s-3,s-3,BB.COLOR_GRAY_D) end
+            end
             label(tostring(v-1))
         end
     end
-    if mark~="#" then self:paintGroupCell(bb,index,mark,x,y,s) end
+    if mark~="#" and (not self.display.color or self.loop) then self:paintGroupCell(bb,index,mark,x,y,s) end
     if self.loop then
         local v=tonumber(mark,16)
         if v then

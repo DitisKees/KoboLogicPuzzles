@@ -1,3 +1,4 @@
+local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local ConfirmBox = require("ui/widget/confirmbox")
 local Game = require("kobologicpuzzles/game")
@@ -18,6 +19,25 @@ end
 
 function FillAPixGame:paintCell(bb, mark, row, column, full, index, clueState)
     local satisfied = clueState == "satisfied"
+    local palette=self.palette
+    if self.display.color and clueState then
+        Game.paintCell(self,bb,mark=="x" and "." or mark,row,column,full)
+        local l=self.layout
+        local s=l.cell
+        local x,y=l.gridX+column*s,l.gridY+row*s
+        if satisfied and mark~="." then
+            -- Preserve the finished black/white picture.
+            if mark=="x" then Game.paintCell(self,bb,mark,row,column,full) end
+            return
+        end
+        if mark~="#" and (satisfied or mark=="x") then
+            Drawing.rect(bb,x+2,y+2,s-3,s-3,satisfied and palette.satisfiedFill or BB.COLOR_LIGHT_GRAY)
+        end
+        if clueState=="conflict" then Drawing.border(bb,x+2,y+2,s-3,s-3,2,palette.conflict) end
+        Game.paintText(bb,tostring(self.board.puzzle.clues[index]),self.gridClueFace,
+            Geom:new{x=x+2,y=y+2,w=s-3,h=s-3},mark=="#" and BB.COLOR_WHITE or BB.COLOR_BLACK,false,satisfied)
+        return
+    end
     if not clueState or (satisfied and mark ~= ".") then
         return Game.paintCell(self, bb, mark, row, column, full)
     end
@@ -32,6 +52,30 @@ function FillAPixGame:paintCell(bb, mark, row, column, full, index, clueState)
     if clueState == "conflict" then bb:paintBorder(x + 2, y + 2, cell - 3, cell - 3, 2, color) end
     Game.paintText(bb, tostring(self.board.puzzle.clues[index]), self.gridClueFace,
         Geom:new{ x = x + 2, y = y + 2, w = cell - 3, h = cell - 3 }, color, false, satisfied)
+end
+
+function FillAPixGame.paintClueOverview(bb,board,x,y,scale,palette)
+    if board:isComplete() then return end
+    for i,state in pairs(board.clueStates) do
+        local col,row=(i-1)%board.width,math.floor((i-1)/board.width)
+        local l,t=math.floor(col*scale),math.floor(row*scale)
+        local w,h=math.floor((col+1)*scale)-l,math.floor((row+1)*scale)-t
+        if w>=3 and h>=3 then
+            if state=="conflict" then Drawing.border(bb,x+l,y+t,w,h,1,palette.conflict)
+            elseif state=="satisfied" and board.cells[i]=="." then
+                Drawing.rect(bb,x+l,y+t,w,h,palette.satisfiedFill)
+            end
+        end
+    end
+end
+
+function FillAPixGame:paintOverview(bb)
+    Game.paintOverview(self,bb)
+    if self.display.color and self.board.puzzle.game=="fill-a-pix" then
+        local x,y,scale=self.layout:overview()
+        FillAPixGame.paintClueOverview(bb,self.board,x,y,scale,self.palette)
+        self:paintOverviewFrame(bb,x,y,scale)
+    end
 end
 
 function FillAPixGame:showClues(row, column)

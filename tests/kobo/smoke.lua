@@ -4295,4 +4295,96 @@ do
     hb:free()
     G_reader_settings:saveSetting("color_rendering", false)
 end
+-- Phase 3: all migrated widgets and thumbnails on both real RGB palettes.
+do
+    local BB=require("ffi/blitbuffer")
+    local Palette=require("kobologicpuzzles/palette")
+    local RegionStyle=require("kobologicpuzzles/regionstyle")
+    local Thumbnail=require("kobologicpuzzles/thumbnail")
+    local store=assert(Store.open(home.."/region-colors"))
+    local function puzzle(kind,w,h,clues)
+        return {id=kind.."-"..string.rep("d",64),game=kind,schemaVersion=1,title="Region colors",
+            width=w,height=h,clues=clues}
+    end
+    local gp=puzzle("galaxies",3,2,nil)
+    gp.metadata={picture=false,source="galaxies-pictures",sourceName="Fixture"}
+    gp.centers={{x=1,y=2,black=true},{x=4,y=2,black=false}}
+    local nono=wireNonogram("901")
+    local cases={
+        {nono,"board","game","#....#"},
+        {wireFillAPix("901"),"fillapixboard","fillapixgame","######",true},
+        {gp,"galaxiesboard","galaxiesgame","...#.#.",true},
+        {puzzle("nurikabe",2,2,{2,0,0,0}),"nurikabeboard","nurikabegame","xx##",true},
+        {puzzle("shikaku",3,2,{2,0,4,0,0,0}),"shikakuboard","shikakugame","0,0,1,0;0,1,1,2",true},
+        {puzzle("shakashaka",3,2,{1,-2,-2,-1,-2,-2}),"shakashakaboard","shakashakagame",".12...",true},
+        {puzzle("tapa",2,2,{3,-1,-1,-1}),"logicboard","logicgame",".###",true},
+        {puzzle("heyawake",2,2,{2,1001,2001,3001}),"logicboard","logicgame","#xxx",true},
+        {puzzle("fillomino",3,2,{2,0,0,0,0,0}),"logicboard","logicgame","223333",true},
+    }
+    local function rgbFound(bb)
+        for y=0,bb:getHeight()-1 do for x=0,bb:getWidth()-1 do
+            local c=bb:getPixel(x,y):getColorRGB32()
+            if c:getR()~=c:getG() or c:getG()~=c:getB() then return true end
+        end end
+        return false
+    end
+    G_reader_settings:saveSetting("color_rendering",true)
+    for _,name in ipairs({"color-eink","color-lcd"}) do
+        assert(store:updateSettings({displayProfile=name}))
+        local palette=Palette.get(name)
+        local colors=RegionStyle.assign({1,2,3,4,5,6,7,8,9},9,1,palette)
+        assert(colors[8]~=colors[9])
+        for _,case in ipairs(cases) do
+            local p,boardName,gameName,marks=unpack(case)
+            local board=require("kobologicpuzzles/"..boardName):new(p,marks)
+            local record={puzzle=p,marks=marks}
+            local g=require("kobologicpuzzles/"..gameName):new{board=board,record=record,store=store,onExit=function() end}
+            local buf=BB.new(g.layout.width,g.layout.height,BB.TYPE_BBRGB32)
+            if p.game=="nonogram" then g.selectedRow,g.selectedColumn=1,1 end
+            g:paintTo(buf)
+            assert(g.display.name==name and rgbFound(g.buffers.screen),p.game.." missing color in "..name)
+            -- Compare cached rendering to a full repaint after changing the viewport.
+            g:onButton("plus");g:paintTo(buf)
+            local before=BB.tostring(g.buffers.screen)
+            g.frame=nil;g:paintTo(buf)
+            assert(before==BB.tostring(g.buffers.screen),p.game.." zoom redraw mismatch")
+            if p.game=="nurikabe" or p.game=="tapa" or p.game=="heyawake" or p.game=="fillomino" then
+                g:onButton("groups");g:paintTo(buf)
+                g:onButton("groups");g:paintTo(buf)
+                assert(g.allGroups and g.inspectColors,p.game)
+                g:paintTap(1,1);g:paintTo(buf)
+                g:onButton("groups");g:paintTo(buf)
+                assert(g.mode~="groups")
+            end
+            g.overview=true;g.frame=nil;g:paintTo(buf)
+            local thumb=Thumbnail:new{record=record,displayProfile=name,dimen=Geom:new{w=62,h=62}}
+            thumb:render()
+            if p.game~="nonogram" and p.game~="fill-a-pix" then assert(rgbFound(thumb.preview),p.game.." preview missing color") end
+            thumb:free()
+            assert(board:marks()==marks)
+            g.overview=false;g.frame=nil;g:paintTo(buf)
+            local initial=board.initialMarks and board.initialMarks(p) or
+                (p.game=="galaxies" and string.rep(".",#marks) or string.rep(".",#marks))
+            if p.game=="shikaku" then initial="" end
+            if initial~=marks then
+                local changes=board:restoreCheckpoint(initial)
+                assert(changes,p.game)
+                g:refreshStroke(changes);g:paintTo(buf)
+                local pixels=BB.tostring(g.buffers.screen)
+                g.frame=nil;g:paintTo(buf)
+                assert(pixels==BB.tostring(g.buffers.screen),p.game.." incremental edit mismatch")
+            end
+            g:freeBuffers();buf:free()
+        end
+        -- The final Galaxies picture must never become multicolor.
+        gp.metadata.picture=true
+        local gb=Galaxies:new(gp,"...#.#.")
+        local render=require("kobologicpuzzles/galaxiesrender")
+        local bb=BB.new(60,40,BB.TYPE_BBRGB32)
+        render.paint(bb,gb,0,0,20,gb:regions(),"picture",nil,palette,render.fills(gb,palette))
+        assert(not rgbFound(bb) and bb:getPixel(10,10):getColor8().a==0 and bb:getPixel(30,10):getColor8().a==255)
+        bb:free();gp.metadata.picture=false
+    end
+    G_reader_settings:saveSetting("color_rendering",false)
+end
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)

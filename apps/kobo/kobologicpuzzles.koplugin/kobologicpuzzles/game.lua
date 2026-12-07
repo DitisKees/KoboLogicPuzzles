@@ -40,7 +40,7 @@ local function text(bb, value, face, region, color, leading, strike)
     local baseline = region.y + math.floor((region.h + size.y_top - size.y_bottom) / 2)
     RenderText:renderUtf8Text(bb, x, baseline, face, value, true, false, color, region.w)
     if strike then
-        bb:paintRect(x, region.y + math.floor(region.h / 2), size.x, 2, color)
+        Drawing.rect(bb, x, region.y + math.floor(region.h / 2), size.x, 2, color)
     end
 end
 Game.paintText = text
@@ -229,10 +229,13 @@ function Game.clueLabel(clues, index, slots, ellipsis, shift)
     return value and tostring(value), clue
 end
 
-local function paintClue(bb, face, region, clues, slot, slots, ellipsis, status, shift)
+local function paintClue(bb, face, region, clues, slot, slots, ellipsis, status, shift, palette)
     local label, clue = Game.clueLabel(clues, slot, slots, ellipsis, shift)
     if label then
         local done = status.complete or status[clue]
+        if done and palette.regionColors then
+            Drawing.rect(bb,region.x+1,region.y+1,region.w-2,region.h-2,palette.satisfiedFill)
+        end
         text(bb, label, face, region, done and BB.COLOR_GRAY_6 or BB.COLOR_BLACK, false, done)
     end
 end
@@ -281,24 +284,30 @@ end
 function Game:paintRowClues(bb, row, y)
     local l, board, strip = self.layout, self.board, self.buffers.rowClues
     local status = board.rows[row]
-    strip:fill(row == self.selectedRow and BB.COLOR_GRAY_D or BB.COLOR_WHITE)
+    if self.display.color then
+        strip:fill(BB.COLOR_WHITE)
+        if row==self.selectedRow then Drawing.rect(strip,0,0,strip:getWidth(),strip:getHeight(),self.palette.selectionFill) end
+    else strip:fill(row==self.selectedRow and BB.COLOR_GRAY_D or BB.COLOR_WHITE) end
     for slot = 1, l.leftSlots do
         paintClue(strip, self.rowClueFace, rectangle((slot - 1) * l.step, 0, l.step, l.cell),
-            board.puzzle.rowClues[row], slot, l.leftSlots, l.leftEllipsis, status, l.leftShift)
+            board.puzzle.rowClues[row], slot, l.leftSlots, l.leftEllipsis, status, l.leftShift, self.palette)
     end
-    if status.impossible then strip:paintRect(strip:getWidth() - 4, 2, 3, l.cell - 4, BB.COLOR_BLACK) end
+    if status.impossible then Drawing.rect(strip, strip:getWidth() - 4, 2, 3, l.cell - 4, self.palette.conflict) end
     bb:blitFrom(strip, l.pad, y)
 end
 
 function Game:paintColumnClues(bb, column, x)
     local l, board, strip = self.layout, self.board, self.buffers.columnClues
     local status = board.columns[column]
-    strip:fill(column == self.selectedColumn and BB.COLOR_GRAY_D or BB.COLOR_WHITE)
+    if self.display.color then
+        strip:fill(BB.COLOR_WHITE)
+        if column==self.selectedColumn then Drawing.rect(strip,0,0,strip:getWidth(),strip:getHeight(),self.palette.selectionFill) end
+    else strip:fill(column==self.selectedColumn and BB.COLOR_GRAY_D or BB.COLOR_WHITE) end
     for slot = 1, l.topSlots do
         paintClue(strip, self.columnClueFace, rectangle(0, (slot - 1) * l.step, l.cell, l.step),
-            board.puzzle.columnClues[column], slot, l.topSlots, l.topEllipsis, status, l.topShift)
+            board.puzzle.columnClues[column], slot, l.topSlots, l.topEllipsis, status, l.topShift, self.palette)
     end
-    if status.impossible then strip:paintRect(2, strip:getHeight() - 4, l.cell - 4, 3, BB.COLOR_BLACK) end
+    if status.impossible then Drawing.rect(strip, 2, strip:getHeight() - 4, l.cell - 4, 3, self.palette.conflict) end
     bb:blitFrom(strip, x, l.headerY)
 end
 
@@ -739,7 +748,7 @@ function Game:paintCheckTarget(bb)
     if width >= 5 and height >= 5 then
         local weight = math.min(2, math.floor((math.min(width, height) - 3) / 2))
         bb:paintBorder(left, top, width, height, weight + 1, BB.COLOR_WHITE)
-        bb:paintBorder(left + 1, top + 1, width - 2, height - 2, weight, BB.COLOR_BLACK)
+        Drawing.border(bb, left + 1, top + 1, width - 2, height - 2, weight, self.palette.conflict)
     end
 end
 
