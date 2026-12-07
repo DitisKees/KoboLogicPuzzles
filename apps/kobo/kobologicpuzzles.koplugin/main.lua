@@ -1,5 +1,6 @@
 local LogicGame = require("kobologicpuzzles/logicgame")
 local API = require("kobologicpuzzles/api")
+local TLS = require("kobologicpuzzles/tls")
 local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
@@ -276,11 +277,12 @@ function LogicPuzzles:showGame(id)
     UIManager:show(self.game, "full")
 end
 
-local function input(title, value, hint, save, numeric, description)
+local function input(title, value, hint, save, numeric, description, secret)
     local dialog
     dialog = InputDialog:new{
         title = title, input = tostring(value), input_hint = hint, description = description, modal = true,
         input_type = (numeric or type(value) == "number") and "number" or nil,
+        text_type = secret and "password" or nil,
         buttons = {{
             { text = "Cancel", callback = function() UIManager:close(dialog) end },
             { text = "Save", is_enter_default = true, callback = function()
@@ -294,10 +296,14 @@ local function input(title, value, hint, save, numeric, description)
 end
 
 function LogicPuzzles:editServer()
-    input("Home server URL", self.store.settings.server, "http://192.168.1.10:8080", function(value)
+    input("Home server URL", self.store.settings.server, "https://puzzles.example.com", function(value)
         local address = API.normalize(value)
-        if not address then return nil, "Enter the home server's HTTP address, including http://." end
+        if not address then return nil, "Enter a valid http:// LAN address or https:// DNS hostname." end
         if address == self.store.settings.server then return true end
+        if TLS.origin(address) ~= TLS.origin(self.store.settings.server) then
+            local cleared, clearError = self.store:clearServerCredential()
+            if not cleared then return nil, clearError end
+        end
         local ok, err = self.store:updateSettings({ server = address, restoredV2Server = false,
             restoredV2Games = false, lastBackup = false })
         if ok then
@@ -306,6 +312,65 @@ function LogicPuzzles:editServer()
         end
         return ok, err
     end)
+end
+
+function LogicPuzzles:saveApiToken(value)
+    local origin = TLS.origin(self.store.settings.server)
+    if not origin then return nil, "Configure an HTTPS server URL first." end
+    local token = value:match("^%s*(.-)%s*$")
+    if not API.validToken(token) then return nil, "Enter a 64-character hexadecimal API token." end
+    local ok = self.store:saveServerCredential(origin, token)
+    if not ok then return nil, "Could not save the API token." end
+    return true
+end
+
+function LogicPuzzles:editApiToken()
+    input("API access token", "", "64 hexadecimal characters", function(value)
+        return self:saveApiToken(value)
+    end, false, "Token is stored separately from puzzle settings.", true)
+end
+
+function LogicPuzzles:importApiToken()
+    local path = self.store.root .. "/server-token.txt"
+    local file = io.open(path, "rb")
+    if not file then return notice("Copy server-token.txt to the Kobo Logic Puzzles data folder first.") end
+    local value = file:read(257) or ""
+    file:close()
+    local ok, err = self:saveApiToken(value)
+    if not ok then return notice(err) end
+    if not os.remove(path) then return notice("Token saved. Remove server-token.txt over USB.") end
+    notice("API token imported.")
+end
+
+function LogicPuzzles:apiTokenSettings()
+    local credential = self.store:serverCredential()
+    local configured = credential and credential.origin == TLS.origin(self.store.settings.server)
+        and API.validToken(credential.token)
+    local dialog
+    dialog = ButtonDialog:new{
+        title = configured and "API token configured" or "API token not configured",
+        modal = true,
+        buttons = {
+            {{ text = "Set / replace token", callback = function()
+                UIManager:close(dialog); self:editApiToken()
+            end }},
+            {{ text = "Import from USB file", callback = function()
+                UIManager:close(dialog); self:importApiToken()
+            end }},
+            {{ text = "Reveal token", callback = function()
+                UIManager:close(dialog)
+                if not configured then return notice("No token configured for this server.") end
+                notice(credential.token)
+            end }},
+            {{ text = "Clear token", callback = function()
+                UIManager:close(dialog)
+                local ok, err = self.store:clearServerCredential()
+                notice(ok and "API token removed." or err)
+            end }},
+            {{ text = "Close", callback = function() UIManager:close(dialog) end }},
+        },
+    }
+    UIManager:show(dialog)
 end
 
 local function choose(title, choices, apply)
@@ -483,6 +548,14 @@ function LogicPuzzles:settings()
                 UIManager:close(dialog)
                 self:editServer()
             end }},
+            {{ text = "API access token", callback = function()
+                UIManager:close(dialog)
+                self:apiTokenSettings()
+            end }},
+            {{ text = "Test connection", callback = function()
+                UIManager:close(dialog)
+                self:online(function() notice("Connection to puzzle server successful.") end)
+            end }},
             {{ text = "Update plugin", callback = function()
                 UIManager:close(dialog)
                 self:checkPluginUpdate()
@@ -626,12 +699,17 @@ function LogicPuzzles:online(operation, showSyncProgress)
         if self.busy then return end
         self.busy = true
         local server = self.store.settings.server
+        local credential = self.store:serverCredential()
+        local origin = TLS.origin(server)
+        local token = origin and credential and credential.origin == origin and API.validToken(credential.token)
+            and credential.token or nil
+        local caFile = self.path and self.path .. "/ca-bundle.pem"
         Trapper:wrap(function()
             local ok, err = xpcall(function()
                 local function request(method, path, payload, message)
                     message = message or "Syncing with home server…"
                     if showSyncProgress and self.home then self.home:setSyncStatus(message) end
-                    return API.request(server, method, path, payload, message)
+                    return API.request(server, method, path, payload, message, token, caFile)
                 end
                 local games, capabilityError = API.capabilities(request)
                 if not games then return notice(capabilityError) end

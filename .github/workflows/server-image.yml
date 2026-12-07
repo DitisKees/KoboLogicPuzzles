@@ -121,6 +121,51 @@ jobs:
             | jq -e '(.puzzles | length) == 32 and .puzzles[0].metadata.sourceKind == "collection"'
 
 
+      - name: Test authenticated deployment with the official Caddy image
+        shell: bash
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
+          fixture="$(mktemp -d)"
+          network="puzzle-security-${GITHUB_RUN_ID}"
+          server="puzzle-security-server-${GITHUB_RUN_ID}"
+          proxy="puzzle-security-caddy-${GITHUB_RUN_ID}"
+          trap 'status=$?; if ((status)); then docker logs "$server" || true; docker logs "$proxy" || true; fi; docker rm -f "$proxy" "$server" >/dev/null 2>&1 || true; docker network rm "$network" >/dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
+          token="$(openssl rand -hex 32)"
+          printf 'test:%s\n' "$(printf '%s' "$token" | sha256sum | cut -d' ' -f1)" > "$fixture/puzzle_tokens"
+          chmod 0444 "$fixture/puzzle_tokens"
+          PUZZLE_TOKEN_FILE="$fixture/puzzle_tokens" docker compose -f apps/server/compose.secure.yaml config --quiet
+          docker network create "$network"
+          docker run -d --name "$server" --network "$network" --network-alias puzzle-server \
+            --publish 127.0.0.1::8081 --cap-drop ALL --security-opt no-new-privileges \
+            --env 'ASPNETCORE_HTTP_PORTS=8080;8081' --env Authentication__Mode=Token \
+            --env Authentication__TokenFile=/run/secrets/puzzle_tokens \
+            --env CatalogRefresh__Enabled=false --env HashiGeneration__Enabled=false \
+            --env SlitherlinkGeneration__Enabled=false --env NurikabeGeneration__Enabled=false \
+            --env TentsGeneration__Enabled=false --env BattleshipsGeneration__Enabled=false \
+            --mount "type=bind,src=$fixture/puzzle_tokens,dst=/run/secrets/puzzle_tokens,readonly" "$image"
+          # Test the exact route policy without attempting a public ACME certificate in CI.
+          sed 's/^puzzles.myhome.duckdns.org {/http:\/\/puzzles.myhome.duckdns.org {/' apps/server/Caddyfile.secure.example > "$fixture/Caddyfile"
+          chmod 0444 "$fixture/Caddyfile"
+          docker run -d --name "$proxy" --network "$network" --publish 127.0.0.1::80 \
+            --mount "type=bind,src=$fixture/Caddyfile,dst=/etc/caddy/Caddyfile,readonly" caddy:2
+          management="http://$(docker port "$server" 8081/tcp)"
+          base="http://$(docker port "$proxy" 80/tcp)"
+          curl -fsS --retry 60 --retry-delay 1 --retry-all-errors --max-time 5 "$management/health" >/dev/null
+          docker exec "$proxy" caddy validate --config /etc/caddy/Caddyfile
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' "$base/api/v2/capabilities")" = 401
+          curl -fsS -H 'Host: puzzles.myhome.duckdns.org' -H "Authorization: Bearer $token" "$base/api/v2/capabilities" | jq -e '.apiVersion == 2'
+          for path in / /dashboard /health /index.html /api/v2/dashboard /api/v2/hashi/status /api/v2/akari/status /api/v2/future /api/v2/puzzles/invalid/extra; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' -H "Authorization: Bearer $token" "$base$path")" = 404
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Host: puzzles.myhome.duckdns.org' "$base/api/v2/capabilities")" = 404
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data '{' "$base/api/v2/progress")" = 400
+          head -c 1048577 /dev/zero | tr '\000' ' ' > "$fixture/oversize.json"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @"$fixture/oversize.json" "$base/api/v2/offline-queue")" = 413
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$management/api/v2/capabilities")" = 404
+          test -z "$(docker port "$server" 8080/tcp 2>/dev/null || true)"
+
       - name: Publish to GitHub Container Registry
         if: github.repository == 'DitisKees/KoboLogicPuzzles' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: bash

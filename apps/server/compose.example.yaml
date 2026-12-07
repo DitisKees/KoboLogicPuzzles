@@ -1,3 +1,5 @@
+# Trusted LAN only: this publishes an unauthenticated API. Never forward port 8080 to the Internet.
+# For authenticated HTTPS remote access see compose.secure.yaml and SECURE-REMOTE-ACCESS.md.
 # For a private GHCR image, run docker login ghcr.io -u YOUR_GITHUB_USERNAME with a classic read:packages token first.
 # Create the volume once with docker volume create kobo-kobologicpuzzles-data.
 # From the repository root, run docker compose -f apps/server/compose.example.yaml up -d.

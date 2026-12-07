@@ -1,5 +1,5 @@
 local JSON = require("json")
-local https = require("ssl.https")
+local TLS = require("kobologicpuzzles/tls")
 local http = require("socket.http")
 local lfs = require("libs/libkoreader-lfs")
 local socketutil = require("socketutil")
@@ -23,44 +23,19 @@ local function newer(a, b)
     return false
 end
 
-local function certificateMatches(cert, host)
-    local names = cert and cert:extensions()["2.5.29.17"]
-    local suffix = host:match("^[^.]+(%..+)$")
-    for _, dnsName in ipairs(names and names.dNSName or {}) do
-        dnsName = dnsName:lower()
-        if dnsName == host or (suffix and dnsName == "*" .. suffix) then return true end
-    end
-    return false
-end
-
 local function request(address, caFile, accept, token)
     local expectedHost = address:match("^https://([a-z.-]+)/")
     local chunks, size = {}, 0
     local headers = { accept = accept }
     if token then headers.authorization = "Bearer " .. token end
-    local connectTLS = https.tcp{
-        cafile = caFile,
-        verify = "peer",
-        options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1", "no_tlsv1_1" },
-    }
+    local create = TLS.create(address, caFile)
+    if not expectedHost or not create or http.PROXY then return nil, "Could not connect securely to GitHub." end
     socketutil:set_timeout(15, 45)
     local ok, result, status, responseHeaders = pcall(http.request, {
         url = address,
         headers = headers,
         redirect = false,
-        create = function()
-            local connection = connectTLS()
-            local connect = connection.connect
-            function connection:connect(host, port)
-                if host ~= expectedHost or tonumber(port) ~= 443 then return nil, "Unexpected GitHub host" end
-                connect(self, host, port)
-                if not certificateMatches(self.sock:getpeercertificate(), host) then
-                    return nil, "Certificate hostname mismatch"
-                end
-                return 1
-            end
-            return connection
-        end,
+        create = create,
         sink = function(chunk)
             if chunk then
                 size = size + #chunk

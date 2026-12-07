@@ -4,7 +4,7 @@
 
 1. Install KOReader on the Kobo Aura H2O using its installation guide. [KOReader installation on Kobo](https://github.com/koreader/koreader/wiki/Installation-on-Kobo-devices)
 2. Copy the entire [kobologicpuzzles.koplugin](kobologicpuzzles.koplugin/) directory into the Kobo’s `.adds/koreader/plugins/` directory. Restart KOReader.
-3. Open **Tools → Kobo Logic Puzzles → Settings → Home server URL**. Enter the server’s HTTP address on your home network, for example `http://192.168.1.10:8080`.
+3. Open **Tools → Kobo Logic Puzzles → Settings → Home server URL**. Enter the server’s HTTP address on your trusted home network, for example `http://192.168.1.10:8080`, or its HTTPS DNS hostname for authenticated remote access. In Settings → API access token, enter or import your device token, then select Test connection. See the [secure deployment guide](../server/SECURE-REMOTE-ACCESS.md). Never send a token over HTTP.
 4. Choose **Sync now** on the home screen. On a fresh installation, the app restores any backed-up boards and then downloads puzzles. To download a specific puzzle, open its game and choose **Browse server catalog**.
 
 The home screen groups Nonogram, Fill-a-Pix, Nurikabe, and Shakashaka under **Cell shading** and Hashi, Slitherlink, and Link-a-Pix under **Line drawing**. Galaxies and Shikaku are under **Region partitioning**. Tents and Trees and Battleships are under **Object placement**. Tap a game to open its offline library. **Continue** opens an unfinished puzzle directly when one is available. Sync now, Settings, and Continue remain visible while you scroll through the game list. Use the back arrow in the catalog to return to the game library, and the back arrow in the library to return home.
@@ -19,7 +19,7 @@ See the [home server setup](../../README.md#running-the-home-server) for running
 
 ## Update the plugin
 
-For a manual update, exit KOReader and replace only `.adds/koreader/plugins/kobologicpuzzles.koplugin/` with the folder from the new ZIP. Restart KOReader. Your server URL, puzzle progress, and checkpoints live in the separate `.adds/koreader/kobologicpuzzles/` directory on a standard Kobo installation. You can copy that data directory to your computer for a full local backup, including checkpoints.
+For a manual update, exit KOReader and replace only `.adds/koreader/plugins/kobologicpuzzles.koplugin/` with the folder from the new ZIP. Restart KOReader. Your server URL, puzzle progress, and checkpoints live in the separate `.adds/koreader/kobologicpuzzles/` directory on a standard Kobo installation. You can copy that data directory to your computer for a full local backup, including checkpoints; exclude `server-credential.json`, temporary credential files and `server-token.txt` unless you deliberately make a protected credential backup.
 
 Open **Kobo Logic Puzzles → Settings → Update plugin** to check for a newer release. After you confirm the install, KOReader offers to restart. The installer keeps the former plugin beside the new one as `kobologicpuzzles.koplugin.previous`. With KOReader closed, you can restore it by moving the new folder aside and renaming the backup to `kobologicpuzzles.koplugin`.
 
@@ -29,7 +29,7 @@ For a public repository, the updater can use published releases anonymously. If 
 
 Bump `version` in `kobologicpuzzles.koplugin/_meta.lua` and push or merge the change to `main`. After the smoke tests pass, the workflow creates the `kobo-v<VERSION>` tag on the tested commit and publishes the ZIP to its GitHub Release. Changes that keep an already published version still produce a downloadable workflow artifact. [Build KOReader plugin workflow](../../.github/workflows/kobo-plugin.yml)
 
-The updater verifies GitHub’s TLS certificate using the bundled Mozilla CA store from curl, dated 2026-11-05. The bundle is licensed under MPL 2.0, included beside it. [CA bundle source](https://curl.se/docs/caextract.html)
+The updater and HTTPS puzzle transport validate the server certificate using the bundled Mozilla CA store from curl, dated 2026-11-05, and verify the requested hostname. The bundle is licensed under MPL 2.0, included beside it. [CA bundle source](https://curl.se/docs/caextract.html)
 
 ## Play Nonogram
 
