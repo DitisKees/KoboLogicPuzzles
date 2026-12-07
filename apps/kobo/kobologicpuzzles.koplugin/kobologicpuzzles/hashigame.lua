@@ -1,3 +1,4 @@
+local GroupColors = require("kobologicpuzzles/groupcolors")
 local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
 local ConfirmBox = require("ui/widget/confirmbox")
@@ -81,6 +82,13 @@ function HashiGame:paintTo(bb)
     end
     local complete, disconnected = self.board:isComplete(), self.board.degreesMatch and not self.board:isComplete()
     local group = self.mode == "groups" and self.selectedIsland and self.board.groups[self.selectedIsland] or nil
+    local all = self.mode == "groups" and self.allGroups and self.display.color
+    local colors
+    if all then
+        local anchors = {}
+        for id, g in ipairs(self.board.groups) do anchors[g] = anchors[g] or id end
+        colors = GroupColors.prepare(self, self.board.groups, anchors, self.palette)
+    end
     local full = not frame or frame.overview ~= self.overview or frame.row ~= self.row or frame.column ~= self.column
         or frame.complete ~= complete
     if full then
@@ -96,7 +104,7 @@ function HashiGame:paintTo(bb)
     if self.overview then
         if full then
             local x, y, cell = l:overview()
-            Render.paint(canvas, self.board, x, y, cell, rect(x, y, self.board.width * cell, self.board.height * cell), nil, nil, false, group, self.palette)
+            Render.paint(canvas, self.board, x, y, cell, rect(x, y, self.board.width * cell, self.board.height * cell), nil, nil, false, group, self.palette, colors)
             local viewX, viewY = x + (self.column - 1) * cell, y + (self.row - 1) * cell
             canvas:paintBorder(viewX, viewY, l.columns * cell, l.rows * cell, 4, BB.COLOR_WHITE)
             canvas:paintBorder(viewX, viewY, l.columns * cell, l.rows * cell, 2, BB.COLOR_BLACK)
@@ -105,7 +113,7 @@ function HashiGame:paintTo(bb)
         local x, y = self:gridOrigin()
         for _, region in ipairs(full and { self.grid } or self.dirtyGrid) do
             Render.paint(canvas, self.board, x, y, l.cell, region, self.islandFace, self.selectedIsland,
-                self.store.settings.hashiGuides and self.mode ~= "groups", group, self.palette)
+                self.store.settings.hashiGuides and self.mode ~= "groups", group, self.palette, colors)
         end
         if full or self.bridgeCluesDirty then self:paintBridgeClues(canvas, frame, full, x, y) end
     end
@@ -114,8 +122,18 @@ function HashiGame:paintTo(bb)
 
     local closed = self.board.closedGroupCount
     if full or frame.disconnected ~= disconnected or frame.closed ~= closed then
+        local groupLabel
+        if group and self.display.color then
+            local anchor, count
+            for id,g in ipairs(self.board.groups) do
+                if g==group then anchor, count=anchor or id,(count or 0)+1 end
+            end
+            if anchor then groupLabel=string.format("Group %d · %d islands",anchor,count) end
+        end
         local status = self.overview and "Tap the overview to jump to a location" or group and self.board.closedGroups[group] and "Warning: selected group is closed"
             or closed > 0 and string.format("Warning: %d closed group%s", closed, closed == 1 and "" or "s")
+            or groupLabel
+            or all and "All groups · tap an island to inspect · Groups to exit"
             or self.mode == "groups" and "Tap an island to highlight its group"
             or disconnected and "Connect all islands"
             or string.format("Rows %d–%d  ·  Columns %d–%d  ·  Two-finger drag to pan", self.row, self.row + l.rows - 1,
@@ -312,7 +330,11 @@ end
 
 function HashiGame:onButton(action)
     if action == "groups" or (self.mode == "groups" and (action == "bridge" or action == "noBridge" or action == "clear")) then
-        self.mode = action == "groups" and self.mode == "groups" and "bridge" or action
+        if action == "groups" then
+            self:ensureDisplay()
+            local inspecting, all = GroupColors.next(self.mode == "groups", self.allGroups, self.display.color)
+            self.mode, self.allGroups = inspecting and "groups" or "bridge", all
+        else self.mode, self.allGroups = action, false end
         self.selectedIsland = nil
         self.frame = nil
         self:requestRefresh("ui")

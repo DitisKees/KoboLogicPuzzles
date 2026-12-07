@@ -25,6 +25,12 @@ local eink = colors(rgb(34, 96, 141), rgb(204, 204, 204), rgb(54, 112, 74),
 local lcd = colors(rgb(37, 99, 235), rgb(208, 213, 221), rgb(21, 128, 61),
     rgb(220, 252, 231), rgb(185, 28, 28), rgb(254, 240, 138), rgb(234, 179, 8))
 
+-- Restrained, dark colors for reflective displays; brighter LCD equivalents.
+eink.groupColors = {rgb(34,96,141), rgb(165,44,38), rgb(54,112,74), rgb(119,66,139),
+    rgb(144,87,24), rgb(25,112,112), rgb(102,80,49), rgb(115,61,82)}
+lcd.groupColors = {rgb(37,99,235), rgb(185,28,28), rgb(21,128,61), rgb(126,34,206),
+    rgb(180,83,9), rgb(15,118,110), rgb(100,75,40), rgb(190,24,93)}
+
 function Palette.get(profile)
     local name = type(profile) == "table" and profile.name or profile
     return name == "color-eink" and eink or name == "color-lcd" and lcd or mono

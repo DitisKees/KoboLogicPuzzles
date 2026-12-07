@@ -164,7 +164,7 @@ function Slitherlink:wallComponents()
     end
     for i, edge in ipairs(edges) do
         if self.state[i] == "#" and not byEdge[i] then
-            local component = { label = componentLabel(#components + 1), edgeCount = 0, endpoints = {}, junctions = {} }
+            local component = { anchor = i, colorLabel = componentLabel(i), label = componentLabel(#components + 1), edgeCount = 0, endpoints = {}, junctions = {} }
             components[#components + 1] = component
             local queue, visited, head = {edge.first + 1}, {[edge.first + 1] = true}, 1
             while head <= #queue do
