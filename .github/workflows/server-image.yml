@@ -161,8 +161,17 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' \
             -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data '{' "$base/api/v2/progress")" = 400
           head -c 1048577 /dev/zero | tr '\000' ' ' > "$fixture/oversize.json"
-          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' \
-            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @"$fixture/oversize.json" "$base/api/v2/offline-queue")" = 413
+          for path in offline-queue progress/read; do
+            status="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' \
+              -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @"$fixture/oversize.json" "$base/api/v2/$path")"
+            echo "Oversized $path: HTTP $status"
+            test "$status" = 413
+          done
+          truncate -s 16777217 "$fixture/oversize.json"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @"$fixture/oversize.json" "$base/api/v2/progress")"
+          echo "Oversized progress upload: HTTP $status"
+          test "$status" = 413
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$management/api/v2/capabilities")" = 404
           test -z "$(docker port "$server" 8080/tcp 2>/dev/null || true)"
 
