@@ -7,6 +7,8 @@ G_defaults = require("luadefaults"):open()
 G_reader_settings = require("luasettings"):open(home .. "/settings.reader.lua")
 G_reader_settings:saveSetting("sdl_window", { width = 1080, height = 1429 })
 G_reader_settings:saveSetting("virtual_keyboard_enabled", true)
+-- Existing pixel regression tests exercise the original grayscale path.
+G_reader_settings:saveSetting("color_rendering", false)
 local device = require("device")
 require("document/canvascontext"):init(device)
 require("ui/bidi").setup()
@@ -1641,6 +1643,15 @@ local function testGameUI()
         end
         error("Settings button not found: " .. label)
     end
+    settingsButton(settings, "Display profile").callback()
+    local displayDialog = UI:getTopmostVisibleWidget()
+    assert(displayDialog.title:find("Black-and-white e-ink", 1, true))
+    settingsButton(displayDialog, "Black-and-white e-ink").callback()
+    assert(plugin.store.settings.displayProfile == "mono")
+    settingsButton(UI:getTopmostVisibleWidget(), "Display profile").callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Automatic").callback()
+    assert(plugin.store.settings.displayProfile == "auto")
+    settings = UI:getTopmostVisibleWidget()
     settingsButton(settings, "Home server URL").callback()
     enterValue("Home server URL", "http://example.test:8080")
     assert(plugin.store.settings.server == "http://example.test:8080" and UI:getTopmostVisibleWidget() == plugin.home)
@@ -3951,5 +3962,133 @@ do
         end
         return saved
     end)==5)
+end
+-- Test the three display policies with actual KOReader buffers, not a screenshot
+-- approximation. Hardware-specific waveforms still require a physical panel.
+do
+    local BB = require("ffi/blitbuffer")
+    local Display = require("kobologicpuzzles/displayprofile")
+    local Drawing = require("kobologicpuzzles/drawing")
+    local Palette = require("kobologicpuzzles/palette")
+    local Refresh = require("kobologicpuzzles/refreshpolicy")
+    local Render = require("kobologicpuzzles/hashirender")
+    local HashiGame = require("kobologicpuzzles/hashigame")
+    local AkariGame = require("kobologicpuzzles/akarigame")
+    local Akari = require("kobologicpuzzles/akariboard")
+    local rgb = BB.new(140, 140, BB.TYPE_BBRGB32)
+    local gray = BB.new(140, 140, BB.TYPE_BB8)
+    local fake = {
+        hasEinkScreen = function() return true end,
+        hasColorScreen = function() return true end,
+        screen = { bb = rgb, isColorEnabled = function() return true end },
+    }
+    local function equalRGB(actual, expected)
+        assert(actual:getR() == expected:getR() and actual:getG() == expected:getG()
+            and actual:getB() == expected:getB(), "Unexpected RGB pixel")
+    end
+    local function color(name)
+        local profile = Display.resolve(name, fake)
+        assert(profile.color and profile.bufferType == BB.TYPE_BBRGB32)
+        return profile
+    end
+    assert(Display.resolve("auto", fake).name == "color-eink")
+    assert(Refresh.mode(color("auto"), "fast") == "ui" and Refresh.dither(color("auto")))
+    assert(Refresh.mode(Display.resolve("mono", fake), "fast") == "fast")
+    assert(color("color-lcd").eink and Refresh.dither(color("color-lcd")))
+    fake.hasEinkScreen = function() return false end
+    assert(Display.resolve("auto", fake).name == "color-lcd")
+    assert(Refresh.mode(color("auto"), "fast") == "ui" and not Refresh.dither(color("auto")))
+    fake.hasColorScreen = function() return false end
+    assert(Display.resolve("color-lcd", fake).fallback)
+    assert(Display.resolve("auto", fake).name == "mono")
+    fake.hasColorScreen = function() return true end
+    fake.screen.bb = gray
+    assert(Display.resolve("color-eink", fake).fallback)
+    fake.screen.bb = rgb
+    fake.screen.isColorEnabled = function() return false end
+    assert(Display.resolve("color-lcd", fake).fallback)
+    fake.screen.isColorEnabled = function() return true end
+    assert(Display.resolve("invalid", fake).preference == "auto")
+    gray:free()
+
+    local region = Geom:new{ x = 0, y = 0, w = 140, h = 140 }
+    local board = Hashi:new(hashiSquare("a"), "1xx2")
+    local group = board.groups[1]
+    for _, name in ipairs({"color-eink", "color-lcd"}) do
+        local palette = Palette.get(color(name))
+        for _, inverse in ipairs({0, 1}) do
+            rgb:setInverse(inverse)
+            Drawing.rect(rgb, 0, 0, 25, 25, palette.selection)
+            equalRGB(rgb:getPixel(5, 5), palette.selection)
+            Drawing.border(rgb, 30, 30, 10, 10, 2, palette.conflict)
+            equalRGB(rgb:getPixel(31, 31), palette.conflict)
+            Render.paint(rgb, board, 0, 0, 28, region, nil, nil, false, group, palette)
+            equalRGB(rgb:getPixel(14, 70), palette.groupActive)
+            equalRGB(rgb:getPixel(123, 70), palette.groupInactive)
+        end
+    end
+    rgb:free()
+
+    local store = assert(Store.open(home .. "/display-profiles"))
+    assert(store.settings.displayProfile == "auto")
+    assert(not store:updateSettings({ displayProfile = "bad" }))
+    local p = { id = "akari-" .. string.rep("f", 64), game = "akari", schemaVersion = 1,
+        title = "Color fixture", width = 5, height = 1, clues = {-2, -2, 0, -2, -2}, solution = "#x.x#" }
+    assert(store:download(p))
+    local akari = Akari:new(p, "#....")
+    local game = AkariGame:new{ board = akari, record = store.records[p.id], store = store,
+        onExit = function() end }
+    local target = BB.new(game.layout.width, game.layout.height, BB.TYPE_BBRGB32)
+    local function litPixel()
+        local l = game.layout
+        return game.buffers.screen:getPixel(l.gridX + l.cell + math.floor(l.cell / 2),
+            l.gridY + math.floor(l.cell / 2))
+    end
+    game:paintTo(target)
+    assert(game.buffers.screen:getType() == BB.TYPE_BB8)
+    assert(litPixel() == BB.COLOR_GRAY_D)
+    G_reader_settings:saveSetting("color_rendering", true)
+    for _, name in ipairs({"color-eink", "color-lcd"}) do
+        assert(store:updateSettings({ displayProfile = name }))
+        assert(Store.open(store.root).settings.displayProfile == name)
+        game:paintTo(target)
+        assert(game.display.name == name and game.buffers.screen:getType() == BB.TYPE_BBRGB32)
+        equalRGB(litPixel(), Palette.get(name).illuminated)
+        local l = game.layout
+        equalRGB(game.buffers.screen:getPixel(l.gridX + math.floor(l.cell / 2),
+            l.gridY + math.floor(l.cell / 2)), Palette.get(name).lampFill)
+    end
+    assert(store:updateSettings({ displayProfile = "mono" }))
+    game:paintTo(target)
+    assert(game.display.name == "mono" and game.buffers.screen:getType() == BB.TYPE_BB8)
+    assert(litPixel() == BB.COLOR_GRAY_D)
+    assert(akari:marks() == "#....")
+    game:freeBuffers()
+    target:free()
+
+    -- Verify the real Hashi widget allocates RGB, including its clipped renderer.
+    local hp = hashiSquare("b")
+    assert(store:download(hp))
+    assert(store:updateSettings({ displayProfile = "color-lcd" }))
+    local hg = HashiGame:new{ board = Hashi:new(hp, "1xx2"), record = store.records[hp.id], store = store,
+        onExit = function() end }
+    local hb = BB.new(hg.layout.width, hg.layout.height, BB.TYPE_BBRGB32)
+    hg.mode, hg.selectedIsland = "groups", 1
+    hg:paintTo(hb)
+    assert(hg.buffers.screen:getType() == BB.TYPE_BBRGB32)
+    local oldSetDirty, requestedMode, requestedDither = UI.setDirty
+    UI.setDirty = function(_, widget, mode, _, dither)
+        assert(widget == hg)
+        requestedMode, requestedDither = mode, dither
+    end
+    hg:requestRefresh("fast")
+    UI.setDirty = oldSetDirty
+    assert(requestedMode == "ui" and not requestedDither)
+    G_reader_settings:saveSetting("color_rendering", false)
+    hg:paintTo(hb)
+    assert(hg.display.fallback and hg.buffers.screen:getType() == BB.TYPE_BB8)
+    hg:freeBuffers()
+    hb:free()
+    G_reader_settings:saveSetting("color_rendering", false)
 end
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)

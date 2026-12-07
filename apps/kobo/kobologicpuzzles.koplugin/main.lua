@@ -1,3 +1,4 @@
+local Display = require("kobologicpuzzles/displayprofile")
 local LogicGame = require("kobologicpuzzles/logicgame")
 local API = require("kobologicpuzzles/api")
 local TLS = require("kobologicpuzzles/tls")
@@ -538,6 +539,38 @@ function LogicPuzzles:filterSettings(game, onChange)
     end)
 end
 
+function LogicPuzzles:displaySettings()
+    local display = Display.resolve(self.store.settings.displayProfile)
+    local dialog
+    local buttons = {}
+    for _, value in ipairs(Display.options) do
+        local preference = value
+        buttons[#buttons + 1] = {{ text = Display.names[preference]
+            .. (display.preference == preference and "  (selected)" or ""), callback = function()
+            local ok, err = self.store:updateSettings({ displayProfile = preference })
+            if not ok then return notice(tostring(err)) end
+            UIManager:close(dialog)
+            self:updateHome()
+            self:updateLibrary()
+            local effective = Display.resolve(preference)
+            if effective.fallback then
+                notice("Color rendering is unavailable. Using black-and-white instead. Check KOReader's Screen settings.")
+            else
+                self:settings()
+            end
+        end }}
+    end
+    buttons[#buttons + 1] = {{ text = "Back", callback = function()
+        UIManager:close(dialog)
+        self:settings()
+    end }}
+    dialog = ButtonDialog:new{
+        title = "Display profile · Active: " .. Display.names[display.name],
+        modal = true, buttons = buttons,
+    }
+    UIManager:show(dialog)
+end
+
 function LogicPuzzles:settings()
     local dialog
     dialog = ButtonDialog:new{
@@ -572,6 +605,11 @@ function LogicPuzzles:settings()
                         return self.store:updateSettings({ autosaveMinutes = minutes })
                     end)
             end }},
+            {{ text = "Display profile  ·  " .. Display.names[Display.resolve(self.store.settings.displayProfile).name],
+                callback = function()
+                    UIManager:close(dialog)
+                    self:displaySettings()
+                end }},
             {{ text = "Hide solved puzzles  ·  " .. (self.store.settings.hideSolved and "On" or "Off"),
                 callback = function()
                     UIManager:close(dialog)

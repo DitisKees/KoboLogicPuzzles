@@ -1,3 +1,4 @@
+local Display = require("kobologicpuzzles/displayprofile")
 local Puzzle = require("kobologicpuzzles/puzzle")
 local Viewport = require("kobologicpuzzles/viewport")
 local JSON = require("json")
@@ -96,6 +97,7 @@ function Store.open(root)
     end
     settings.nonogramNumbers = settings.nonogramNumbers == true
     settings.hideSolved = settings.hideSolved == true
+    settings.displayProfile = Display.normalize(settings.displayProfile)
     if type(settings.filters) ~= "table" then settings.filters = {} end
     for _, game in ipairs(Puzzle.games) do settings.filters[game] = Puzzle.filters(game, settings.filters[game]) end
     local clueLimit = settings.clueLimit
@@ -156,6 +158,9 @@ function Store:clearServerCredential()
 end
 
 function Store:updateSettings(patch)
+    if patch.displayProfile ~= nil and Display.normalize(patch.displayProfile) ~= patch.displayProfile then
+        return nil, "Invalid display profile."
+    end
     local settings = copy(self.settings)
     local changed = false
     for key, value in pairs(patch) do

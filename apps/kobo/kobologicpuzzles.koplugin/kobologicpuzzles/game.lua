@@ -1,3 +1,7 @@
+local Display = require("kobologicpuzzles/displayprofile")
+local Palette = require("kobologicpuzzles/palette")
+local Drawing = require("kobologicpuzzles/drawing")
+local Refresh = require("kobologicpuzzles/refreshpolicy")
 local BB = require("ffi/blitbuffer")
 local ButtonDialog = require("ui/widget/buttondialog")
 local Device = require("device")
@@ -118,6 +122,7 @@ function Game:init()
     self.pendingSave = #self.board.undo > 0
     self.key_events = { Close = { { "Back" }, { "Esc" } } }
     self:resize()
+    self:ensureDisplay()
     self.savedRow, self.savedColumn, self.savedZoom = self.row, self.column, self.zoom
 end
 
@@ -240,14 +245,34 @@ function Game:freeBuffers()
     self.frame = nil
 end
 
+function Game:ensureDisplay()
+    local display = Display.resolve(self.store.settings.displayProfile)
+    if not self.display or self.display.key ~= display.key then
+        self:freeBuffers()
+        self.palette = Palette.get(display)
+        self.dithered = Refresh.dither(display)
+    end
+    self.display = display
+end
+
+function Game:requestRefresh(mode, region)
+    local display = Display.resolve(self.store.settings.displayProfile)
+    UIManager:setDirty(self, Refresh.mode(display, mode), region, Refresh.dither(display))
+end
+
+function Game:onColorRenderingUpdate()
+    self:ensureDisplay()
+    self:requestRefresh("full")
+end
+
 function Game:makeBuffers()
     local l = self.layout
     local buffers = {
-        screen = BB.new(l.width, l.height, BB.TYPE_BB8),
-        cross = BB.new(l.cell, l.cell, BB.TYPE_BB8),
+        screen = Drawing.new(l.width, l.height, self.display),
+        cross = Drawing.new(l.cell, l.cell, self.display),
     }
-    if l.leftSlots > 0 then buffers.rowClues = BB.new(l.gridX - l.pad, l.cell, BB.TYPE_BB8) end
-    if l.topSlots > 0 then buffers.columnClues = BB.new(l.cell, l.gridY - l.headerY, BB.TYPE_BB8) end
+    if l.leftSlots > 0 then buffers.rowClues = Drawing.new(l.gridX - l.pad, l.cell, self.display) end
+    if l.topSlots > 0 then buffers.columnClues = Drawing.new(l.cell, l.gridY - l.headerY, self.display) end
     buffers.cross:fill(BB.COLOR_WHITE)
     text(buffers.cross, "×", self.markFace, rectangle(0, 0, l.cell, l.cell), BB.COLOR_GRAY_5)
     self.buffers = buffers
@@ -428,6 +453,7 @@ function Game:paintStatus(bb, frame, region, full)
 end
 
 function Game:paintTo(bb)
+    self:ensureDisplay()
     local l = self.layout
     if not self.buffers then self:makeBuffers() end
     local canvas, frame = self.buffers.screen, self.frame
@@ -596,7 +622,7 @@ function Game:changed(changes, refreshAll)
     self:scheduleAutosave()
     if refreshAll or self.overview or complete ~= self.wasComplete then
         self.frame = nil
-        UIManager:setDirty(self, "ui")
+        self:requestRefresh("ui")
     else
         self:refreshStroke(changes)
     end
@@ -628,7 +654,7 @@ function Game:refreshStroke(changes)
         self:preview(minRow, minColumn, maxRow, maxColumn, "ui")
     elseif not frame or cluesChanged or (frame.buttons.undo == "disabled") ~= (#board.undo == 0)
         or (frame.buttons.redo == "disabled") ~= (#board.redo == 0) then
-        UIManager:setDirty(self)
+        self:requestRefresh()
     end
 end
 
@@ -655,7 +681,7 @@ function Game:moveViewport(row, column)
     self:applyClueReveal(0, 0)
     self.row, self.column = self.layout:origin(row, column)
     self:scheduleAutosave()
-    UIManager:setDirty(self, "ui")
+    self:requestRefresh("ui")
 end
 
 function Game:boardView()
@@ -767,7 +793,7 @@ function Game:onButton(action)
         UIManager:show(FrontLightWidget:new{ modal = true })
     elseif action == "overview" then
         self.overview = not self.overview
-        UIManager:setDirty(self, "ui")
+        self:requestRefresh("ui")
     elseif action == "undo" then
         local changes = self.board:undoStroke()
         if changes then self:changed(changes, self:followUndo(changes)) end
@@ -779,11 +805,11 @@ function Game:onButton(action)
             self.zoom = zoom
             self:resize()
             self:scheduleAutosave()
-            UIManager:setDirty(self, "ui")
+            self:requestRefresh("ui")
         end
     elseif self.mode ~= action then
         self.mode = action
-        UIManager:setDirty(self)
+        self:requestRefresh()
     end
     return true
 end
@@ -796,7 +822,7 @@ end
 function Game:selectCell(row, column)
     if row == self.selectedRow and column == self.selectedColumn then return end
     self.selectedRow, self.selectedColumn = row, column
-    if not self.suspended then UIManager:setDirty(self) end
+    if not self.suspended then self:requestRefresh() end
 end
 
 function Game:onGesture(gesture)
@@ -901,7 +927,7 @@ function Game:preview(firstRow, firstColumn, lastRow, lastColumn, refreshType)
     lastRow = math.min(lastRow, self.row + l.rows - 1)
     lastColumn = math.min(lastColumn, self.column + l.columns - 1)
     if firstRow > lastRow or firstColumn > lastColumn then return end
-    UIManager:setDirty(self, refreshType or "fast", rectangle(l.gridX + (firstColumn - self.column) * l.cell,
+    self:requestRefresh(refreshType or "fast", rectangle(l.gridX + (firstColumn - self.column) * l.cell,
         l.gridY + (firstRow - self.row) * l.cell,
         (lastColumn - firstColumn + 1) * l.cell, (lastRow - firstRow + 1) * l.cell))
 end
@@ -948,7 +974,7 @@ function Game:scheduleEdgePan(delay)
             self.motion.scrolled = true
             local pos = self.motion.position
             self.board:extendStroke(self.layout:cellAt(pos.x, pos.y, self.row, self.column, true))
-            UIManager:setDirty(self, "fast")
+            self:requestRefresh("fast")
             self:scheduleEdgePan(0.22)
         end
         self.edgePan = pan
@@ -978,7 +1004,7 @@ function Game:panMotion(motion, position)
     if revealChanged or row ~= self.row or column ~= self.column then
         self.row, self.column = row, column
         motion.scrolled = true
-        UIManager:setDirty(self, motion.multi and "fast" or "ui")
+        self:requestRefresh(motion.multi and "fast" or "ui")
     end
 end
 
@@ -1002,7 +1028,7 @@ function Game:finishMotion(position)
     end
     if motion.scrolled and not self.suspended then
         self:scheduleAutosave()
-        UIManager:setDirty(self, "ui")
+        self:requestRefresh("ui")
     end
 end
 
@@ -1015,7 +1041,7 @@ function Game:cancelSingleTouch()
         self.board:cancelStroke()
         self.row, self.column = motion.row, motion.column
         self.selectedRow, self.selectedColumn = motion.selectedRow, motion.selectedColumn
-        UIManager:setDirty(self, "ui")
+        self:requestRefresh("ui")
     end
 end
 
@@ -1095,7 +1121,7 @@ function Game:refreshAfterWake()
         self:resize()
     end
     self.frame = nil
-    UIManager:setDirty(self, "full")
+    self:requestRefresh("full")
 end
 
 function Game:onResume()
@@ -1118,7 +1144,7 @@ function Game:onSetDimensions()
     self:finishMotion()
     self:resize()
     self:scheduleAutosave()
-    UIManager:setDirty(self, "full")
+    self:requestRefresh("full")
 end
 
 function Game:onClose()
