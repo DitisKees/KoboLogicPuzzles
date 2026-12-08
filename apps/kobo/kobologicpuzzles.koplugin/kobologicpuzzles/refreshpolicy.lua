@@ -9,6 +9,11 @@ function Refresh.mode(profile, requested)
     return requested
 end
 
+-- A requested palette cannot override physical e-ink refresh constraints.
+function Refresh.livePan(profile)
+    return profile.name == "color-lcd" and not profile.eink
+end
+
 function Refresh.dither(profile)
     return profile.eink and profile.color or nil
 end

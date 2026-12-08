@@ -18,7 +18,7 @@ Enable **Settings → Hide solved puzzles** to hide completed puzzles across all
 - **Automatic** (default): chooses the palette based on KOReader's e-ink and color capabilities, the Color rendering setting and the framebuffer format.
 - **Black-and-white e-ink**: preserves the original grayscale appearance and memory-efficient buffers, including on a color device.
 - **Color e-ink**: limited, higher-contrast colors. Colored updates use KOReader's normal UI refresh rather than low-fidelity fast/A2 refresh, with a dithering hint on physical e-ink devices.
-- **Color LCD/OLED**: richer colors and normal UI updates.
+- **Color LCD/OLED**: richer colors and normal UI updates. On LCD/OLED hardware, single-finger panning follows the drag in cell-sized steps instead of waiting for release; marking gestures are unchanged. E-ink devices retain their existing refresh behavior even when the LCD palette is selected.
 
 The manual choices select the palette, not hardware waveforms. Color profiles safely fall back to black and white when KOReader has color rendering disabled, reports no color display, or lacks an RGB framebuffer or compatible drawing operations. Enable Color rendering in KOReader's Screen settings if appropriate; some devices require a KOReader restart. The menu shows the effective profile. The plugin never changes KOReader's global setting.
 

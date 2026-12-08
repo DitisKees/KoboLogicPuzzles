@@ -4721,6 +4721,101 @@ do
     g:freeBuffers();buf:free()
     G_reader_settings:saveSetting("color_rendering",false)
 end
+-- LCD single-touch panning must repaint during the gesture, not on release.
+-- Use the same gesture events as the real widget and the actual screen buffer.
+do
+    local BB = require("ffi/blitbuffer")
+    local Game = require("kobologicpuzzles/game")
+    local store = assert(Store.open(home .. "/live-lcd-pan"))
+    local puzzle = squarePuzzle(80)
+    assert(store:download(puzzle))
+    assert(store:updateSettings({clueLimit = 2}))
+    local board = Board:new(puzzle, "#" .. string.rep(".", 6399))
+    local game = Game:new{board = board, record = store.records[puzzle.id],
+        store = store, onExit = function() end}
+    local original = board:marks()
+    local oldEink = device.hasEinkScreen
+    local function point(x, y) return Geom:new{x=x,y=y} end
+    G_reader_settings:saveSetting("color_rendering", true)
+    UI:show(game)
+    for _,case in ipairs({
+        {"color-lcd",false,true}, {"auto",false,true},
+        {"mono",false,false}, {"color-eink",false,false},
+        {"color-lcd",true,false}, {"mono",true,false},
+    }) do
+        local profile, eink, live = unpack(case)
+        device.hasEinkScreen = function() return eink end
+        assert(store:updateSettings({displayProfile=profile}))
+        game:onButton("pan")
+        game:moveViewport(1,1)
+        UI:forceRePaint()
+        local l = game.layout
+        local start = point(l.gridX+6*l.cell,l.gridY+6*l.cell)
+        local mid = point(start.x-2*l.cell,start.y-l.cell)
+        local last = point(start.x-4*l.cell,start.y-3*l.cell)
+        local before = BB.tostring(device.screen.bb)
+        assert(game:onGesture{ges="pan",start_pos=start,pos=mid})
+        assert(game.row==(live and 2 or 1) and game.column==(live and 3 or 1),profile)
+        UI:forceRePaint()
+        if live then assert(before~=BB.tostring(device.screen.bb),"LCD pan did not repaint before release") end
+        assert(game:onGesture{ges="pan",start_pos=start,pos=last})
+        assert(game.row==(live and 4 or 1) and game.column==(live and 5 or 1))
+        UI:forceRePaint()
+        if live then
+            local pixels=BB.tostring(device.screen.bb)
+            game.frame=nil;game:requestRefresh("ui");UI:forceRePaint()
+            assert(pixels==BB.tostring(device.screen.bb),"Live viewport differs from full redraw")
+        end
+        assert(game:onGesture{ges="pan_release",pos=last})
+        assert(game.row==4 and game.column==5 and not game.motion and board:marks()==original)
+        game:cancelAutosave()
+    end
+    device.hasEinkScreen=oldEink
+    assert(store:updateSettings({displayProfile="color-lcd"}))
+    game:moveViewport(1,1);UI:forceRePaint()
+    local l=game.layout
+    local start=point(l.gridX+6*l.cell,l.gridY+6*l.cell)
+    local mid=point(start.x-2*l.cell,start.y-l.cell)
+    local last=point(start.x-4*l.cell,start.y-3*l.cell)
+    -- Promoting the same gesture to two fingers must not accumulate the
+    -- provisional single-finger displacement.
+    game:onGesture{ges="pan",start_pos=start,pos=mid}
+    game:onGesture{ges="two_finger_pan",start_pos=start,pos=last}
+    game:onGesture{ges="two_finger_pan_release",pos=last}
+    assert(game.row==4 and game.column==5 and board:marks()==original)
+    game:moveViewport(1,1);UI:forceRePaint()
+    -- The same behavior applies when starting in a clue gutter, even in Fill mode.
+    game:onButton("fill")
+    start=point(l.gridX-3,l.gridY+5*l.cell)
+    mid=point(start.x-2*l.cell,start.y-l.cell)
+    game:onGesture{ges="pan",start_pos=start,pos=mid}
+    assert(game.column==3 and game.row==2 and not game.motion.paint)
+    game:onGesture{ges="pan_release",pos=mid}
+    assert(board:marks()==original)
+    game:moveViewport(1,1);UI:forceRePaint()
+    -- Hidden clues are revealed before release, and a cancelled motion restores them.
+    game:onButton("pan")
+    l=game.layout
+    start=point(l.gridX+5,l.gridY+5)
+    mid=point(start.x+2*l.cell,start.y+2*l.cell)
+    game:onGesture{ges="pan",start_pos=start,pos=mid}
+    assert(game.layout.leftReveal==2 and game.layout.topReveal==2)
+    game:onGesture{ges="pinch",pos=mid}
+    assert(game.layout.leftReveal==0 and game.layout.topReveal==0)
+    -- An editing gesture still paints rather than moving the viewport.
+    game:onButton("fill")
+    start=point(l.gridX+1.5*l.cell,l.gridY+1.5*l.cell)
+    mid=point(start.x+2*l.cell,start.y)
+    game:onGesture{ges="pan",start_pos=start,pos=mid}
+    assert(game.row==1 and game.column==1 and game.motion.paint and board:get(2,4)=="#")
+    game:onGesture{ges="pan_release",pos=mid}
+    assert(board:marks()~=original and #board.undo>0)
+    game:cancelAutosave()
+    game:onClose()
+    G_reader_settings:saveSetting("color_rendering", false)
+end
+print("LCD live-pan regression checks passed.")
+
 print("All display-profile regression and performance checks passed.")
 
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)

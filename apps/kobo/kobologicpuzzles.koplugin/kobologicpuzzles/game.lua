@@ -1000,6 +1000,11 @@ function Game:onPan(_, gesture)
         local row, column = self.layout:cellAt(gesture.pos.x, gesture.pos.y, self.row, self.column, true)
         self:preview(self.board:extendStroke(row, column))
         self:scheduleEdgePan(0.38)
+    elseif self.motion and not self.motion.multi and Refresh.livePan(self.display) then
+        -- LCD/OLED can redraw as the finger moves. Keep the original gesture
+        -- anchor so repeated events and the final release never double-pan.
+        self.motion.livePan = true
+        self:panMotion(self.motion, gesture.pos)
     end
     return true
 end
@@ -1052,6 +1057,12 @@ function Game:cancelSingleTouch()
         self.board:cancelStroke()
         self.row, self.column = motion.row, motion.column
         self.selectedRow, self.selectedColumn = motion.selectedRow, motion.selectedColumn
+        self:requestRefresh("ui")
+    elseif motion.livePan and motion.scrolled then
+        -- A second finger can reclassify the same contact as a multi-touch
+        -- gesture. Roll back the provisional viewport before applying it.
+        self:applyClueReveal(motion.leftReveal, motion.topReveal)
+        self.row, self.column = self.layout:origin(motion.row, motion.column)
         self:requestRefresh("ui")
     end
 end
