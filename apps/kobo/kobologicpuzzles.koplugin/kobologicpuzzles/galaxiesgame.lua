@@ -4,6 +4,8 @@ local LoopGame = require("kobologicpuzzles/slitherlinkgame")
 local Render = require("kobologicpuzzles/galaxiesrender")
 
 local GalaxiesGame = LoopGame:extend{
+    buttonRows = { { "draw", "cross", "clear", "pan", "restart" },
+        { "undo", "redo", "minus", "plus", "check" } },
     buttonLabels = { draw = "Wall", cross = "Open", restart = "Restart" },
 }
 
@@ -103,6 +105,9 @@ function GalaxiesGame:edgeAt(x, y, direction)
     if horizontal then return board:horizontal(row, math.floor(x)) end
     if vertical then return board:vertical(math.floor(y), col) end
 end
+
+-- Slitherlink's long-press trace mode is not a Galaxies editing tool.
+function GalaxiesGame:onHold() return true end
 
 function GalaxiesGame:beginMotion(start, multi)
     LoopGame.beginMotion(self, start, multi)

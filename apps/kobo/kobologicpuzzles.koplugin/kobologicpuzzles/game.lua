@@ -4,6 +4,7 @@ local Drawing = require("kobologicpuzzles/drawing")
 local Refresh = require("kobologicpuzzles/refreshpolicy")
 local BB = require("ffi/blitbuffer")
 local ButtonDialog = require("ui/widget/buttondialog")
+local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
@@ -23,7 +24,7 @@ local marks = { fill = "#", cross = "x", clear = "." }
 local cycle = { ["."] = "#", ["#"] = "x", x = "." }
 local labels = { fill = "Fill", cross = "Cross", clear = "Clear", cycle = "Cycle", pan = "Pan",
     undo = "Undo", redo = "Redo", minus = "−", plus = "+", clues = "Clues",
-    checkpoint = "Checkpoint", check = "Check" }
+    checkpoint = "Checkpoint", check = "Check", library = "Library", restart = "Restart" }
 
 local function rectangle(x, y, w, h) return Geom:new{ x = x, y = y, w = w, h = h } end
 local function contains(rect, x, y)
@@ -188,9 +189,16 @@ function Game:resize()
             self.buttons[action] = rectangle(x, y, math.floor(i * step) - x, button)
         end
     end
-    row(self.buttonRows and self.buttonRows[1] or { "fill", "cross", "clear", "cycle", "pan" }, layout.footerY)
+    row(self.buttonRows and self.buttonRows[1] or { "fill", "cross", "clear", "cycle", "pan", "restart" }, layout.footerY)
     row(self.buttonRows and self.buttonRows[2] or { "undo", "redo", "minus", "plus", "clues", "check" },
         layout.footerY + button + pad)
+end
+
+function Game:buttonLabel(action)
+    if action == "overview" then return self.overview and "Grid" or "Overview" end
+    if action == "frontlight" then return nil end -- icon-only
+    return assert((self.buttonLabels and self.buttonLabels[action]) or labels[action],
+        "Missing board button label: " .. action)
 end
 
 function Game:paintButtons(bb, frame, full)
@@ -211,8 +219,7 @@ function Game:paintButtons(bb, frame, full)
             if action == "frontlight" then
                 paintBulb(bb, region, color)
             else
-                local label = (self.buttonLabels and self.buttonLabels[action]) or labels[action]
-                    or (action == "library" and "Library" or (self.overview and "Grid" or "Overview"))
+                local label = self:buttonLabel(action)
                 text(bb, label, self.buttonFace, region, color)
             end
             frame.buttons[action] = state
@@ -805,6 +812,16 @@ function Game:onButton(action)
     elseif action == "overview" then
         self.overview = not self.overview
         self:requestRefresh("ui")
+    elseif action == "restart" then
+        UIManager:show(ConfirmBox:new{
+            text = "Clear all marks on this board?",
+            ok_text = "Restart",
+            ok_callback = function()
+                local board = self.board
+                local initial = board.initialMarks and board.initialMarks(board.puzzle) or string.rep(".", #board.cells)
+                self:changed(board:restoreCheckpoint(initial), true)
+            end,
+        })
     elseif action == "undo" then
         local changes = self.board:undoStroke()
         if changes then self:changed(changes, self:followUndo(changes)) end
