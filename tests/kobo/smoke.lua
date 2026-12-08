@@ -4511,6 +4511,48 @@ do
         local initial=board:marks()
         local record={puzzle=p,marks=initial}
         local g=require("kobologicpuzzles/"..gname):new{board=board,record=record,store=store,onExit=function() end}
+        -- Every board exposes exactly one of each common action, with distinct
+        -- labels and non-overlapping hit targets, in both grid and overview.
+        for _,action in ipairs({"library","checkpoint","overview","restart","undo","redo","minus","plus","check"}) do
+            assert(g.buttons[action],p.game.." missing "..action)
+        end
+        for _,overview in ipairs({false,true}) do
+            g.overview=overview
+            local seen={}
+            for action,r in pairs(g.buttons) do
+                local label=g:buttonLabel(action)
+                if label then
+                    assert(not seen[label],p.game.." duplicate "..label)
+                    seen[label]=action
+                else
+                    assert(action=="frontlight")
+                end
+                assert(r.w>0 and r.h>0 and r.x>=0 and r.y>=0
+                    and r.x+r.w<=g.layout.width and r.y+r.h<=g.layout.height,p.game.." invalid "..action)
+                for other,b in pairs(g.buttons) do
+                    assert(action==other or r.x+r.w<=b.x or b.x+b.w<=r.x
+                        or r.y+r.h<=b.y or b.y+b.h<=r.y,p.game.." overlapping "..action.." and "..other)
+                end
+            end
+            assert(seen[overview and "Grid" or "Overview"]=="overview")
+            assert(not seen[overview and "Overview" or "Grid"])
+        end
+        g.overview=false
+        assert(not pcall(g.buttonLabel,g,"unknown-action"),"Unknown actions must not become Overview")
+        if p.game=="galaxies" then
+            assert(not g.buttons.trace and not g.buttons.ends)
+            assert(g:buttonLabel("draw")=="Wall" and g:buttonLabel("cross")=="Open")
+            assert(board:restoreCheckpoint(marks))
+            local before=g.mode
+            local x,y,scale=g:graphOrigin(false)
+            g:onHold(nil,{pos=Geom:new{x=g.grid.x+x+scale,y=g.grid.y+y+scale/2}})
+            assert(g.mode==before and board:marks()==marks,"Galaxies hold must not enter Slitherlink Trace")
+            assert(board:restoreCheckpoint(initial))
+            board.undo,board.redo={},{}
+        elseif p.game=="slitherlink" then
+            assert(g.buttons.trace and g:buttonLabel("trace")=="Trace")
+            assert(g.buttons.ends and g:buttonLabel("ends")=="Ends")
+        end
         local buf=BB.new(g.layout.width,g.layout.height,BB.TYPE_BBRGB32)
         local thumb=Thumbnail:new{record={puzzle=p,marks=marks},displayProfile="mono",dimen=Geom:new{w=62,h=62}}
         local tb=BB.new(64,64,BB.TYPE_BBRGB32)
