@@ -1,6 +1,5 @@
 local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
-local ConfirmBox = require("ui/widget/confirmbox")
 local Game = require("kobologicpuzzles/game")
 local Geom = require("ui/geometry")
 local InfoMessage = require("ui/widget/infomessage")
@@ -108,22 +107,6 @@ function FillAPixGame:checkSolution()
         end
     end
     self:showCheckResult(message, firstError)
-end
-
-function FillAPixGame:onButton(action)
-    if action == "restart" then
-        UIManager:show(ConfirmBox:new{
-            text = "Clear all marks on this board?",
-            ok_text = "Restart",
-            ok_callback = function()
-                local board = self.board
-                local marks = board.initialMarks and board.initialMarks(board.puzzle) or string.rep(".", #board.cells)
-                self:changed(board:restoreCheckpoint(marks), true)
-            end,
-        })
-        return true
-    end
-    return Game.onButton(self, action)
 end
 
 return FillAPixGame
