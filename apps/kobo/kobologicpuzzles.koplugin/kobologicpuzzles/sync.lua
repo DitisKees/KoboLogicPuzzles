@@ -405,26 +405,53 @@ function Sync.run(store, request, games)
     return result, queueError
 end
 
-function Sync.refreshMetadata(store, request, records)
-    records = records or store:list()
-    for first = 1, #records, 100 do
-        local ids, query = {}, {}
-        for index = first, math.min(first + 99, #records) do
-            local id = records[index].puzzle.id
-            ids[#ids + 1] = id
-            query[#query + 1] = "id=" .. Puzzle.wireId(id)
+-- The server accepts up to 100 IDs, but hash-based IDs can make a request
+-- line exceed the HTTP server/proxy limit well before reaching that count.
+local metadataPath = "/puzzles/metadata?"
+local maxMetadataPathBytes = 3500
+
+local function refreshMetadataBatch(store, request, ids, first, last)
+    local query = {}
+    for i = first, last do query[#query + 1] = "id=" .. Puzzle.wireId(ids[i]) end
+    local reply, err, status = request("GET", metadataPath .. table.concat(query, "&"),
+        nil, "Updating puzzle ratings…")
+    if not reply then
+        if status == 414 and first < last then
+            -- A deployment may enforce a smaller limit (or use a URL prefix).
+            -- Retry only the rejected batch, never unrelated HTTP failures.
+            local middle = math.floor((first + last) / 2)
+            local ok, splitError = refreshMetadataBatch(store, request, ids, first, middle)
+            if not ok then return nil, splitError end
+            return refreshMetadataBatch(store, request, ids, middle + 1, last)
         end
-        local reply, err = request("GET", "/puzzles/metadata?" .. table.concat(query, "&"),
-            nil, "Updating puzzle ratings…")
-        if not reply then return nil, err end
-        for _, id in ipairs(ids) do
-            local metadata = reply[Puzzle.wireId(id)]
-            if type(metadata) == "table" then
-                local ok, saveError = store:saveMetadata(id, metadata)
-                if not ok then return nil, saveError end
-            end
+        return nil, err
+    end
+    for i = first, last do
+        local id = ids[i]
+        local metadata = reply[Puzzle.wireId(id)]
+        if type(metadata) == "table" then
+            local ok, saveError = store:saveMetadata(id, metadata)
+            if not ok then return nil, saveError end
         end
     end
+    return true
+end
+
+function Sync.refreshMetadata(store, request, records)
+    records = records or store:list()
+    local ids, bytes = {}, #metadataPath
+    for _, record in ipairs(records) do
+        local id = record.puzzle.id
+        local added = #"id=" + #Puzzle.wireId(id) + (#ids > 0 and 1 or 0)
+        if #ids == 100 or (#ids > 0 and bytes + added > maxMetadataPathBytes) then
+            local ok, err = refreshMetadataBatch(store, request, ids, 1, #ids)
+            if not ok then return nil, err end
+            ids, bytes = {}, #metadataPath
+            added = #"id=" + #Puzzle.wireId(id)
+        end
+        ids[#ids + 1], bytes = id, bytes + added
+    end
+    if #ids > 0 then return refreshMetadataBatch(store, request, ids, 1, #ids) end
     return true
 end
 

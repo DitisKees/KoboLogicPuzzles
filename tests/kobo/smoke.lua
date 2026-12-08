@@ -836,6 +836,67 @@ local function testSync()
     assert(not Sync.refreshMetadata(store, function() return nil, "Not found", 404 end))
 end
 
+local function testMetadataUriLimit()
+    local records, expected, saved = {}, {}, {}
+    for i = 1, 230 do
+        local id = i > 100 and i % 3 == 0 and i or "nonogram-collection-" .. string.format("%064x", i)
+        records[i] = { puzzle = { id = id } }
+        expected[Puzzle.wireId(id)] = true
+    end
+    local store = {
+        list = function() return records end,
+        saveMetadata = function(_, id, metadata)
+            local wireId = Puzzle.wireId(id)
+            assert(expected[wireId] and not saved[wireId] and metadata.quality == 4)
+            saved[wireId] = true
+            return true
+        end,
+    }
+    local calls, rejected = 0, 0
+    local function request(limit)
+        return function(method, path, payload)
+            calls = calls + 1
+            assert(method == "GET" and not payload and #path <= 3500)
+            assert(path:match("^/puzzles/metadata%?"))
+            if #path > limit then
+                rejected = rejected + 1
+                return nil, "Server returned HTTP 414", 414
+            end
+            local reply, count = {}, 0
+            for id in path:gmatch("[?&]id=([^&]+)") do
+                assert(expected[id] and not reply[id])
+                reply[id], count = { quality = 4 }, count + 1
+            end
+            assert(count > 0 and count <= 100)
+            return reply
+        end
+    end
+    -- Reproduce the oversized URL from the old 100-ID batching policy.
+    local oldQuery = {}
+    for i = 1, 100 do oldQuery[i] = "id=" .. Puzzle.wireId(records[i].puzzle.id) end
+    assert(#("/puzzles/metadata?" .. table.concat(oldQuery, "&")) > 8192)
+    assert(Sync.refreshMetadata(store, request(3500)))
+    assert(calls > 3 and rejected == 0)
+    for id in pairs(expected) do assert(saved[id]) end
+    saved, calls = {}, 0
+    assert(Sync.refreshMetadata(store, request(1000)))
+    assert(rejected > 0 and calls > 3)
+    for id in pairs(expected) do assert(saved[id]) end
+    calls = 0
+    local ok, err = Sync.refreshMetadata(store, function()
+        calls = calls + 1
+        return nil, "Unauthorized", 401
+    end)
+    assert(not ok and err == "Unauthorized" and calls == 1)
+    calls = 0
+    ok, err = Sync.refreshMetadata(store, function()
+        calls = calls + 1
+        return nil, "Server returned HTTP 414", 414
+    end, { records[1] })
+    assert(not ok and err == "Server returned HTTP 414" and calls == 1)
+    assert(Sync.refreshMetadata(store, function() error("Unexpected request") end, {}))
+end
+
 local function squarePuzzle(size)
     local rows, columns = {}, {}
     local function fill(r, c) return math.floor((r + c) / 8) % 2 == 0 end
@@ -3357,6 +3418,7 @@ end
 testBoard()
 testSaveRecovery()
 testSync()
+testMetadataUriLimit()
 testVersionedSync()
 testHashiRules()
 testHashiSync()
