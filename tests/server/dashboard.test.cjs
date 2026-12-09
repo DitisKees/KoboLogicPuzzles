@@ -182,8 +182,8 @@ test("refresh headings count stored puzzles once per game regardless of repeated
         feed("wikimedia-commons", "Wikimedia Commons", "shikaku", 2),
         feed("webpbn", "WebPBN", "nonogram", 0),
     ] };
-    context.rows = catalogRows;
-    run("renderRefreshes(refreshes, rows)");
+    context.snapshot = { catalog: catalogRows, refreshes: context.refreshes };
+    run("state.data = snapshot; renderRefreshes(refreshes)");
     const content = byId("refresh-content");
     const total = source => content.children.find(row => row.dataset.source === source).children[0].children[1].textContent;
     assert.equal(total("puzzle-team"), "24 puzzles");
@@ -191,8 +191,43 @@ test("refresh headings count stored puzzles once per game regardless of repeated
     assert.equal(total("webpbn"), "0 puzzles");
     content.children[0].open = true;
     byId("refresh-game").value = "slitherlink";
-    run("renderRefreshes(refreshes, rows)");
+    run("renderRefreshes(refreshes)");
     assert.deepEqual(content.children.map(row => row.dataset.source), ["puzzle-team"]);
     assert.equal(total("puzzle-team"), "14 puzzles");
     assert.equal(content.children[0].open, true);
+});
+
+test("refresh headings include bundled generated puzzles and mixed source kinds", () => {
+    const { byId, context, run } = loadDashboard();
+    const feed = (source, sourceName, game, catalogTotal) => ({
+        source, sourceName, game, mode: "bundled", operationalStatus: "checked", catalogTotal,
+    });
+    context.snapshot = {
+        catalog: [
+            ...catalogRows,
+            { game: "galaxies", source: "galaxies-pictures", sourceName: "Kobo Logic Puzzles Pictures", total: 4, solved: 0, sourceKind: "generated" },
+            { game: "galaxies", source: "tatham-galaxies", sourceName: "Simon Tatham’s Galaxies", total: 3, solved: 0, sourceKind: "generated" },
+            { game: "hashi", source: "sen-ltd", sourceName: "Sen Ltd", total: 6, solved: 0, sourceKind: "generated" },
+            { game: "nonogram", source: "sen-ltd", sourceName: "Sen Ltd", total: 2, solved: 0, sourceKind: "collection" },
+        ],
+        refreshes: { pausedUntil: {}, feeds: [
+            feed("galaxies-pictures", "Kobo Logic Puzzles Pictures", "galaxies", 4),
+            feed("tatham-galaxies", "Simon Tatham’s Galaxies", "galaxies", 3),
+            feed("sen-ltd", "Sen Ltd", "hashi", 6),
+            feed("sen-ltd", "Sen Ltd", "nonogram", 2),
+        ] },
+    };
+    run("state.data = snapshot; renderRefreshes(snapshot.refreshes)");
+    const content = byId("refresh-content");
+    const group = source => content.children.find(row => row.dataset.source === source);
+    const total = source => group(source).children[0].children[1].textContent;
+    assert.equal(total("galaxies-pictures"), "4 puzzles");
+    assert.equal(total("tatham-galaxies"), "3 puzzles");
+    assert.equal(total("sen-ltd"), "8 puzzles");
+    const table = group("galaxies-pictures").children[1].children[0];
+    assert.equal(table.children[1].children[0].children[3].textContent, "4");
+    byId("refresh-game").value = "hashi";
+    run("renderRefreshes(snapshot.refreshes)");
+    assert.deepEqual(content.children.map(row => row.dataset.source), ["sen-ltd"]);
+    assert.equal(total("sen-ltd"), "6 puzzles");
 });
