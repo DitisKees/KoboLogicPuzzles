@@ -452,7 +452,7 @@ function renderCatalog(catalog, linkAPix, importedGrids, contentKeyCounts) {
     target.replaceChildren(...cards);
 }
 
-function renderRefreshes(refreshes, catalog = state.data?.catalog ?? []) {
+function renderRefreshes(refreshes) {
     const target = byId("refresh-content");
     const filter = byId("refresh-game");
     if (!target || !filter) return;
@@ -463,8 +463,6 @@ function renderRefreshes(refreshes, catalog = state.data?.catalog ?? []) {
     }
 
     const open = new Set(Array.from(target.querySelectorAll("details[open]"), group => group.dataset.source));
-    const totals = new Map(catalogSources(catalog, filter.value)
-        .filter(group => group.kind === "collection").map(group => [group.source, group.total]));
     const groups = new Map();
     for (const feed of refreshes.feeds) {
         if (filter.value && filter.value !== feed.game) continue;
@@ -490,7 +488,10 @@ function renderRefreshes(refreshes, catalog = state.data?.catalog ?? []) {
             : latest > 0 ? `Checked ${refreshDate.format(latest)}` : "");
         const note = pause ? `Paused until ${refreshDate.format(new Date(pause))}`
             : [modes.size === 1 ? label(feeds[0].mode) : "", activity].filter(Boolean).join(" · ");
-        const total = totals.get(source) ?? 0;
+        // Each feed reports the full source/game catalog count, not an edition count.
+        // Include bundled generated puzzles and count repeated editions only once.
+        const counts = new Map(feeds.map(feed => [`${feed.source}/${feed.game}`, feed.catalogTotal ?? 0]));
+        const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
         summary.append(element("strong", "", feeds[0].sourceName),
             element("span", "refresh-total", `${number.format(total)} ${total === 1 ? "puzzle" : "puzzles"}`));
         if (note) {
