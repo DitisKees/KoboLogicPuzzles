@@ -308,7 +308,7 @@ section[id], header[id] { scroll-margin-top: 1rem; }
 }
 .panel-heading h2 { font-size: 1.25rem; font-weight: 730; letter-spacing: -.025em; }
 .panel-heading p { margin-top: .25rem; color: var(--muted); font-size: .875rem; line-height: 1.4; }
-.inventory-panel .panel-heading { flex-wrap: wrap; }
+.inventory-panel .panel-heading, .catalog-panel .panel-heading { flex-wrap: wrap; }
 .tabs {
     display: flex;
     flex-wrap: wrap;
@@ -539,6 +539,22 @@ select:disabled { color: #68758c; }
 .sources dt { overflow-wrap: anywhere; }
 .sources dd { font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
 
+/* Native disclosure rows keep source totals visible even when collapsed. */
+.catalog-controls { padding: .2rem 1rem .75rem; }
+.catalog-source-list { display: grid; gap: .45rem; padding: 0 1rem 1rem; }
+.catalog-source { min-width: 0; border: 1px solid var(--border); border-radius: 9px; background: #f9fbfe; }
+.catalog-source summary { padding: .65rem .75rem; cursor: pointer; color: #233c61; }
+.catalog-source summary:hover { background: #eef4fc; border-radius: inherit; }
+.catalog-source-summary { display: inline-grid; width: calc(100% - 1.3rem); vertical-align: middle;
+    grid-template-columns: minmax(0, 1fr) minmax(4rem, auto) minmax(5rem, auto) minmax(6rem, auto);
+    align-items: center; gap: .25rem .75rem; font-variant-numeric: tabular-nums; }
+.catalog-source-name { min-width: 0; overflow-wrap: anywhere; }
+.catalog-source-name small { display: block; color: var(--muted); font-size: .75rem; }
+.catalog-source-games, .catalog-source-solved { color: var(--muted); font-size: .8125rem; text-align: right; }
+.catalog-source-total { font-size: .9rem; text-align: right; }
+.catalog-source-breakdown { margin: 0 .75rem; padding: .55rem 0 .75rem; }
+.refresh-total { margin-inline-start: .65rem; font-size: .875rem; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 .refresh-panel { margin-top: 1rem; }
 .refresh-list { display: grid; gap: .45rem; padding: 0 1rem 1rem; }
 .refresh-group { min-width: 0; border: 1px solid var(--border); border-radius: 9px; background: #f9fbfe; }
@@ -597,7 +613,13 @@ select:disabled { color: #68758c; }
     .stock-table thead th:last-child, .stock-table tbody td:last-child { padding-right: .8rem; }
     .workers { grid-template-columns: 1fr; padding: 0 .7rem .7rem; }
     .catalog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding: 0 .7rem .7rem; }
-    .refresh-list { padding: 0 .7rem .7rem; }
+    .catalog-controls { padding: 0 .7rem .7rem; }
+    .catalog-source-list, .refresh-list { padding: 0 .7rem .7rem; }
+    .catalog-source-summary { grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .5rem; }
+    .catalog-source-name { grid-column: 1; grid-row: 1; }
+    .catalog-source-total { grid-column: 2; grid-row: 1; }
+    .catalog-source-games { grid-column: 1; grid-row: 2; text-align: left; }
+    .catalog-source-solved { grid-column: 2; grid-row: 2; }
     .refresh-table { min-width: 0; table-layout: fixed; }
     .refresh-table th, .refresh-table td { padding-inline: .45rem; overflow-wrap: anywhere; }
     .refresh-date { white-space: normal; }

@@ -24,7 +24,7 @@ const games = [
 ].sort((a, b) => a.name.localeCompare(b.name));
 const generators = games.filter(game => game.generator);
 const refreshProblems = new Set(["proof timed out", "rejected", "fetch failed", "upstream backoff", "retry scheduled", "rate limited", "failed", "interrupted"]);
-const state = { data: null, pending: false, online: false, game: generators[0].id, filters: {}, lastRefresh: 0 };
+const state = { data: null, pending: false, online: false, game: generators[0].id, filters: {}, catalogView: "game", catalogSort: "name", catalogOpen: new Set(), lastRefresh: 0 };
 
 const resultNames = {
     stored: "Puzzle stored",
@@ -257,7 +257,7 @@ function renderInventory() {
 
 function selectGame(game) {
     state.game = game;
-    for (const tab of document.querySelectorAll(".tabs [role='tab']")) {
+    for (const tab of byId("stock-tabs").querySelectorAll("[role='tab']")) {
         const selected = tab.id === `tab-${game}`;
         tab.setAttribute("aria-selected", selected);
         tab.tabIndex = selected ? 0 : -1;
@@ -358,7 +358,75 @@ function distinctCatalog(linkAPix, importedGrids, contentKeyCounts) {
     return { ...importedGrids, "link-a-pix": linkAPix, ...contentKeyCounts };
 }
 
+// Group the two Wikimedia collection IDs under their publisher. The local
+// Nurikabe and Battleships generators have different historical IDs.
+function catalogPublisher(source, kind) {
+    if (source === "wikimedia-tentaisho") return "wikimedia-commons";
+    if (kind === "generated" && source === "local") return "kobo-logic-puzzles";
+    return source;
+}
+
+function catalogSources(catalog, gameFilter = "") {
+    const groups = new Map();
+    for (const row of catalog) {
+        if (row.total <= 0 || (gameFilter && gameFilter !== row.game)) continue;
+        const source = catalogPublisher(row.source, row.sourceKind);
+        const key = `${row.sourceKind}/${source}`;
+        if (!groups.has(key)) {
+            const name = source === "tatham" && row.sourceKind === "generated" ? "Simon Tatham" : row.sourceName;
+            groups.set(key, { key, source, name, kind: row.sourceKind, total: 0, solved: 0, games: new Map() });
+        }
+        const group = groups.get(key);
+        const game = group.games.get(row.game) ?? { game: row.game, total: 0, solved: 0 };
+        game.total += row.total;
+        game.solved += row.solved;
+        group.total += row.total;
+        group.solved += row.solved;
+        group.games.set(row.game, game);
+    }
+    return [...groups.values()];
+}
+
+function renderCatalogSources(catalog) {
+    const groups = catalogSources(catalog);
+    groups.sort((a, b) => (state.catalogSort === "total" ? b.total - a.total : 0)
+        || a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind) || a.key.localeCompare(b.key));
+    return groups.map(source => {
+        const group = element("details", "catalog-source");
+        group.dataset.source = source.key;
+        group.open = state.catalogOpen.has(source.key);
+        group.addEventListener("toggle", () => {
+            if (group.open) state.catalogOpen.add(source.key);
+            else state.catalogOpen.delete(source.key);
+        });
+        const summary = element("summary");
+        const columns = element("span", "catalog-source-summary");
+        const name = element("span", "catalog-source-name");
+        name.append(element("strong", "", source.name),
+            element("small", "", source.kind === "generated" ? "Generator" : "Collection"));
+        const gameCount = source.games.size;
+        columns.append(name, element("span", "catalog-source-games", `${number.format(gameCount)} ${gameCount === 1 ? "game" : "games"}`),
+            element("span", "catalog-source-solved", `${number.format(source.solved)} solved`),
+            element("strong", "catalog-source-total", `${number.format(source.total)} puzzles`));
+        summary.append(columns);
+        const breakdown = element("dl", "sources catalog-source-breakdown");
+        for (const row of [...source.games.values()].sort((a, b) => gameName(a.game).localeCompare(gameName(b.game)))) {
+            breakdown.append(element("dt", "", gameName(row.game)),
+                element("dd", "", `${number.format(row.solved)}/${number.format(row.total)}`));
+        }
+        group.append(summary, breakdown);
+        return group;
+    });
+}
+
 function renderCatalog(catalog, linkAPix, importedGrids, contentKeyCounts) {
+    const target = byId("catalog-content");
+    target.className = state.catalogView === "source" ? "catalog-source-list" : "catalog-grid";
+    if (state.catalogView === "source") {
+        const sources = renderCatalogSources(catalog);
+        target.replaceChildren(...(sources.length ? sources : [element("p", "empty-state", "No puzzles in the catalog.")]));
+        return;
+    }
     const counts = distinctCatalog(linkAPix, importedGrids, contentKeyCounts);
     const cards = games.map(({ id, name }) => {
         const sources = catalog.filter(row => row.game === id && row.total > 0)
@@ -381,10 +449,10 @@ function renderCatalog(catalog, linkAPix, importedGrids, contentKeyCounts) {
         }
         return card;
     });
-    byId("catalog-content").replaceChildren(...cards);
+    target.replaceChildren(...cards);
 }
 
-function renderRefreshes(refreshes) {
+function renderRefreshes(refreshes, catalog = state.data?.catalog ?? []) {
     const target = byId("refresh-content");
     const filter = byId("refresh-game");
     if (!target || !filter) return;
@@ -395,10 +463,12 @@ function renderRefreshes(refreshes) {
     }
 
     const open = new Set(Array.from(target.querySelectorAll("details[open]"), group => group.dataset.source));
+    const totals = new Map(catalogSources(catalog, filter.value)
+        .filter(group => group.kind === "collection").map(group => [group.source, group.total]));
     const groups = new Map();
     for (const feed of refreshes.feeds) {
         if (filter.value && filter.value !== feed.game) continue;
-        const publisher = feed.source === "wikimedia-tentaisho" ? "wikimedia-commons" : feed.source;
+        const publisher = catalogPublisher(feed.source, "collection");
         if (!groups.has(publisher)) groups.set(publisher, []);
         groups.get(publisher).push(feed);
     }
@@ -420,7 +490,9 @@ function renderRefreshes(refreshes) {
             : latest > 0 ? `Checked ${refreshDate.format(latest)}` : "");
         const note = pause ? `Paused until ${refreshDate.format(new Date(pause))}`
             : [modes.size === 1 ? label(feeds[0].mode) : "", activity].filter(Boolean).join(" · ");
-        summary.append(element("strong", "", feeds[0].sourceName));
+        const total = totals.get(source) ?? 0;
+        summary.append(element("strong", "", feeds[0].sourceName),
+            element("span", "refresh-total", `${number.format(total)} ${total === 1 ? "puzzle" : "puzzles"}`));
         if (note) {
             const text = element("span", "refresh-note", note);
             if (pause || issues > 0) text.dataset.tone = "attention";
@@ -600,6 +672,44 @@ for (const tab of tabs.querySelectorAll("[role='tab']")) {
         byId(`tab-${next}`).focus();
     });
 }
+
+const catalogTabs = byId("catalog-tabs");
+const catalogViews = ["game", "source"];
+function selectCatalogView(view) {
+    state.catalogView = view;
+    for (const tab of catalogTabs.querySelectorAll("[role='tab']")) {
+        const selected = tab.id === `catalog-tab-${view}`;
+        tab.setAttribute("aria-selected", selected);
+        tab.tabIndex = selected ? 0 : -1;
+    }
+    byId("catalog-panel").setAttribute("aria-labelledby", `catalog-tab-${view}`);
+    byId("catalog-controls").hidden = view !== "source";
+    byId("catalog-description").textContent = view === "source"
+        ? "Stored puzzles by source · expand for solved / total by game · sources may overlap"
+        : "Solved / total by game and source · source counts may overlap";
+    if (state.data) renderCatalog(state.data.catalog, state.data.linkAPix, state.data.importedGrids, state.data.distinctCatalog);
+}
+for (const view of catalogViews) {
+    const tab = element("button", "", view === "game" ? "By game" : "By source");
+    tab.type = "button";
+    tab.id = `catalog-tab-${view}`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", "catalog-panel");
+    tab.addEventListener("click", () => selectCatalogView(view));
+    tab.addEventListener("keydown", event => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? "game" : event.key === "End" ? "source" : catalogViews[1 - catalogViews.indexOf(view)];
+        selectCatalogView(next);
+        byId(`catalog-tab-${next}`).focus();
+    });
+    catalogTabs.append(tab);
+}
+selectCatalogView(state.catalogView);
+byId("catalog-sort").addEventListener("change", event => {
+    state.catalogSort = event.target.value;
+    if (state.data) renderCatalog(state.data.catalog, state.data.linkAPix, state.data.importedGrids, state.data.distinctCatalog);
+});
 
 byId("stock-filter").addEventListener("change", event => {
     state.filters[state.game] = event.target.value;
