@@ -66,7 +66,8 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT p.id, p.width, p.height, p.title, p.author, p.metadata, s.completed
+            SELECT p.id, p.width, p.height, p.title, p.author, p.metadata, s.completed,
+                p.id AS sort_id, p.source AS sort_source
             FROM galaxies_puzzles p LEFT JOIN galaxies_progress s ON s.puzzle_id = p.id
             WHERE ($before IS NULL OR (p.catalog_rank, p.id) < (coalesce(
                 (SELECT catalog_rank FROM galaxies_puzzles WHERE id = $before), 3), $before))
@@ -78,7 +79,6 @@ public sealed partial class PuzzleStore
                 AND ($difficulty IS NULL OR p.difficulty IN (SELECT value FROM json_each($difficulty)))
                 AND ($solvability IS NULL OR p.solvability IN (SELECT value FROM json_each($solvability)))
                 AND ($source IS NULL OR p.source IN (SELECT value FROM json_each($source)))
-            ORDER BY p.catalog_rank DESC, p.id DESC LIMIT $limit
             """;
         command.Parameters.AddWithValue("$before", (object?)before?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
@@ -90,13 +90,14 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$solvability", FilterValues(filter.GalaxiesSolvabilities));
         command.Parameters.AddWithValue("$source", FilterValues(filter.Sources));
         command.Parameters.AddWithValue("$limit", limit);
+        ApplyCatalogOrdering(command, filter, "p.catalog_rank DESC, p.id DESC");
         using var reader = command.ExecuteReader();
         var result = new List<GamePuzzleSummary>();
         while (reader.Read())
-            result.Add(new(reader.GetString(0), "galaxies", reader.GetInt32(1), reader.GetInt32(2),
+            result.Add(WithCatalogOrder(new GamePuzzleSummary(reader.GetString(0), "galaxies", reader.GetInt32(1), reader.GetInt32(2),
                 GamePuzzleSummary.PlayStatus(reader.IsDBNull(6) ? null : reader.GetBoolean(6)),
                 JsonSerializer.Deserialize<GalaxiesMetadata>(reader.GetString(5), Json),
-                reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4)));
+                reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4)), reader, filter));
         return result;
     }
 
@@ -177,3 +178,4 @@ internal sealed class GalaxiesPuzzleProvider(PuzzleStore store) : IPuzzleProvide
 
     public IReadOnlyDictionary<string, object> ListMetadata(IReadOnlyList<PuzzleId> ids) => store.ListGalaxiesMetadata(ids);
 }
+

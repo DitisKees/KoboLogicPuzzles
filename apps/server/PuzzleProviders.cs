@@ -60,6 +60,13 @@ internal sealed class WebPbnPuzzleProvider(PuzzleLibrary library, PuzzleStore st
 
     public IReadOnlyList<GamePuzzleSummary> ListCatalog(PuzzleFilter filter, PuzzleId? before, int limit, bool unstartedOnly)
     {
+        if (filter.Ordering is not null)
+        {
+            // The same global sort key and cursor apply to both storage paths.
+            var imported = store.ListCollectionNonograms(filter, null, limit, unstartedOnly);
+            var webpbn = filter.IncludesSource("webpbn") ? store.ListNonogramCatalog(filter, null, limit, unstartedOnly) : [];
+            return imported.Concat(webpbn).OrderBy(puzzle => puzzle.OrderKey).Take(limit).ToArray();
+        }
         if (before?.WebPbnId is { } webPbnBefore)
             return filter.IncludesSource("webpbn") ? store.ListNonogramCatalog(filter, webPbnBefore, limit, unstartedOnly) : [];
 
@@ -123,3 +130,4 @@ internal sealed class LocalHashiPuzzleProvider(PuzzleStore store) : IPuzzleProvi
     public IReadOnlyDictionary<string, object> ListMetadata(IReadOnlyList<PuzzleId> ids) =>
         store.ListHashiMetadata(ids.Select(id => id.ContentHash!).ToArray());
 }
+

@@ -17,6 +17,9 @@ public sealed record GamePuzzleSummary(string Id, string Game, int Width, int He
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PuzzleTitleTranslations? TitleTranslations { get; init; }
 
+    [JsonIgnore]
+    internal CatalogOrderKey? OrderKey { get; init; }
+
     internal static string PlayStatus(bool? completed) => completed switch { true => "solved", false => "started", null => "unstarted" };
 }
 
@@ -24,17 +27,29 @@ public sealed record GameCatalogPage(IReadOnlyList<GamePuzzleSummary> Puzzles, s
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool NextBeforeSolved { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NextOrderCursor { get; init; }
 }
 
 public sealed record GameOfflineQueueRequest(string? Game, [property: JsonRequired] int TargetCount,
     string[]? CachedUnstartedPuzzleIds, string[]? ExcludedPuzzleIds, int? Width, int? Height, string? Difficulty, string? Solvability,
     string? WidthFilter = null, string? HeightFilter = null, string? DifficultyFilter = null, string? SolvabilityFilter = null,
-    string? SizeFilter = null, string? Tiling = null, string? TilingFilter = null, string? Source = null, string? SourceFilter = null, bool IncludeCollections = false);
+    string? SizeFilter = null, string? Tiling = null, string? TilingFilter = null, string? Source = null, string? SourceFilter = null, bool IncludeCollections = false, string? Order = null);
 
 public sealed record GameOfflineQueueResponse(IReadOnlyList<GamePuzzleDefinition> Puzzles, int Remaining);
 
 public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOptions hashiOptions, PuzzleStore store)
 {
+    internal PuzzleFilter WithOrder(PuzzleFilter filter, string? order, string? cursor = null, PuzzleId? before = null)
+    {
+        if (order is null && cursor is null) return filter;
+        if (order is null || !CatalogOrdering.IsValid(order) || (cursor is null) != (before is null))
+            throw new ArgumentException("Supply a valid puzzle order and, for subsequent pages, its matching cursor.");
+        return filter with { Ordering = cursor is null
+            ? CatalogOrdering.Start(order, store.CatalogSnapshot())
+            : CatalogOrdering.ParseCursor(order, cursor, before!) };
+    }
+
     public GameCatalogPage List(PuzzleFilter filter, PuzzleId? before, int limit, bool unsolvedFirst = false, bool beforeSolved = false)
     {
         var provider = providers.For(filter.Game);
@@ -42,7 +57,7 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             before, limit + 1, unstartedOnly: false);
         if (unsolvedFirst && !beforeSolved && entries.Count <= limit)
         {
-            var solved = provider.ListCatalog(filter with { CatalogCompleted = true }, null, limit + 1, unstartedOnly: false);
+            var solved = provider.ListCatalog(filter with { CatalogCompleted = true, Ordering = filter.Ordering is { } solvedOrder ? solvedOrder with { After = null } : null }, null, limit + 1, unstartedOnly: false);
             // Progress can change between the two reads. Keep one row per puzzle within the page.
             entries = entries.Concat(solved).DistinctBy(puzzle => puzzle.Id).Take(limit + 1).ToArray();
         }
@@ -54,7 +69,11 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
         if (entries.Count <= limit)
             return new(page, null);
         var last = entries[limit - 1];
-        return new(page, last.Id) { NextBeforeSolved = unsolvedFirst && last.Status == "solved" };
+        return new(page, last.Id)
+        {
+            NextBeforeSolved = unsolvedFirst && last.Status == "solved",
+            NextOrderCursor = filter.Ordering is { } order && last.OrderKey is { } key ? order.Cursor(key) : null,
+        };
     }
 
     public async Task<GameOfflineQueueResponse> TopUpAsync(GameOfflineQueueRequest request, CancellationToken cancellationToken)
@@ -63,6 +82,7 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             request.WidthFilter, request.HeightFilter, request.DifficultyFilter, request.SolvabilityFilter, request.SizeFilter,
             request.Tiling, request.TilingFilter, request.Source, request.SourceFilter, request.IncludeCollections)
             ?? throw new ArgumentException("Supply a supported game and valid puzzle filters.");
+        filter = WithOrder(filter, request.Order);
         if (request.TargetCount is < 0 or > 100 || request.CachedUnstartedPuzzleIds is { Length: > 100 } ||
             request.ExcludedPuzzleIds is { Length: > 1000 })
             throw new ArgumentException("Use a targetCount of 0–100, at most 100 cached IDs, and at most 1000 excluded IDs.");
@@ -81,7 +101,7 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
         excluded.UnionWith(cached);
         seenKeys.UnionWith(cached.Select(Key));
         var puzzles = new List<GamePuzzleDefinition>();
-        if (filter.Game == PuzzleGame.Hashi && filter.Difficulties is null && filter.Solvabilities is null)
+        if (filter.Ordering is null && filter.Game == PuzzleGame.Hashi && filter.Difficulties is null && filter.Solvabilities is null)
         {
             var preferred = filter with
             {
@@ -90,7 +110,7 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             };
             await FillAsync(provider, preferred, needed, excluded, seenKeys, puzzles, cancellationToken);
         }
-        if (filter.Game == PuzzleGame.Nurikabe && filter.NurikabeDifficulties is null && filter.NurikabeSolvabilities is null)
+        if (filter.Ordering is null && filter.Game == PuzzleGame.Nurikabe && filter.NurikabeDifficulties is null && filter.NurikabeSolvabilities is null)
         {
             var preferred = filter with
             {
@@ -105,7 +125,7 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             if (puzzles.Count < needed)
                 await FillAsync(provider, preferred, needed, excluded, seenKeys, puzzles, cancellationToken);
         }
-        if (PlacementBoard.Games.Contains(filter.Game) && filter.PlacementDifficulties is null && filter.PlacementSolvabilities is null)
+        if (filter.Ordering is null && PlacementBoard.Games.Contains(filter.Game) && filter.PlacementDifficulties is null && filter.PlacementSolvabilities is null)
         {
             var preferred = filter with
             {
@@ -121,7 +141,7 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             if (puzzles.Count < needed)
                 await FillAsync(provider, preferred, needed, excluded, seenKeys, puzzles, cancellationToken);
         }
-        if (ImportedGrid.Games.Contains(filter.Game) && filter.ImportedGridDifficulties is null && filter.ImportedGridSolvabilities is null)
+        if (filter.Ordering is null && ImportedGrid.Games.Contains(filter.Game) && filter.ImportedGridDifficulties is null && filter.ImportedGridSolvabilities is null)
             await FillAsync(provider, filter with
             {
                 ImportedGridDifficulties = ["hard", "expert"],
@@ -163,6 +183,8 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
                 if (puzzles.Count == needed)
                     return;
             }
+            if (filter.Ordering is { } order && page.LastOrDefault()?.OrderKey is { } lastKey)
+                filter = filter with { Ordering = order with { After = lastKey } };
         } while (page.Count == pageSize);
     }
 
@@ -198,3 +220,4 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
         return ids;
     }
 }
+

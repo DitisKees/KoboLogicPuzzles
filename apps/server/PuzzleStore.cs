@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 15;
+    private const int SchemaVersion = 16;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -416,6 +416,8 @@ public sealed partial class PuzzleStore(string databasePath)
                 """;
             command.ExecuteNonQuery();
         }
+        if (version < 16)
+            InitializeCatalogArrivals(command);
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -689,3 +691,4 @@ public sealed partial class PuzzleStore(string databasePath)
         }
     }
 }
+

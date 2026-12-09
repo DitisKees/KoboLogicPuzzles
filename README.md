@@ -121,6 +121,8 @@ Run `dotnet run --project apps/server -- refresh-fill-a-pix` to refresh manually
 
 The Kobo keeps a configurable number of unstarted puzzles downloaded and retains every in-progress board independently of that limit. The game saves moves locally, including filled cells, crosses, and blanks. It can open and resume downloaded puzzles without a network connection.
 
+Per-game **Catalog and queue filters → Puzzle order** offers Newest first (default), Oldest first, Random and Balanced random. The same selection applies to server browsing and future offline queue downloads, without replacing existing boards or progress. Newest/oldest use first arrival on the server; older catalog rows have a deterministic historical order because their original arrival dates were not recorded. Balanced random varies the source independently of collection size.
+
 **Sync now** pulls changed progress from the home server, backs up local moves, and tops up the offline queue. If two devices edited the same version of a puzzle, the library lets you choose which copy to keep. Hold a library entry to delete its local download. The weekly catalog refresh runs on the home server independently of Kobo sync.
 
 ## Backup and recovery
@@ -184,3 +186,4 @@ The server can translate puzzle titles using a private LibreTranslate container,
 with English and Dutch targets by default and automatic source-language detection.
 It caches translations for offline use and backfills existing puzzles in the
 background. See [title translation setup](apps/server/TITLE-TRANSLATIONS.md).
+

@@ -237,12 +237,12 @@ public sealed partial class PuzzleStore
                     AND ($height IS NULL OR EXISTS (SELECT 1 FROM json_each($height) WHERE p.height BETWEEN value ->> 0 AND value ->> 1))
                 GROUP BY coalesce(p.content_key, p.id)
             )
-            SELECT {FillAPixColumns}, s.completed
+            SELECT {FillAPixColumns}, s.completed,
+                p.id AS sort_id, p.source AS sort_source
             FROM representatives r JOIN fill_a_pix_puzzles p ON p.id = r.id
             LEFT JOIN progress_revisions s ON s.progress_key = 'fill-a-pix:' || coalesce(p.content_key, p.id)
             WHERE ($before IS NULL OR p.id < $before) AND ($unstarted = 0 OR s.completed IS NULL)
                 AND ($completed IS NULL OR coalesce(s.completed, 0) = $completed)
-            ORDER BY p.id DESC LIMIT $limit
             """;
         command.Parameters.AddWithValue("$before", (object?)before?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", (object?)exactId?.Value ?? DBNull.Value);
@@ -252,13 +252,14 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$width", FilterRanges(filter.FillAPixWidths));
         command.Parameters.AddWithValue("$height", FilterRanges(filter.FillAPixHeights));
         command.Parameters.AddWithValue("$limit", limit);
+        ApplyCatalogOrdering(command, filter, "p.id DESC");
         using var reader = command.ExecuteReader();
         var summaries = new List<GamePuzzleSummary>();
         while (reader.Read())
         {
             var entry = ReadFillAPixEntry(reader);
-            summaries.Add(new(entry.Id.Value, FillAPixSources.Game, entry.Width, entry.Height,
-                GamePuzzleSummary.PlayStatus(reader.IsDBNull(6) ? null : reader.GetBoolean(6)), entry.Metadata, entry.Title, entry.Author));
+            summaries.Add(WithCatalogOrder(new GamePuzzleSummary(entry.Id.Value, FillAPixSources.Game, entry.Width, entry.Height,
+                GamePuzzleSummary.PlayStatus(reader.IsDBNull(6) ? null : reader.GetBoolean(6)), entry.Metadata, entry.Title, entry.Author), reader, filter));
         }
         return summaries;
     }
@@ -312,3 +313,4 @@ public sealed partial class PuzzleStore
         }
     }
 }
+

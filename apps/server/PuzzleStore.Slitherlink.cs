@@ -89,12 +89,12 @@ public sealed partial class PuzzleStore
                     AND ($source IS NULL OR p.source IN (SELECT value FROM json_each($source)))
                 GROUP BY p.content_key
             )
-            SELECT p.id, p.width, p.height, p.title, p.author, p.metadata, s.completed
+            SELECT p.id, p.width, p.height, p.title, p.author, p.metadata, s.completed,
+                p.id AS sort_id, p.source AS sort_source
             FROM representatives r JOIN slitherlink_puzzles p ON p.id = r.id
             LEFT JOIN progress_revisions s ON s.progress_key = 'slitherlink:' || coalesce(p.content_key, p.id)
             WHERE ($before IS NULL OR p.id < $before) AND ($unstarted = 0 OR s.completed IS NULL)
                 AND ($completed IS NULL OR coalesce(s.completed, 0) = $completed)
-            ORDER BY p.id DESC LIMIT $limit
             """;
         command.Parameters.AddWithValue("$before", (object?)before?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
@@ -106,13 +106,14 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$source", SlitherlinkFilter(filter.Sources));
         command.Parameters.AddWithValue("$limit", limit);
 
+        ApplyCatalogOrdering(command, filter, "p.id DESC");
         using var reader = command.ExecuteReader();
         var result = new List<GamePuzzleSummary>();
         while (reader.Read())
-            result.Add(new(reader.GetString(0), "slitherlink", reader.GetInt32(1), reader.GetInt32(2),
+            result.Add(WithCatalogOrder(new GamePuzzleSummary(reader.GetString(0), "slitherlink", reader.GetInt32(1), reader.GetInt32(2),
                 GamePuzzleSummary.PlayStatus(reader.IsDBNull(6) ? null : reader.GetBoolean(6)),
                 JsonSerializer.Deserialize<SlitherlinkMetadata>(reader.GetString(5), Json),
-                reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4)));
+                reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4)), reader, filter));
         return result;
     }
 
@@ -219,3 +220,4 @@ internal sealed class SlitherlinkPuzzleProvider(PuzzleStore store) : IPuzzleProv
 
     public IReadOnlyDictionary<string, object> ListMetadata(IReadOnlyList<PuzzleId> ids) => store.ListSlitherlinkMetadata(ids);
 }
+

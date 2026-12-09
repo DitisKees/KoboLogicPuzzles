@@ -41,7 +41,8 @@ public sealed partial class PuzzleStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT p.id, p.width, p.height, json_extract(p.definition, '$.title'),
-                json_extract(p.definition, '$.author'), json_extract(p.definition, '$.metadata'), s.completed
+                json_extract(p.definition, '$.author'), json_extract(p.definition, '$.metadata'), s.completed,
+                p.id AS sort_id, p.source AS sort_source
             FROM nonogram_collection_puzzles p LEFT JOIN progress_revisions s ON s.progress_key = p.id
             WHERE ($before IS NULL OR p.id < $before)
                 AND ($unstarted = 0 OR s.puzzle_id IS NULL)
@@ -51,7 +52,6 @@ public sealed partial class PuzzleStore
                 AND ($source IS NULL OR p.source IN (SELECT value FROM json_each($source)))
                 AND ($difficulty IS NULL OR 4 * json_extract(p.definition, '$.metadata.difficulty') IN (SELECT value FROM json_each($difficulty)))
                 AND ($solvability IS NULL OR json_extract(p.definition, '$.metadata.solvability') IN (SELECT value FROM json_each($solvability)))
-            ORDER BY p.id DESC LIMIT $limit
             """;
         command.Parameters.AddWithValue("$before", (object?)before ?? DBNull.Value);
         command.Parameters.AddWithValue("$width", FilterValues(filter.Widths));
@@ -62,12 +62,13 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$difficulty", FilterValues(filter.Difficulties));
         command.Parameters.AddWithValue("$solvability", FilterValues(filter.Solvabilities));
         command.Parameters.AddWithValue("$limit", limit);
+        ApplyCatalogOrdering(command, filter, "p.id DESC");
         using var reader = command.ExecuteReader();
         var result = new List<GamePuzzleSummary>();
         while (reader.Read())
-            result.Add(new(reader.GetString(0), "nonogram", reader.GetInt32(1), reader.GetInt32(2),
+            result.Add(WithCatalogOrder(new GamePuzzleSummary(reader.GetString(0), "nonogram", reader.GetInt32(1), reader.GetInt32(2),
                 GamePuzzleSummary.PlayStatus(reader.IsDBNull(6) ? null : reader.GetBoolean(6)),
-                ReadMetadata(reader, 5), reader.GetString(3), reader.GetString(4)));
+                ReadMetadata(reader, 5), reader.GetString(3), reader.GetString(4)), reader, filter));
         return result;
     }
 
@@ -142,3 +143,4 @@ public sealed partial class PuzzleStore
         }
     }
 }
+
