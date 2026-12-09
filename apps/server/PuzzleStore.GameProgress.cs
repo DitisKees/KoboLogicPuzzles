@@ -44,7 +44,9 @@ public sealed partial class PuzzleStore
         if (game is null or PuzzleGame.Shikaku or PuzzleGame.Shakashaka or PuzzleGame.Akari or PuzzleGame.Masyu or PuzzleGame.Tapa or PuzzleGame.Yajilin or PuzzleGame.Heyawake or PuzzleGame.Fillomino)
             RestoreImportedGridProgress(connection, transaction, game, boards);
         transaction.Commit();
-        return boards;
+        var translations = ReadTitleTranslations(boards.Select(board => board.Puzzle.Id));
+        return boards.Select(board => board with
+        { Puzzle = board.Puzzle with { TitleTranslations = translations.GetValueOrDefault(board.Puzzle.Id) } }).ToArray();
     }
 
     private static GameSavedBoard ToSavedBoard<T>(GamePuzzleDefinition definition, T marks, bool completed, DateTimeOffset backedUpAt) =>

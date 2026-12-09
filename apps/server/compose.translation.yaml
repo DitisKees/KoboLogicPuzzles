@@ -1,0 +1,26 @@
+# Optional overlay for either compose.example.yaml or compose.secure.yaml.
+# Translation is private to the Compose network; it exposes no host port.
+services:
+  server:
+    environment:
+      TitleTranslation__Enabled: "true"
+      TitleTranslation__BaseUrl: "http://libretranslate:5000"
+      TitleTranslation__TargetLanguages__0: "en"
+      TitleTranslation__TargetLanguages__1: "nl"
+      TitleTranslation__BatchSize: "16"
+      TitleTranslation__DelayMilliseconds: "250"
+      TitleTranslation__ScanIntervalSeconds: "300"
+  libretranslate:
+    image: ${LIBRETRANSLATE_IMAGE:-libretranslate/libretranslate:latest}
+    restart: unless-stopped
+    environment:
+      # Include the desired source and target languages; English is a pivot.
+      LT_LOAD_ONLY: ${LIBRETRANSLATE_LANGUAGES:-en,nl,ru}
+      LT_THREADS: "1"
+      LT_UPDATE_MODELS: "true"
+    cpus: 1.0
+    volumes:
+      - libretranslate-models:/home/libretranslate/.local:rw
+
+volumes:
+  libretranslate-models:

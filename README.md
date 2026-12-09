@@ -176,3 +176,11 @@ The dashboard separates refresh mode from operational status, displays the last 
 ### Collection-first additional logic puzzles
 
 Masyu and Yajilin are in Line drawing; Tapa and Heyawake in Cell shading; Fillomino in Region partitioning. Akari is in Object placement. For existing authored puzzles, enable the optional Janko archive (`ExtraCollections__JankoEnabled=true`, and for personal noncommercial use `ExtraCollections__AllowNonCommercial=true`). Additional sources include Puzzle Team, KrazyDad, GrandGames, and manual PZL/Mindgames archives where compatible. Each imported board must pass its source eligibility and exact uniqueness checks. See [collection formats and limits](apps/server/Collections/README.md#additional-logic-puzzles-collection-first).
+
+
+### Optional puzzle title translation
+
+The server can translate puzzle titles using a private LibreTranslate container,
+with English and Dutch targets by default and automatic source-language detection.
+It caches translations for offline use and backfills existing puzzles in the
+background. See [title translation setup](apps/server/TITLE-TRANSLATIONS.md).

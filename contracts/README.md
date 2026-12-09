@@ -151,3 +151,27 @@ These game discriminators use the imported-grid envelope and content-derived IDs
 - Fillomino: `.` unmarked and a region size encoded by its index in `.123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz`. Equal-valued orthogonally connected cells form one region. Givens are immutable in the player.
 
 Offline solutions are included only via the existing solution-enabled endpoints; server completion verifies the exact rules rather than comparing progress strings byte-for-byte.
+
+### Optional translated puzzle titles
+
+The v2 capabilities response may include `titleLanguages` (an array of target
+language codes). Catalog summaries and puzzle definitions, including offline queue
+and restored definitions, may include a `titleTranslations` object:
+
+```json
+{
+  "title": "Снег",
+  "titleTranslations": {
+    "original": "Снег",
+    "values": { "en": "Snow", "nl": "Sneeuw" }
+  }
+}
+```
+
+The `/puzzles/metadata` response can include the same optional
+`titleTranslations` property inside each puzzle's metadata record so previously
+downloaded puzzles can acquire translations on sync. Clients must use a
+translation only when `original` matches the puzzle's original `title`;
+otherwise retain the original. Missing translations and target languages fall
+back to the original. Title translation is additive and does not affect puzzle
+identity, schema version, filters, progress keys, clues or solutions.

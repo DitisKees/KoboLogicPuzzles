@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 using KoboLogicPuzzles.Server.Hashi;
 using KoboLogicPuzzles.Server.ImportedGrids;
 using KoboLogicPuzzles.Server.Placement;
@@ -13,6 +14,9 @@ public sealed record GamePuzzleSummary(string Id, string Game, int Width, int He
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Author = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PuzzleTitleTranslations? TitleTranslations { get; init; }
+
     internal static string PlayStatus(bool? completed) => completed switch { true => "solved", false => "started", null => "unstarted" };
 }
 
@@ -42,10 +46,15 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             // Progress can change between the two reads. Keep one row per puzzle within the page.
             entries = entries.Concat(solved).DistinctBy(puzzle => puzzle.Id).Take(limit + 1).ToArray();
         }
+        var page = entries.Take(limit).ToArray();
+        var translations = store.ReadTitleTranslations(page.Select(puzzle => puzzle.Id));
+        for (var index = 0; index < page.Length; index++)
+            if (translations.TryGetValue(page[index].Id, out var title))
+                page[index] = page[index] with { TitleTranslations = title };
         if (entries.Count <= limit)
-            return new(entries, null);
+            return new(page, null);
         var last = entries[limit - 1];
-        return new(entries.Take(limit).ToArray(), last.Id) { NextBeforeSolved = unsolvedFirst && last.Status == "solved" };
+        return new(page, last.Id) { NextBeforeSolved = unsolvedFirst && last.Status == "solved" };
     }
 
     public async Task<GameOfflineQueueResponse> TopUpAsync(GameOfflineQueueRequest request, CancellationToken cancellationToken)
@@ -121,7 +130,9 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
         if (puzzles.Count < needed)
             await FillAsync(provider, filter, needed, excluded, seenKeys, puzzles, cancellationToken);
 
-        return new GameOfflineQueueResponse(puzzles, needed - puzzles.Count);
+        var translations = store.ReadTitleTranslations(puzzles.Select(puzzle => puzzle.Id));
+        return new GameOfflineQueueResponse(puzzles.Select(puzzle => puzzle with
+        { TitleTranslations = translations.GetValueOrDefault(puzzle.Id) }).ToArray(), needed - puzzles.Count);
     }
 
     private async Task FillAsync(IPuzzleProvider provider, PuzzleFilter filter, int needed, HashSet<PuzzleId> excluded,
@@ -164,6 +175,14 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
         foreach (var group in ids.GroupBy(id => id.Game))
             foreach (var (id, rating) in providers.For(group.Key).ListMetadata(group.ToArray()))
                 metadata.Add(id, rating);
+        foreach (var (id, title) in store.ReadTitleTranslations(ids.Select(id => id.Value)))
+        {
+            var enriched = metadata.TryGetValue(id, out var existing)
+                ? JsonSerializer.SerializeToNode(existing, JsonSerializerOptions.Web) as JsonObject : new JsonObject();
+            if (enriched is null) continue;
+            enriched["titleTranslations"] = JsonSerializer.SerializeToNode(title, JsonSerializerOptions.Web);
+            metadata[id] = enriched;
+        }
         return metadata;
     }
 

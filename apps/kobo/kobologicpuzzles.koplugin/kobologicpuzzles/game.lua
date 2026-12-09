@@ -1,3 +1,4 @@
+local Puzzle = require("kobologicpuzzles/puzzle")
 local Display = require("kobologicpuzzles/displayprofile")
 local Palette = require("kobologicpuzzles/palette")
 local Drawing = require("kobologicpuzzles/drawing")
@@ -489,7 +490,7 @@ function Game:paintTo(bb)
         }
         self.frame = frame
         canvas:fill(BB.COLOR_WHITE)
-        local title = self.board.puzzle.title
+        local title = Puzzle.title(self.board.puzzle, self.store.settings.titleLanguage)
         if complete then title = title .. "  ·  Solved" end
         text(canvas, title, self.titleFace, rectangle(l.pad, l.pad + l.button, l.width - 2 * l.pad, l.title),
             BB.COLOR_BLACK, true)

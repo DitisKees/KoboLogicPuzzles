@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 14;
+    private const int SchemaVersion = 15;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -388,6 +388,32 @@ public sealed partial class PuzzleStore(string databasePath)
         if (version < 14)
         {
             command.CommandText = "CREATE TABLE refresh_activity (feed TEXT NOT NULL PRIMARY KEY, state TEXT NOT NULL)";
+            command.ExecuteNonQuery();
+        }
+        if (version < 15)
+        {
+            command.CommandText = """
+                CREATE TABLE title_translations (
+                    title TEXT NOT NULL, target TEXT NOT NULL, translation TEXT,
+                    retry_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (title, target)
+                );
+                CREATE INDEX title_translation_pending ON title_translations (retry_at, (title GLOB '*[^ -~]*') DESC, title, target)
+                    WHERE translation IS NULL;
+                CREATE INDEX title_translation_ready ON title_translations (title, target) WHERE translation IS NOT NULL;
+                CREATE INDEX title_lookup_webpbn ON catalog (('nonogram-webpbn-' || id));
+                CREATE INDEX title_lookup_hashi ON hashi_puzzles (('hashi-local-' || content_hash));
+                CREATE VIEW puzzle_titles AS
+                    SELECT 'nonogram-webpbn-' || id AS id, title FROM catalog
+                    UNION ALL SELECT id, json_extract(definition, '$.title') FROM nonogram_collection_puzzles
+                    UNION ALL SELECT 'hashi-local-' || content_hash, json_extract(metadata, '$.attribution.title') FROM hashi_puzzles
+                    UNION ALL SELECT id, title FROM fill_a_pix_puzzles WHERE active = 1
+                    UNION ALL SELECT id, title FROM slitherlink_puzzles
+                    UNION ALL SELECT id, title FROM nurikabe_puzzles
+                    UNION ALL SELECT id, title FROM galaxies_puzzles
+                    UNION ALL SELECT id, title FROM placement_puzzles
+                    UNION ALL SELECT id, json_extract(definition, '$.title') FROM link_a_pix_puzzles
+                    UNION ALL SELECT id, json_extract(definition, '$.title') FROM imported_grid_puzzles;
+                """;
             command.ExecuteNonQuery();
         }
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";

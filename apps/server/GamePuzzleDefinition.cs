@@ -29,6 +29,8 @@ namespace KoboLogicPuzzles.Server;
 [JsonDerivedType(typeof(FillominoDefinition), "fillomino")]
 public abstract record GamePuzzleDefinition(string Id, int Width, int Height)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PuzzleTitleTranslations? TitleTranslations { get; init; }
     public int SchemaVersion => 1;
     public string ProgressKey => ProgressIdentity.For(this);
 }

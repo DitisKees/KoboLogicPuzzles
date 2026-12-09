@@ -97,6 +97,10 @@ function Store.open(root)
     end
     settings.nonogramNumbers = settings.nonogramNumbers == true
     settings.hideSolved = settings.hideSolved == true
+    if settings.titleLanguage ~= "original" and not Puzzle.validTitleLanguage(settings.titleLanguage) then
+        settings.titleLanguage = "en"
+    end
+    if type(settings.titleLanguages) ~= "table" then settings.titleLanguages = { "en", "nl" } end
     settings.displayProfile = Display.normalize(settings.displayProfile)
     if type(settings.filters) ~= "table" then settings.filters = {} end
     for _, game in ipairs(Puzzle.games) do settings.filters[game] = Puzzle.filters(game, settings.filters[game]) end
@@ -327,21 +331,44 @@ end
 function Store:saveMetadata(id, metadata)
     local current = self.records[id]
     local previous = current.puzzle.metadata
-    if type(previous) == "table" then
-        local same = true
-        for key, value in pairs(previous) do
-            if metadata[key] ~= value then same = false break end
-        end
-        if same then
-            for key, value in pairs(metadata) do
-                if previous[key] ~= value then same = false break end
-            end
-        end
-        if same then return true end
+    local function equal(left, right)
+        if left == right then return true end
+        if type(left) ~= "table" or type(right) ~= "table" then return false end
+        for key, value in pairs(left) do if not equal(value, right[key]) then return false end end
+        for key in pairs(right) do if left[key] == nil then return false end end
+        return true
     end
+
+    -- Store translations separately from ratings/attribution. A metadata-only
+    -- refresh from an older server must not erase already downloaded titles.
+    local translations = current.puzzle.titleTranslations
+    local values = {}
+    local function merge(entry)
+        if type(entry) ~= "table" or entry.original ~= current.puzzle.title or type(entry.values) ~= "table" then return end
+        for language, value in pairs(entry.values) do
+            if Puzzle.validTitleLanguage(language) and type(value) == "string" and #value > 0 then values[language] = value end
+        end
+    end
+    merge(translations)
+    if type(previous) == "table" then merge(previous.titleTranslations) end
+    merge(metadata.titleTranslations)
+    if next(values) then translations = { original = current.puzzle.title, values = values } end
+
+    if metadata.titleTranslations ~= nil then
+        metadata = copy(metadata)
+        metadata.titleTranslations = nil
+        -- A server may have cached a title but have no ratings for this ID.
+        if not next(metadata) then metadata = previous end
+    end
+    if type(metadata) == "table" and metadata.titleTranslations ~= nil then
+        metadata = copy(metadata)
+        metadata.titleTranslations = nil
+    end
+    if equal(previous, metadata) and equal(current.puzzle.titleTranslations, translations) then return true end
     local record = copy(current)
     record.puzzle = copy(record.puzzle)
     record.puzzle.metadata = metadata
+    record.puzzle.titleTranslations = translations
     return self:save(record)
 end
 

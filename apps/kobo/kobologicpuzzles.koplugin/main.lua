@@ -104,6 +104,7 @@ function LogicPuzzles:showHome()
     local counts, resume = self:homeStatus()
     self.home = Home:new{
         counts = counts, resume = resume, backup = backupLabel(self.store.settings.lastBackup),
+        titleLanguage = self.store.settings.titleLanguage,
         displayProfile = self.store.settings.displayProfile,
         openGame = function(game) self:showLibrary(game) end,
         continueGame = function(id) self:showGame(id) end,
@@ -124,6 +125,7 @@ function LogicPuzzles:updateHome()
     self.home.counts, self.home.resume = self:homeStatus()
     self.home.backup = backupLabel(self.store.settings.lastBackup)
     self.home.displayProfile = self.store.settings.displayProfile
+    self.home.titleLanguage = self.store.settings.titleLanguage
     self.home:rebuild(true)
     UIManager:setDirty(self.home, "ui")
 end
@@ -158,7 +160,7 @@ function LogicPuzzles:libraryItems(game)
                 if record.completed then progressLabel = progressLabel .. "  Solved" end
             end
             items[#items + 1] = {
-                text = Puzzle.title(puzzle),
+                text = Puzzle.title(puzzle, self.store.settings.titleLanguage),
                 details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
                 mandatory = game == "slitherlink" and string.format("%d cells  %s", puzzle.metadata.faceCount, progressLabel)
                     or string.format("%d×%d  %s", puzzle.width, puzzle.height, progressLabel),
@@ -221,7 +223,7 @@ function LogicPuzzles:deleteLocalPuzzle(id)
     local detail = "\n\nAny server backup is kept."
     if record.dirty then detail = detail .. " Unsynced moves on this Kobo will be lost." end
     UIManager:show(ConfirmBox:new{
-        text = 'Delete "' .. Puzzle.title(record.puzzle) .. '" from this Kobo?' .. detail,
+        text = 'Delete "' .. Puzzle.title(record.puzzle, self.store.settings.titleLanguage) .. '" from this Kobo?' .. detail,
         ok_text = "Delete local puzzle",
         ok_callback = function()
             local ok, err = self.store:delete(id)
@@ -245,7 +247,7 @@ function LogicPuzzles:reviewConflict(id)
         if keepLocal then self:sync() end
     end
     dialog = ButtonDialog:new{
-        title = Puzzle.title(record.puzzle) .. "\n" .. (record.syncConflict.missing
+        title = Puzzle.title(record.puzzle, self.store.settings.titleLanguage) .. "\n" .. (record.syncConflict.missing
             and "There is no longer a saved copy on the server."
             or "This Kobo and the server have different progress."),
         buttons = {
@@ -577,6 +579,36 @@ function LogicPuzzles:displaySettings()
     UIManager:show(dialog)
 end
 
+function LogicPuzzles:titleLanguageSettings()
+    local dialog, buttons = nil, {}
+    local current = self.store.settings.titleLanguage or "en"
+    local languages, seen = { "original" }, { original = true }
+    for _, code in ipairs(self.store.settings.titleLanguages or {"en", "nl"}) do
+        if Puzzle.validTitleLanguage(code) and not seen[code] then
+            languages[#languages + 1], seen[code] = code, true
+        end
+    end
+    if not seen[current] then languages[#languages + 1] = current end
+    for _, code in ipairs(languages) do
+        local language = code
+        buttons[#buttons + 1] = {{ text = Puzzle.titleLanguageName(language)
+            .. (language == current and "  (selected)" or ""), callback = function()
+            local ok, err = self.store:updateSettings({ titleLanguage = language })
+            if not ok then return notice(tostring(err)) end
+            UIManager:close(dialog)
+            self:updateHome()
+            self:updateLibrary()
+            self:settings()
+        end }}
+    end
+    buttons[#buttons + 1] = {{ text = "Back", callback = function()
+        UIManager:close(dialog)
+        self:settings()
+    end }}
+    dialog = ButtonDialog:new{ title = "Puzzle title language", modal = true, buttons = buttons }
+    UIManager:show(dialog)
+end
+
 function LogicPuzzles:settings()
     local dialog
     dialog = ButtonDialog:new{
@@ -615,6 +647,11 @@ function LogicPuzzles:settings()
                 callback = function()
                     UIManager:close(dialog)
                     self:displaySettings()
+                end }},
+            {{ text = "Puzzle title language  ·  " .. Puzzle.titleLanguageName(self.store.settings.titleLanguage or "en"),
+                callback = function()
+                    UIManager:close(dialog)
+                    self:titleLanguageSettings()
                 end }},
             {{ text = "Hide solved puzzles  ·  " .. (self.store.settings.hideSolved and "On" or "Off"),
                 callback = function()
@@ -790,6 +827,12 @@ function LogicPuzzles:online(operation, showSyncProgress)
                 local games, capabilityError = API.capabilities(request)
                 if not games then return notice(capabilityError) end
                 self.slitherlinkSources, self.puzzleSources = games.slitherlinkSources, games.puzzleSources
+                if type(games.titleLanguages) == "table" and #games.titleLanguages > 0 then
+                    local previous = self.store.settings.titleLanguages or {}
+                    if table.concat(previous, ",") ~= table.concat(games.titleLanguages, ",") then
+                        self.store:updateSettings({ titleLanguages = games.titleLanguages })
+                    end
+                end
                 operation(request, games)
             end, debug.traceback)
             self.busy = false
@@ -900,7 +943,7 @@ function LogicPuzzles:browse(beforeId, beforeSolved)
                     size = string.format("%d cells", puzzle.metadata.faceCount)
                 end
                 items[#items + 1] = {
-                    text = Puzzle.title(puzzle),
+                    text = Puzzle.title(puzzle, self.store.settings.titleLanguage),
                     details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
                     mandatory = size .. status,
                     displayProfile = self.store.settings.displayProfile,
