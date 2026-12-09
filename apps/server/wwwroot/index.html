@@ -110,11 +110,25 @@
             <header class="panel-heading">
                 <div>
                     <h2 id="catalog-title">Puzzle catalog</h2>
-                    <p>Solved / total by game and source · source counts may overlap</p>
+                    <p id="catalog-description">Solved / total by game and source · source counts may overlap</p>
                 </div>
+                <div class="tabs" id="catalog-tabs" role="tablist" aria-label="Catalog grouping"></div>
             </header>
-            <div class="catalog-grid" id="catalog-content">
-                <p class="empty-state">Loading catalog…</p>
+            <div id="catalog-panel" role="tabpanel" aria-labelledby="catalog-tab-game">
+                <div class="catalog-controls" id="catalog-controls" hidden>
+                    <div class="filter">
+                        <label for="catalog-sort">Sort by</label>
+                        <div class="select-wrap">
+                            <select id="catalog-sort">
+                                <option value="name">Source name (A–Z)</option>
+                                <option value="total">Puzzle count (largest first)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="catalog-grid" id="catalog-content">
+                    <p class="empty-state">Loading catalog…</p>
+                </div>
             </div>
         </section>
 

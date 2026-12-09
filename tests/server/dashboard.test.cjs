@@ -8,14 +8,19 @@ const vm = require("node:vm");
 // or a live backend. No network request or refresh timer is run.
 class Element {
     constructor(tag, text = "") {
-        Object.assign(this, { tag, children: [], dataset: {}, style: {}, attributes: {}, textContent: text, options: [], value: "" });
+        Object.assign(this, { tag, children: [], dataset: {}, style: {}, attributes: {}, listeners: {}, textContent: text, options: [], value: "" });
     }
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; this.options = children; }
     setAttribute(name, value) { this.attributes[name] = String(value); }
     removeAttribute(name) { delete this.attributes[name]; }
-    addEventListener() {}
-    querySelectorAll(selector) { return selector === "[role='tab']" ? this.children : []; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    dispatch(name, event = {}) { this.listeners[name]?.({ target: this, ...event }); }
+    querySelectorAll(selector) {
+        if (selector === "[role='tab']") return this.children;
+        if (selector === "details[open]") return this.children.filter(child => child.tag === "details" && child.open);
+        return [];
+    }
     closest() { return this; }
     createTHead() { const head = new Element("thead"); this.append(head); return head; }
     createTBody() { const body = new Element("tbody"); this.append(body); return body; }
@@ -119,4 +124,75 @@ test("coverage cannot show 100 percent while a target is missing", () => {
     };
     run("renderSummary(snapshot)");
     assert.equal(byId("coverage").textContent, "99%");
+});
+
+const catalogRows = [
+    { game: "slitherlink", source: "puzzle-team", sourceName: "Puzzle Team", total: 14, solved: 2, sourceKind: "collection" },
+    { game: "akari", source: "puzzle-team", sourceName: "Puzzle Team", total: 10, solved: 3, sourceKind: "collection" },
+    { game: "slitherlink", source: "janko", sourceName: "Janko", total: 5, solved: 2, sourceKind: "collection" },
+    { game: "galaxies", source: "wikimedia-tentaisho", sourceName: "Wikimedia Commons", total: 4, solved: 0, sourceKind: "collection" },
+    { game: "shikaku", source: "wikimedia-commons", sourceName: "Wikimedia Commons", total: 2, solved: 1, sourceKind: "collection" },
+    { game: "nurikabe", source: "local", sourceName: "KoboLogicPuzzles", total: 5, solved: 1, sourceKind: "generated" },
+    { game: "battleships", source: "kobo-logic-puzzles", sourceName: "KoboLogicPuzzles", total: 9, solved: 2, sourceKind: "generated" },
+    { game: "akari", source: "tatham", sourceName: "Simon Tatham's Light Up", total: 8, solved: 1, sourceKind: "generated" },
+    { game: "tents", source: "tatham", sourceName: "Simon Tatham's Tents", total: 4, solved: 1, sourceKind: "generated" },
+    { game: "nonogram", source: "webpbn", sourceName: "WebPBN", total: 0, solved: 0, sourceKind: "collection" },
+];
+
+test("source view aggregates across games, normalizes aliases, sorts and preserves expanded rows", () => {
+    const { byId, context, run } = loadDashboard();
+    context.snapshot = { catalog: catalogRows, linkAPix: { total: 0, solved: 0 }, importedGrids: {}, distinctCatalog: {}, hashi: { enabled: false, stock: [], targets: [] } };
+    run("state.data = snapshot; selectCatalogView('source')");
+    const content = byId("catalog-content");
+    const keys = () => content.children.map(row => row.dataset.source);
+    assert.deepEqual(keys(), ["collection/janko", "generated/kobo-logic-puzzles", "collection/puzzle-team",
+        "generated/tatham", "collection/wikimedia-commons"]);
+    const row = content.children[2];
+    assert.match(text(row.children[0]), /Puzzle Team.*Collection.*2 games.*5 solved.*24 puzzles/);
+    assert.equal(text(row.children[1]).trim(), "Akari (Light Up) 3/10 Slitherlink 2/14");
+    assert.match(text(content.children[1]), /Generator.*2 games.*3 solved.*14 puzzles/);
+    assert.match(text(content.children[3]), /Simon Tatham.*2 games.*2 solved.*12 puzzles/);
+    assert.match(text(content.children[4]), /2 games.*1 solved.*6 puzzles/);
+    row.open = true;
+    row.dispatch("toggle");
+    byId("catalog-sort").value = "total";
+    byId("catalog-sort").dispatch("change");
+    assert.deepEqual(keys(), ["collection/puzzle-team", "generated/kobo-logic-puzzles", "generated/tatham",
+        "collection/wikimedia-commons", "collection/janko"]);
+    assert.equal(content.children[0].open, true);
+    run("selectCatalogView('game'); selectGame('hashi')");
+    assert.equal(byId("catalog-controls").hidden, true);
+    assert.equal(byId("catalog-tabs").children[0].attributes["aria-selected"], "true");
+    run("selectCatalogView('source')");
+    assert.equal(content.children[0].open, true);
+    assert.equal(byId("catalog-controls").hidden, false);
+    assert.equal(byId("catalog-tabs").children[1].attributes["aria-selected"], "true");
+});
+
+test("refresh headings count stored puzzles once per game regardless of repeated editions, respecting game filter", () => {
+    const { byId, context, run } = loadDashboard();
+    const feed = (source, sourceName, game, catalogTotal, edition) => ({ source, sourceName, game,
+        mode: "automatic", operationalStatus: "checked", catalogTotal, edition });
+    context.refreshes = { pausedUntil: {}, feeds: [
+        feed("puzzle-team", "Puzzle Team", "slitherlink", 14, "daily"),
+        feed("puzzle-team", "Puzzle Team", "slitherlink", 14, "weekly"),
+        feed("puzzle-team", "Puzzle Team", "slitherlink", 14, "monthly"),
+        feed("puzzle-team", "Puzzle Team", "akari", 10, "daily"),
+        feed("wikimedia-tentaisho", "Wikimedia Commons", "galaxies", 4),
+        feed("wikimedia-commons", "Wikimedia Commons", "shikaku", 2),
+        feed("webpbn", "WebPBN", "nonogram", 0),
+    ] };
+    context.rows = catalogRows;
+    run("renderRefreshes(refreshes, rows)");
+    const content = byId("refresh-content");
+    const total = source => content.children.find(row => row.dataset.source === source).children[0].children[1].textContent;
+    assert.equal(total("puzzle-team"), "24 puzzles");
+    assert.equal(total("wikimedia-commons"), "6 puzzles");
+    assert.equal(total("webpbn"), "0 puzzles");
+    content.children[0].open = true;
+    byId("refresh-game").value = "slitherlink";
+    run("renderRefreshes(refreshes, rows)");
+    assert.deepEqual(content.children.map(row => row.dataset.source), ["puzzle-team"]);
+    assert.equal(total("puzzle-team"), "14 puzzles");
+    assert.equal(content.children[0].open, true);
 });
