@@ -218,6 +218,10 @@ local function topUp(store, request, game, result, games)
         return true
     end
     local filters = store.settings.filters[game]
+    local order = Puzzle.order(filters)
+    if order ~= "newest" and not games.catalogOrdering then
+        return nil, "Update the home server to use the selected puzzle order."
+    end
     local parameters, advanced = Puzzle.filterParameters(filters)
     if advanced and not games.advancedFilters then return nil, Puzzle.advancedFilterMessage end
 
@@ -262,6 +266,7 @@ local function topUp(store, request, game, result, games)
     while matching < target do
         local payload = { game = game, targetCount = math.min(target, matching + batchSize),
             cachedUnstartedPuzzleIds = cached, excludedPuzzleIds = excluded }
+        if games.catalogOrdering then payload.order = order end
         if games.extraCollections and (game == "nonogram" or game == "hashi") then payload.includeCollections = true end
         for key, value in pairs(parameters) do payload[key] = value end
         local reply, err = request("POST", "/offline-queue", payload, "Downloading " .. Puzzle.gameNames[game] .. " puzzles…")
@@ -456,3 +461,4 @@ function Sync.refreshMetadata(store, request, records)
 end
 
 return Sync
+

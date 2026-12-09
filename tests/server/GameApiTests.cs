@@ -313,6 +313,111 @@ public sealed class GameApiTests
             "/api/v2/restore?game=hashi"))!).Puzzle);
     }
 
+    [Theory]
+    [InlineData("newest")]
+    [InlineData("oldest")]
+    [InlineData("random")]
+    [InlineData("balanced")]
+    public async Task OrderedCatalogPagesCoverBothNonogramStoragePaths(string order)
+    {
+        using var database = new TestDatabase();
+        database.SeedCatalog([.. Enumerable.Range(11, 6).Select(id => TestData.Summary(id))]);
+        var collection = CollectionNonogram.Create(3, 2, "#.##..",
+            new("sen-ltd", "Sen Ltd", "fixture", "https://example.test/", "MIT", "Collection puzzle", "Author"), default);
+        Assert.True(database.Store.SaveCollectionNonogram(collection));
+        using var source = UnavailableSource();
+        await using var app = ApiTests.CreateApp(database, source);
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        var capabilities = await http.GetFromJsonAsync<JsonElement>("/api/v2/capabilities");
+        Assert.True(capabilities.GetProperty("catalogOrdering").GetBoolean());
+        var path = $"/api/v2/puzzles?game=nonogram&includeCollections=true&width=3&limit=2&order={order}";
+        var page = (await http.GetFromJsonAsync<GameCatalogPage>(path))!;
+        var expected = Enumerable.Range(11, 6).Select(id => $"nonogram-webpbn-{id}").Append(collection.Id).ToArray();
+        var seen = page.Puzzles.Select(puzzle => puzzle.Id).ToList();
+        if (order == "balanced") Assert.Contains(collection.Id, seen);
+        // New arrivals don't reshuffle the existing traversal.
+        database.SeedCatalog([.. Enumerable.Range(11, 7).Select(id => TestData.Summary(id))]);
+        for (var number = 0; page.NextBeforeId is not null && number < 5; number++)
+        {
+            Assert.NotNull(page.NextOrderCursor);
+            page = (await http.GetFromJsonAsync<GameCatalogPage>($"{path}&beforeId={page.NextBeforeId}&orderCursor={page.NextOrderCursor}"))!;
+            seen.AddRange(page.Puzzles.Select(puzzle => puzzle.Id));
+        }
+        Assert.Null(page.NextBeforeId);
+        Assert.Equal(expected.Order(), seen.Order());
+        if (order == "newest") Assert.Equal(expected.Reverse(), seen);
+        if (order == "oldest") Assert.Equal(expected, seen);
+        using var invalid = await http.GetAsync($"{path}&beforeId=nonogram-webpbn-12&orderCursor=invalid");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("oldest")]
+    [InlineData("newest")]
+    [InlineData("random")]
+    [InlineData("balanced")]
+    public async Task OrderedQueueDoesNotReturnCachedExcludedOrStartedHashi(string order)
+    {
+        using var database = new TestDatabase();
+        var ids = Enumerable.Range(0, 6).Select(row => AddHashi(database, row)).ToArray();
+        database.Store.SaveHashiProgress([new HashiProgressUpdate(ids[1].ContentHash!, [], false)], DateTimeOffset.UtcNow);
+        using var source = UnavailableSource();
+        await using var app = ApiTests.CreateApp(database, source);
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        using var reply = await http.PostAsJsonAsync("/api/v2/offline-queue", new
+        {
+            Game = "hashi", TargetCount = 4, Order = order,
+            CachedUnstartedPuzzleIds = new[] { ids[0].Value }, ExcludedPuzzleIds = new[] { ids[2].Value },
+        });
+        reply.EnsureSuccessStatusCode();
+        var queue = (await reply.Content.ReadFromJsonAsync<GameOfflineQueueResponse>())!;
+        var expected = ids.Skip(3).Select(id => id.Value).ToArray();
+        Assert.Equal(expected.Order(), queue.Puzzles.Select(puzzle => puzzle.Id).Order());
+        Assert.Equal(0, queue.Remaining);
+        if (order == "oldest") Assert.Equal(expected, queue.Puzzles.Select(puzzle => puzzle.Id));
+        if (order == "newest") Assert.Equal(expected.Reverse(), queue.Puzzles.Select(puzzle => puzzle.Id));
+        using var invalid = await http.PostAsJsonAsync("/api/v2/offline-queue", new { Game = "hashi", TargetCount = 1, Order = "invalid" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("slitherlink", "random")]
+    [InlineData("slitherlink", "balanced")]
+    [InlineData("fill-a-pix", "newest")]
+    [InlineData("fill-a-pix", "oldest")]
+    public async Task OrderedCatalogAndQueueKeepSharedProgressAndSolvedPagination(string game, string order)
+    {
+        using var database = new TestDatabase();
+        var (original, duplicate, unique, marks) = game == "slitherlink"
+            ? CatalogDeduplicationTests.SaveSlitherlinks(database.Store)
+            : CatalogDeduplicationTests.SaveMosaics(database.Store);
+        using var source = UnavailableSource();
+        await using var app = ApiTests.CreateApp(database, source);
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        using var progress = await http.PostAsJsonAsync("/api/v2/progress", new
+        {
+            schemaVersion = 1,
+            boards = new[] { new { puzzleId = original, marks, completed = true } },
+        });
+        progress.EnsureSuccessStatusCode();
+        var path = $"/api/v2/puzzles?game={game}&source=graycell&order={order}&unsolvedFirst=true&limit=1";
+        var first = (await http.GetFromJsonAsync<GameCatalogPage>(path))!;
+        Assert.Equal(unique, Assert.Single(first.Puzzles).Id);
+        Assert.False(first.NextBeforeSolved);
+        var second = (await http.GetFromJsonAsync<GameCatalogPage>($"{path}&beforeId={first.NextBeforeId}&orderCursor={first.NextOrderCursor}"))!;
+        Assert.Equal(duplicate, Assert.Single(second.Puzzles).Id);
+        Assert.Equal("solved", second.Puzzles[0].Status);
+        Assert.Null(second.NextBeforeId);
+        using var reply = await http.PostAsJsonAsync("/api/v2/offline-queue", new { game, targetCount = 2, order });
+        reply.EnsureSuccessStatusCode();
+        var queue = (await reply.Content.ReadFromJsonAsync<GameOfflineQueueResponse>())!;
+        Assert.Equal(unique, Assert.Single(queue.Puzzles).Id);
+        Assert.Equal(1, queue.Remaining);
+    }
+
     private static PuzzleId AddHashi(TestDatabase database, int row, int size = 20)
     {
         var verified = TestData.VerifyHashi(TestData.HashiPair(row, size: size));
@@ -322,3 +427,4 @@ public sealed class GameApiTests
 
     private static WebPbnClient UnavailableSource() => TestData.Source(_ => throw new InvalidOperationException("Unexpected WebPBN request."));
 }
+

@@ -341,10 +341,16 @@ local function testQueueFilters()
     end, { nonogram = true, hashi = true })
     assert(result.backedUp == 1 and result.added == 0 and err == Puzzle.advancedFilterMessage)
 
+    local nonogramFilters = store.settings.filters.nonogram
+    nonogramFilters.order = "random"
+    assert(store:setFilters("nonogram", nonogramFilters))
+    store = assert(Store.open(store.root))
+    assert(Puzzle.order(store.settings.filters.nonogram) == "random")
+    assert(Puzzle.order(store.settings.filters.hashi) == "newest")
     local games = assert(API.capabilities(function()
-        return { apiVersion = 2, schemaVersion = 1, games = { "nonogram", "hashi" }, advancedFilters = true }
+        return { apiVersion = 2, schemaVersion = 1, games = { "nonogram", "hashi" }, advancedFilters = true, catalogOrdering = true }
     end))
-    assert(games.advancedFilters)
+    assert(games.advancedFilters and games.catalogOrdering)
     result, err = Sync.run(store, function(method, path, payload)
         if method == "GET" then
             assert(path == "/puzzles/metadata?id=nonogram-webpbn-7")
@@ -352,10 +358,12 @@ local function testQueueFilters()
         end
         assert(path == "/offline-queue" and payload.targetCount == 2)
         if payload.game == "nonogram" then
+            assert(payload.order == "random")
             assert(payload.widthFilter == "3-4,6" and payload.difficultyFilter == "3.5-4.25" and payload.solvabilityFilter == "2,4")
             assert(payload.cachedUnstartedPuzzleIds[1] == "nonogram-webpbn-7")
             return { puzzles = { nextNonogram }, remaining = 0 }
         end
+        assert(payload.order == "newest")
         assert(payload.sizeFilter == "20-25" and payload.difficultyFilter == "medium,hard"
             and payload.solvabilityFilter == "basic_logic,advanced_logic" and payload.excludedPuzzleIds[1] == played.id)
         return { puzzles = { nextHashi }, remaining = 1 }
@@ -2882,21 +2890,29 @@ local function testSlitherlinkUI()
     source.buttons[2][1].callback()
     source.buttons[#source.buttons][3].callback()
     assert(store.settings.filters.slitherlink.source == "test-library")
-    assert(store:setFilters("slitherlink", { source = "test-library", tiling = "snub-square", difficulty = "tricky" }))
+    assert(store:setFilters("slitherlink", { source = "test-library", tiling = "snub-square", difficulty = "tricky", order = "random" }))
     assert(Puzzle.catalogQuery("slitherlink", store.settings.filters.slitherlink) ==
         "game=slitherlink&difficulty=tricky&tiling=snub-square&source=test-library")
     plugin.online = function(_, operation)
         operation(function(method, path)
             assert(method == "GET")
             if path == "/restore" then return {} end
-            if path == "/puzzles?limit=25&unsolvedFirst=true&game=slitherlink&difficulty=tricky&tiling=snub-square&source=test-library" then
+            local orderedPath = "/puzzles?limit=25&unsolvedFirst=true&game=slitherlink&difficulty=tricky&tiling=snub-square&source=test-library&order=random"
+            if path == orderedPath then
+                return { puzzles = { puzzle }, nextBeforeId = puzzle.id, nextOrderCursor = "test_cursor" }
+            end
+            if path == orderedPath .. "&beforeId=" .. puzzle.id .. "&orderCursor=test_cursor" then
                 return { puzzles = { puzzle } }
             end
             assert(path == "/puzzles/" .. puzzle.id .. "?includeSolution=true")
             return puzzle
-        end, { nonogram = true, slitherlink = true, advancedFilters = true })
+        end, { nonogram = true, slitherlink = true, advancedFilters = true, catalogOrdering = true })
     end
     plugin:browse()
+    assert(plugin.catalog.item_table[3].text == "More puzzles")
+    assert(plugin.catalog.item_table[4].text == "Shuffle again")
+    plugin.catalog.item_table[3].callback()
+    assert(plugin.catalog.item_table[3].text == "Shuffle again")
     assert(plugin.catalog.item_table[2].details == "Snub-Square · Tricky · Test Library")
     plugin.catalog.item_table[2].callback()
     local game = assert(plugin.game)

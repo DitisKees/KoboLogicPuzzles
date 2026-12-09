@@ -79,7 +79,8 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT p.id, p.width, p.height, json_extract(p.definition, '$.title'), json_extract(p.definition, '$.metadata'), s.completed
+            SELECT p.id, p.width, p.height, json_extract(p.definition, '$.title'), json_extract(p.definition, '$.metadata'), s.completed,
+                p.id AS sort_id, coalesce((SELECT json_extract(a.value, '$.source') FROM json_each(p.definition, '$.metadata.attributions') a WHERE $source IS NULL OR json_extract(a.value, '$.source') IN (SELECT value FROM json_each($source)) LIMIT 1), 'unknown') AS sort_source
             FROM imported_grid_puzzles p LEFT JOIN imported_grid_progress s ON s.puzzle_id = p.id
             WHERE p.game = $game AND ($before IS NULL OR (p.catalog_rank, p.id) < (coalesce(
                 (SELECT catalog_rank FROM imported_grid_puzzles WHERE id = $before), 51), $before))
@@ -92,7 +93,6 @@ public sealed partial class PuzzleStore
                 AND ($logic IS NULL OR json_extract(p.definition, '$.metadata.solvability') IN (SELECT value FROM json_each($logic)))
                 AND ($source IS NULL OR EXISTS (SELECT 1 FROM json_each(p.definition, '$.metadata.attributions') a
                     WHERE json_extract(a.value, '$.source') IN (SELECT value FROM json_each($source))))
-            ORDER BY p.catalog_rank DESC, p.id DESC LIMIT $limit
             """;
         var game = ImportedGrid.Slug(filter.Game);
         command.Parameters.AddWithValue("$game", game);
@@ -106,14 +106,15 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$logic", FilterValues(filter.ImportedGridSolvabilities));
         command.Parameters.AddWithValue("$source", FilterValues(filter.Sources));
         command.Parameters.AddWithValue("$limit", limit);
+        ApplyCatalogOrdering(command, filter, "p.catalog_rank DESC, p.id DESC");
         using var reader = command.ExecuteReader();
         var result = new List<GamePuzzleSummary>();
         while (reader.Read())
         {
             var metadata = JsonSerializer.Deserialize<GridMetadata>(reader.GetString(4), Json)!;
-            result.Add(new(reader.GetString(0), game, reader.GetInt32(1), reader.GetInt32(2),
+            result.Add(WithCatalogOrder(new GamePuzzleSummary(reader.GetString(0), game, reader.GetInt32(1), reader.GetInt32(2),
                 GamePuzzleSummary.PlayStatus(reader.IsDBNull(5) ? null : reader.GetBoolean(5)),
-                metadata, reader.GetString(3), metadata.Attributions[0].Author));
+                metadata, reader.GetString(3), metadata.Attributions[0].Author), reader, filter));
         }
         return result;
     }
@@ -196,3 +197,4 @@ internal sealed class ImportedGridProvider(PuzzleStore store, PuzzleGame game) :
     public IReadOnlyDictionary<string, object> ListMetadata(IReadOnlyList<PuzzleId> ids) => ids.Select(id => store.FindImportedGrid(id.Value))
         .OfType<ImportedGridDefinition>().ToDictionary(puzzle => puzzle.Id, puzzle => (object)puzzle.Metadata, StringComparer.Ordinal);
 }
+

@@ -67,6 +67,7 @@ internal static class GameApi
                 AdvancedFilters = true,
                 ExtraCollections = true,
                 ProgressSync = true,
+                CatalogOrdering = true,
                 TitleLanguages = translations.Targets,
                 Games = games,
                 SlitherlinkSources = sources,
@@ -88,7 +89,7 @@ internal static class GameApi
         api.MapGet("/puzzles", (GameCatalog catalog, string? game, int? width, int? height, string? difficulty, string? solvability,
             string? widthFilter, string? heightFilter, string? difficultyFilter, string? solvabilityFilter, string? sizeFilter,
             string? beforeId, string? tiling, string? tilingFilter, string? source, string? sourceFilter, int limit = 50, bool includeCollections = false,
-            bool unsolvedFirst = false, bool beforeSolved = false) =>
+            bool unsolvedFirst = false, bool beforeSolved = false, string? order = null, string? orderCursor = null) =>
         {
             var filter = PuzzleFilter.Parse(game, width, height, difficulty, solvability,
                 widthFilter, heightFilter, difficultyFilter, solvabilityFilter, sizeFilter, tiling, tilingFilter, source, sourceFilter, includeCollections);
@@ -99,7 +100,15 @@ internal static class GameApi
                 return Server.BadRequest("The catalog cursor must belong to the requested game.");
             if (beforeSolved && (!unsolvedFirst || before is null))
                 return Server.BadRequest("A solved cursor requires unsolvedFirst and beforeId.");
-            return Results.Ok(catalog.List(filter, before, limit, unsolvedFirst, beforeSolved));
+            try
+            {
+                filter = catalog.WithOrder(filter, order, orderCursor, before);
+                return Results.Ok(catalog.List(filter, before, limit, unsolvedFirst, beforeSolved));
+            }
+            catch (ArgumentException exception)
+            {
+                return Server.BadRequest(exception.Message);
+            }
         });
 
         api.MapGet("/puzzles/{id}", async (string id, bool? includeSolution, PuzzleProviders providers, PuzzleStore store,
@@ -189,3 +198,4 @@ internal static class GameApi
         return games;
     }
 }
+

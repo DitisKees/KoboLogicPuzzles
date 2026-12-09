@@ -509,7 +509,15 @@ function LogicPuzzles:filterSettings(game, onChange)
         end
         choices[#choices + 1] = { titles[key] .. "  ·  " .. summary, key }
     end
+    choices[#choices + 1] = { "Puzzle order  ·  " .. Puzzle.orderNames[Puzzle.order(filters)], "order" }
     choose(Puzzle.gameNames[game] .. " catalog and queue filters", choices, function(key)
+        if key == "order" then
+            local options = {}
+            for _, order in ipairs(Puzzle.orders) do
+                options[#options + 1] = { Puzzle.orderNames[order] .. (order == Puzzle.order(filters) and "  (selected)" or ""), order }
+            end
+            return choose("Puzzle order", options, function(order) return save("order", order) end)
+        end
         local values = self:filterOptions(game, key)
         if values then
             local _, selected = Puzzle.filterSelection(game, key, filters[key])
@@ -896,12 +904,17 @@ function LogicPuzzles:sync()
     end, true)
 end
 
-function LogicPuzzles:browse(beforeId, beforeSolved)
+function LogicPuzzles:browse(beforeId, beforeSolved, orderCursor)
     local game = self.store.settings.lastGame
     self:online(function(request, games)
         if not games[game] then return notice("The home server does not currently offer " .. Puzzle.gameNames[game] .. ".") end
         local filters = self.store.settings.filters[game]
+        local order = Puzzle.order(filters)
+        if order ~= "newest" and not games.catalogOrdering then
+            return notice("Update the home server to use the selected puzzle order.")
+        end
         local query, advanced = Puzzle.catalogQuery(game, filters)
+        if games.catalogOrdering then query = query .. "&order=" .. order end
         if advanced and not games.advancedFilters then return notice(Puzzle.advancedFilterMessage) end
         if games.extraCollections and (game == "nonogram" or game == "hashi") then
             query = query .. "&includeCollections=true"
@@ -913,6 +926,7 @@ function LogicPuzzles:browse(beforeId, beforeSolved)
         end
         local matches = Puzzle.filterMatcher(game, filters)
         local continuation = beforeId and "&beforeId=" .. beforeId .. (beforeSolved and "&beforeSolved=true" or "") or ""
+        if games.catalogOrdering and orderCursor then continuation = continuation .. "&orderCursor=" .. orderCursor end
         local page, err = request("GET", "/puzzles?limit=25&unsolvedFirst=true&" .. query .. continuation,
             nil, "Loading the puzzle catalog…")
         if not page then return notice(err) end
@@ -954,6 +968,11 @@ function LogicPuzzles:browse(beforeId, beforeSolved)
             end
         end
         local cursor = page.nextBeforeId
+        local nextOrderCursor = page.nextOrderCursor
+        if cursor and games.catalogOrdering and (type(nextOrderCursor) ~= "string" or #nextOrderCursor > 1024
+            or not nextOrderCursor:match("^[%w_%-]+$")) then
+            return notice("The server returned an invalid puzzle order cursor.")
+        end
         if cursor ~= nil then
             local id = Puzzle.localId(cursor)
             if not id or Puzzle.game(id) ~= game or (page.nextBeforeSolved ~= nil and type(page.nextBeforeSolved) ~= "boolean") then
@@ -962,7 +981,7 @@ function LogicPuzzles:browse(beforeId, beforeSolved)
             -- The server sorts solved puzzles last. Do not send the user through
             -- an arbitrarily long tail of hidden solved entries.
             if not (self.store.settings.hideSolved and page.nextBeforeSolved) then
-                items[#items + 1] = { text = "More puzzles", callback = function() self:browse(cursor, page.nextBeforeSolved) end }
+                items[#items + 1] = { text = "More puzzles", callback = function() self:browse(cursor, page.nextBeforeSolved, nextOrderCursor) end }
             end
         end
         if #items == 1 then
@@ -970,7 +989,11 @@ function LogicPuzzles:browse(beforeId, beforeSolved)
                 or "No matching puzzles available"
             items[#items + 1] = { text = message, select_enabled = false }
         end
-        if beforeId then items[#items + 1] = { text = "Back to newest puzzles", callback = function() self:browse() end } end
+        if order == "random" or order == "balanced" then
+            items[#items + 1] = { text = "Shuffle again", callback = function() self:browse() end }
+        elseif beforeId then
+            items[#items + 1] = { text = games.catalogOrdering and "Back to first page" or "Back to newest puzzles", callback = function() self:browse() end }
+        end
         if self.catalog then
             self.catalog:switchItemTable(nil, items)
         else
@@ -1032,3 +1055,4 @@ function LogicPuzzles:downloadAndPlay(id, matches, hasBackup)
 end
 
 return LogicPuzzles
+

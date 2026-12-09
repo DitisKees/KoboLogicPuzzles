@@ -255,9 +255,18 @@ function Puzzle.filterSelection(game, key, value)
     return table.concat(terms, ","), selected
 end
 
+Puzzle.orders = { "newest", "oldest", "random", "balanced" }
+Puzzle.orderNames = { newest = "Newest first", oldest = "Oldest first", random = "Random", balanced = "Balanced random" }
+
+function Puzzle.order(filters)
+    local value = filters and filters.order
+    return Puzzle.orderNames[value] and value or "newest"
+end
+
 function Puzzle.filters(game, value)
     value = type(value) == "table" and value or {}
     local filters = {}
+    if Puzzle.orderNames[value.order] then filters.order = value.order end
     for _, key in ipairs(filterKeys) do
         local expression = Puzzle.filterSelection(game, key, value[key])
         if expression and (key == "width" or key == "height") then expression = tonumber(expression) or expression end
@@ -302,10 +311,11 @@ end
 
 function Puzzle.filterParameters(filters)
     local parameters, advanced = {}, false
-    for key, value in pairs(filters) do
+    for _, key in ipairs(filterKeys) do
+        local value = filters[key]
         local extended = type(value) == "string" and (value:find(",", 1, true)
             or (key ~= "tiling" and key ~= "source" and value:find("-", 1, true)))
-        if key == "size" or extended then
+        if value ~= nil and (key == "size" or extended) then
             parameters[key .. "Filter"] = value
             advanced = true
         else
@@ -327,3 +337,4 @@ function Puzzle.catalogQuery(game, filters)
 end
 
 return Puzzle
+
