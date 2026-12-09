@@ -4890,4 +4890,30 @@ print("LCD live-pan regression checks passed.")
 
 print("All display-profile regression and performance checks passed.")
 
+-- Title language selection must never change stored definitions or progress.
+do
+    local store = assert(Store.open(home .. "/translation-smoke"))
+    local puzzle = smallPuzzle(901)
+    puzzle.title = "Снег"
+    puzzle.titleTranslations = { original = puzzle.title, values = { en = "Snow", nl = "Sneeuw" } }
+    assert(Puzzle.title(puzzle, "en") == "Snow")
+    assert(Puzzle.title(puzzle, "nl") == "Sneeuw")
+    assert(Puzzle.title(puzzle, "original") == "Снег")
+    assert(Puzzle.title(puzzle, "de") == "Снег")
+    puzzle.metadata = {difficulty = 3}
+    assert(store:download(puzzle))
+    assert(store:updateSettings({titleLanguage = "nl", titleLanguages = {"en", "nl", "de"}}))
+    assert(store:saveMetadata(puzzle.id, { titleTranslations = { original = puzzle.title, values = { de = "Schnee", nl = "Sneeuw" } } }))
+    assert(store.records[puzzle.id].puzzle.metadata.difficulty == 3)
+    assert(store:saveMetadata(puzzle.id, { difficulty = 4 }))
+    local reopened = assert(Store.open(home .. "/translation-smoke"))
+    local stored = reopened.records[puzzle.id].puzzle
+    assert(stored.title == "Снег" and reopened.settings.titleLanguage == "nl" and stored.metadata.difficulty == 4)
+    assert(Puzzle.title(stored, "de") == "Schnee")
+    assert(Puzzle.title(stored, "en") == "Snow")
+    assert(Puzzle.title({id = 901, title = "Other", titleTranslations = puzzle.titleTranslations}, "en") == "Other")
+end
+print("Offline title translation regression checks passed.")
+
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)
+

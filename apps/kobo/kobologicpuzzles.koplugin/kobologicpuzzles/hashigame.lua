@@ -95,7 +95,7 @@ function HashiGame:paintTo(bb)
         frame = { row = self.row, column = self.column, overview = self.overview, complete = complete, buttons = {} }
         self.frame = frame
         canvas:fill(BB.COLOR_WHITE)
-        local title = string.format("%s  ·  %d×%d", Puzzle.title(self.board.puzzle), self.board.width, self.board.height)
+        local title = string.format("%s  ·  %d×%d", Puzzle.title(self.board.puzzle, self.store.settings.titleLanguage), self.board.width, self.board.height)
         if complete then title = title .. "  ·  Solved" end
         Game.paintText(canvas, title, self.titleFace, rect(l.pad, l.pad + l.button, l.width - 2 * l.pad, l.title),
             BB.COLOR_BLACK, true)

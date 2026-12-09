@@ -90,10 +90,11 @@ public sealed class GameProgressBackup(PuzzleStore store, PuzzleLibrary library,
             if (boards[index].IncludePuzzle)
                 definitions[index] = await providers.For(ids[index].Game).GetOfflineDefinitionAsync(ids[index], cancellationToken);
 
+        var translations = store.ReadTitleTranslations(definitions.OfType<GamePuzzleDefinition>().Select(puzzle => puzzle.Id));
         var entries = store.ReadSyncProgress(ids);
         for (var index = 0; index < entries.Length; index++)
             if (definitions[index] is { } definition)
-                entries[index] = entries[index] with { Puzzle = definition };
+                entries[index] = entries[index] with { Puzzle = definition with { TitleTranslations = translations.GetValueOrDefault(definition.Id) } };
         return entries;
     }
 

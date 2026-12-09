@@ -108,7 +108,7 @@ function Home:rebuild(keepScroll)
     }
     if self.resume then
         local record = self.resume
-        local label = "Continue  ·  " .. Puzzle.title(record.puzzle)
+        local label = "Continue  ·  " .. Puzzle.title(record.puzzle, self.titleLanguage)
         local resume = button(self, label, contentWidth, function() self.continueGame(record.puzzle.id) end,
             { id = "continue", bold = true, border = actionStyle.border })
         header[#header + 1] = VerticalSpan:new{ width = gap }
@@ -228,3 +228,4 @@ function Home:onCloseWidget()
 end
 
 return Home
+

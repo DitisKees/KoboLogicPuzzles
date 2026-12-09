@@ -187,3 +187,13 @@ Use the following checklist on actual hardware after installing the candidate ZI
 | Physical color e-ink (pending) | Verify Automatic detection, daylight and frontlight contrast, separation of neighboring colors, ghosting/refresh after repeated drag edits, dithering, night mode and update latency. Confirm fast/A2 refresh is not used for color drawing. Test mono fallback as well. |
 
 Physical validation of this combined release is pending until the candidate is tested on the Kobo and Android devices. Color e-ink physical testing can be completed when appropriate hardware is available; software support is not conditional on that future test.
+
+### Puzzle title language
+
+Choose **Settings → Puzzle title language** for Original, English, Dutch or
+another language configured by your server. Titles use the selected cached
+translation where available and otherwise display the original. Sync now updates
+the metadata for existing offline puzzles without changing their progress.
+The original title remains available by choosing Original. Translation is an
+optional [server feature](../server/TITLE-TRANSLATIONS.md), so no Internet
+connection to a translation provider is required from the reader.

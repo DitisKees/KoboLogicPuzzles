@@ -1,3 +1,4 @@
+local Puzzle = require("kobologicpuzzles/puzzle")
 local GroupColors = require("kobologicpuzzles/groupcolors")
 local Drawing = require("kobologicpuzzles/drawing")
 local BB = require("ffi/blitbuffer")
@@ -130,7 +131,7 @@ function LoopGame:paintTo(bb)
         canvas:fill(BB.COLOR_WHITE)
         frame = { row = self.row, column = self.column, overview = self.overview, complete = complete, buttons = {} }
         self.frame = frame
-        local title = self.board.puzzle.title .. (complete and "  ·  Solved" or "")
+        local title = Puzzle.title(self.board.puzzle, self.store.settings.titleLanguage) .. (complete and "  ·  Solved" or "")
         Game.paintText(canvas, title, self.titleFace, rect(layout.pad, layout.pad + layout.button,
             layout.width - 2 * layout.pad, layout.title), BB.COLOR_BLACK, true)
         Game.paintText(canvas, self:graphLabel(), self.clueFace, rect(grid.x, grid.y + grid.h, grid.w, layout.status), BB.COLOR_BLACK)

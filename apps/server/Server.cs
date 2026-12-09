@@ -150,6 +150,12 @@ public static class Server
         });
         services.AddSingleton<PuzzleProviders>();
         services.AddSingleton<GameCatalog>();
+        services.AddOptions<TitleTranslationOptions>().BindConfiguration("TitleTranslation")
+            .Validate(options => options.Valid(), "Invalid title translation configuration.").ValidateOnStart();
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<TitleTranslationOptions>>().Value);
+        services.AddHttpClient("title-translations", http => http.Timeout = TimeSpan.FromSeconds(30));
+        services.AddSingleton<LibreTitleTranslator>();
+        services.AddHostedService<TitleTranslationWorker>();
         services.AddSingleton<GameProgressBackup>();
         services.AddSingleton<RefreshActivity>();
         services.AddSingleton<DashboardRefreshes>();

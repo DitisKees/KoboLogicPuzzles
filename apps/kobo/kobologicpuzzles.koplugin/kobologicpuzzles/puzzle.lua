@@ -140,7 +140,26 @@ function Puzzle.sourceLabel(game, source, name, kind)
     return name
 end
 
-function Puzzle.title(puzzle)
+function Puzzle.validTitleLanguage(value)
+    return type(value) == "string" and #value <= 35 and value:match("^[a-z][a-z][a-z0-9%-]*$") ~= nil
+end
+
+function Puzzle.titleLanguageName(code)
+    return ({ original = "Original", en = "English", nl = "Dutch" })[code] or code
+end
+
+function Puzzle.title(puzzle, language)
+    if language and language ~= "original" then
+        local function translated(entry)
+            if type(entry) ~= "table" or entry.original ~= puzzle.title or type(entry.values) ~= "table" then return end
+            local value = entry.values[language]
+            if type(value) == "string" and #value > 0 then return value end
+        end
+        -- Synced metadata may contain a newer translation than the downloaded definition.
+        local fresh = type(puzzle.metadata) == "table" and translated(puzzle.metadata.titleTranslations)
+        local title = fresh or translated(puzzle.titleTranslations)
+        if title then return title end
+    end
     if type(puzzle.title) == "string" or Puzzle.game(puzzle.id) ~= "hashi" then return puzzle.title end
     return string.format("Hashi %s", puzzle.id:sub(-6))
 end

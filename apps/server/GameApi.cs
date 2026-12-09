@@ -16,7 +16,7 @@ internal static class GameApi
         if (app.Services.GetRequiredService<RemoteAccess>().Enabled)
             api.RequireAuthorization(RemoteAccess.Policy);
         var management = app.MapGroup("/api/v2");
-        api.MapGet("/capabilities", (HashiGenerationOptions options, SlitherlinkOptions slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, AkariGeneration akari, PuzzleStore store) =>
+        api.MapGet("/capabilities", (HashiGenerationOptions options, SlitherlinkOptions slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, AkariGeneration akari, PuzzleStore store, TitleTranslationOptions translations) =>
         {
             var sources = store.ListSlitherlinkSources();
             if (slitherlink.Enabled)
@@ -67,6 +67,7 @@ internal static class GameApi
                 AdvancedFilters = true,
                 ExtraCollections = true,
                 ProgressSync = true,
+                TitleLanguages = translations.Targets,
                 Games = games,
                 SlitherlinkSources = sources,
                 PuzzleSources = puzzleSources,
@@ -101,13 +102,13 @@ internal static class GameApi
             return Results.Ok(catalog.List(filter, before, limit, unsolvedFirst, beforeSolved));
         });
 
-        api.MapGet("/puzzles/{id}", async (string id, bool? includeSolution, PuzzleProviders providers,
+        api.MapGet("/puzzles/{id}", async (string id, bool? includeSolution, PuzzleProviders providers, PuzzleStore store,
             CancellationToken cancellationToken) =>
         {
             if (!PuzzleId.TryParse(id, out var puzzleId))
                 return Server.BadRequest("Supply a namespaced puzzle ID such as nonogram-webpbn-12 or fill-a-pix-janko-12.");
             var definition = await providers.GetDefinitionAsync(puzzleId, includeSolution == true, cancellationToken);
-            return definition is null ? Results.NotFound() : Results.Ok(definition);
+            return definition is null ? Results.NotFound() : Results.Ok(store.WithTitleTranslations(definition));
         });
 
         api.MapGet("/puzzles/metadata", (string[] id, GameCatalog catalog) =>

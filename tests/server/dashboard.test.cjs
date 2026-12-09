@@ -231,3 +231,17 @@ test("refresh headings include bundled generated puzzles and mixed source kinds"
     assert.deepEqual(content.children.map(row => row.dataset.source), ["sen-ltd"]);
     assert.equal(total("sen-ltd"), "6 puzzles");
 });
+
+test("translation status shows distinct titles, pending work and scheduled retries per language", () => {
+    const { byId, context, run } = loadDashboard();
+    context.status = { enabled: true, languages: [
+        {language: "en", translated: 42, pending: 7, failed: 1},
+        {language: "nl", translated: 20, pending: 30, failed: 0},
+    ] };
+    run("renderTranslations(status)");
+    const content = byId("translation-content");
+    assert.match(text(content.children[0]), /English.*42.*7 pending.*1 retry scheduled/);
+    assert.match(text(content.children[1]), /Dutch.*20.*30 pending/);
+    run("renderTranslations({enabled:false})");
+    assert.match(text(content), /disabled/);
+});

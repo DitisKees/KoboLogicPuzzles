@@ -452,6 +452,24 @@ function renderCatalog(catalog, linkAPix, importedGrids, contentKeyCounts) {
     target.replaceChildren(...cards);
 }
 
+function renderTranslations(status) {
+    const target = byId("translation-content");
+    if (!status || !status.enabled) {
+        target.replaceChildren(element("p", "empty-state", status ? "Title translation is disabled." : "Translation status unavailable."));
+        return;
+    }
+    const names = new Intl.DisplayNames(["en"], { type: "language" });
+    target.replaceChildren(...status.languages.map(language => {
+        const card = element("article", "catalog-card");
+        let name = language.language;
+        try { name = names.of(name) ?? name; } catch { /* use language code */ }
+        card.append(element("h3", "", name), element("p", "catalog-card-total", number.format(language.translated)),
+            element("p", "catalog-card-detail", "Distinct titles translated"),
+            element("p", "", `${number.format(language.pending)} pending · ${number.format(language.failed)} retry scheduled`));
+        return card;
+    }));
+}
+
 function renderRefreshes(refreshes) {
     const target = byId("refresh-content");
     const filter = byId("refresh-game");
@@ -619,6 +637,7 @@ async function refresh() {
         renderWorkers(data);
         renderCatalog(data.catalog, data.linkAPix, data.importedGrids, data.distinctCatalog);
         renderRefreshes(data.refreshes);
+        renderTranslations(data.titleTranslations);
         connection.dataset.state = "online";
         byId("connection-label").textContent = "Server connected";
         byId("updated").textContent = `Updated ${clock.format(new Date(data.sampledAt))} · Refreshes every 30 seconds`;
@@ -637,6 +656,7 @@ async function refresh() {
             byId("workers").replaceChildren(element("p", "empty-state", "Worker status unavailable."));
             byId("catalog-content").replaceChildren(element("p", "empty-state", "Catalog data unavailable."));
             renderRefreshes(null);
+            renderTranslations(null);
         }
         updateElapsedTime();
     } finally {

@@ -148,6 +148,12 @@ function API.capabilities(request)
             end
         end
     end
+    games.titleLanguages = {}
+    if type(reply.titleLanguages) == "table" then
+        for _, code in ipairs(reply.titleLanguages) do
+            if Puzzle.validTitleLanguage(code) then games.titleLanguages[#games.titleLanguages + 1] = code end
+        end
+    end
     games.puzzleSources = {}
     if type(reply.puzzleSources) == "table" then
         for game, sources in pairs(reply.puzzleSources) do

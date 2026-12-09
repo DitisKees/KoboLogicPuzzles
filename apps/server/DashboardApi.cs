@@ -14,7 +14,7 @@ internal static class DashboardApi
         app.MapGet("/dashboard", (HttpRequest request) => Results.Redirect($"{request.PathBase}/"));
         app.MapGet("/api/v2/dashboard", (HttpContext context, PuzzleStore store, HashiInventory hashi,
             SlitherlinkInventory slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, LinkAPixCollections links,
-            AkariGeneration akari, PuzzleTeamCollections puzzleTeam, DashboardRefreshes refreshes, TimeProvider time) =>
+            AkariGeneration akari, PuzzleTeamCollections puzzleTeam, DashboardRefreshes refreshes, TimeProvider time, TitleTranslationOptions translations) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             var linksCount = store.CountLinkAPix();
@@ -35,6 +35,7 @@ internal static class DashboardApi
                 DistinctCatalog = store.CountDashboardContentKeys(),
                 PuzzleTeam = teamStatus,
                 Refreshes = refreshes.Read(catalog, teamStatus, linkSources),
+                TitleTranslations = new { translations.Enabled, Languages = store.CountTitleTranslations(translations.Targets) },
                 SampledAt = time.GetUtcNow(),
             };
         });
