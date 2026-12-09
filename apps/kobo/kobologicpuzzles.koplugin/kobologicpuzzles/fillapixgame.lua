@@ -32,7 +32,7 @@ function FillAPixGame:paintCell(bb, mark, row, column, full, index, clueState)
         if mark~="#" and (satisfied or mark=="x") then
             Drawing.rect(bb,x+2,y+2,s-3,s-3,satisfied and palette.satisfiedFill or BB.COLOR_LIGHT_GRAY)
         end
-        if clueState=="conflict" then Drawing.border(bb,x+2,y+2,s-3,s-3,2,palette.conflict) end
+        if clueState=="conflict" then Drawing.errorFrame(bb,x+1,y+1,s-1,s-1,palette.conflict) end
         Game.paintText(bb,tostring(self.board.puzzle.clues[index]),self.gridClueFace,
             Geom:new{x=x+2,y=y+2,w=s-3,h=s-3},mark=="#" and BB.COLOR_WHITE or BB.COLOR_BLACK,false,satisfied)
         return
@@ -48,7 +48,7 @@ function FillAPixGame:paintCell(bb, mark, row, column, full, index, clueState)
     local x, y = layout.gridX + column * cell, layout.gridY + row * cell
     if mark == "x" then bb:paintRect(x + 2, y + 2, cell - 3, cell - 3, BB.COLOR_LIGHT_GRAY) end
     local color = mark == "#" and BB.COLOR_WHITE or satisfied and BB.COLOR_GRAY_5 or BB.COLOR_BLACK
-    if clueState == "conflict" then bb:paintBorder(x + 2, y + 2, cell - 3, cell - 3, 2, color) end
+    if clueState == "conflict" then Drawing.errorFrame(bb,x+1,y+1,cell-1,cell-1,palette.conflict) end
     Game.paintText(bb, tostring(self.board.puzzle.clues[index]), self.gridClueFace,
         Geom:new{ x = x + 2, y = y + 2, w = cell - 3, h = cell - 3 }, color, false, satisfied)
 end
@@ -75,6 +75,21 @@ function FillAPixGame:paintOverview(bb)
         FillAPixGame.paintClueOverview(bb,self.board,x,y,scale,self.palette)
         self:paintOverviewFrame(bb,x,y,scale)
     end
+end
+
+function FillAPixGame:statusText()
+    if self.board.puzzle.game == "fill-a-pix" and not self.overview then
+        if self.checkTarget and self.checkTarget.index then
+            local index = self.checkTarget.index
+            return string.format("Error at row %d · column %d", math.floor((index - 1) / self.board.width) + 1,
+                (index - 1) % self.board.width + 1)
+        end
+        if self.board.conflicts > 0 then
+            return string.format("Warning: %d conflicting clue%s · Check to locate",
+                self.board.conflicts, self.board.conflicts == 1 and "" or "s")
+        end
+    end
+    return Game.statusText(self)
 end
 
 function FillAPixGame:showClues(row, column)

@@ -2665,6 +2665,36 @@ local function testFillAPixUI()
                 "A satisfied crossed clue should look like a regular crossed cell")
         end
     end
+    -- A conflict must be conspicuous on both filled and unfilled cells.
+    local Drawing = require("kobologicpuzzles/drawing")
+    local Palette = require("kobologicpuzzles/palette")
+    for _,profile in ipairs({"mono","color-eink","color-lcd"}) do
+        for _,background in ipairs({BB.COLOR_BLACK,BB.COLOR_WHITE,BB.COLOR_LIGHT_GRAY}) do
+            local sample = Drawing.new(40,40,{bufferType=profile=="mono" and BB.TYPE_BB8 or BB.TYPE_BBRGB32})
+            sample:fill(background)
+            Drawing.errorFrame(sample,1,1,38,38,Palette.get(profile).conflict)
+            assert(sample:getPixel(1,20):getColorRGB32():getR()==255)
+            assert(sample:getPixel(4,20):getColorRGB32():getR()<200)
+            assert(sample:getPixel(20,20):getColorRGB32():getR()==background:getColorRGB32():getR())
+            sample:free()
+        end
+    end
+    game:changed(game.board:restoreCheckpoint("######"))
+    UI:forceRePaint()
+    assert(game.board.conflicts>0 and game:statusText():find("conflicting clue",1,true))
+    game:onButton("check")
+    local warning=UI:getTopmostVisibleWidget()
+    warning.buttons[1][2].callback()
+    assert(game.checkTarget and game:statusText():find("Error at row",1,true))
+    UI:forceRePaint()
+    local target=game.checkTarget.index
+    local rr,cc=math.floor((target-1)/game.board.width), (target-1)%game.board.width
+    local tx,ty=l.gridX+cc*l.cell,l.gridY+rr*l.cell
+    assert(device.screen.bb:getPixel(tx,ty+math.floor(l.cell/2))==BB.COLOR_WHITE)
+    game:onButton("undo")
+    assert(not game.checkTarget and game.board.conflicts==0)
+    UI:close(UI:getTopmostVisibleWidget())
+    UI:forceRePaint()
     game:onClose()
     UI:forceRePaint()
     local last = #plugin.library.item_table
