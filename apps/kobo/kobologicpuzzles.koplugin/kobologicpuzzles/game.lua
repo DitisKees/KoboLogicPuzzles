@@ -748,16 +748,17 @@ function Game:paintCheckTarget(bb)
             local padding = math.max(3, math.floor(math.min(12, (right - left + bottom - top) / 5)))
             left, right, top, bottom = left - padding, right + padding, top - padding, bottom + padding
         end
-    else
-        left, right, top, bottom = left + 2, right - 1, top + 2, bottom - 1
     end
     left, top = math.max(area.x, math.floor(left)), math.max(area.y, math.floor(top))
     right, bottom = math.min(area.x + area.w, math.ceil(right)), math.min(area.y + area.h, math.ceil(bottom))
     local width, height = right - left, bottom - top
     if width >= 5 and height >= 5 then
-        local weight = math.min(2, math.floor((math.min(width, height) - 3) / 2))
-        bb:paintBorder(left, top, width, height, weight + 1, BB.COLOR_WHITE)
-        Drawing.border(bb, left + 1, top + 1, width - 2, height - 2, weight, self.palette.conflict)
+        Drawing.errorFrame(bb, left, top, width, height, self.palette.conflict)
+        local band = math.max(1, math.min(3, math.floor(math.min(width, height) / 10)))
+        if width >= 20 and height >= 20 then
+            Drawing.border(bb, left + 2 * band, top + 2 * band,
+                width - 4 * band, height - 4 * band, 1, BB.COLOR_WHITE)
+        end
     end
 end
 
