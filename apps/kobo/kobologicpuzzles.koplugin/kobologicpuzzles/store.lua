@@ -258,6 +258,7 @@ function Store:restore(puzzle, progress)
     if existing and existing.marks then return true end
     local record = existing and copy(existing) or { format = 1 }
     record.puzzle, record.marks, record.completed = puzzle, progress.marks, progress.completed
+    record.metadataFingerprint = nil
     if record.checkpoint and not Puzzle.rules(puzzle.id).validMarks(puzzle, record.checkpoint) then record.checkpoint = nil end
     local ok, err = self:save(record)
     if not ok then return nil, err end
@@ -328,7 +329,11 @@ function Store:saveSolution(id, solution)
     return self:save(record)
 end
 
-function Store:saveMetadata(id, metadata)
+function Store.validMetadataFingerprint(value)
+    return type(value) == "string" and #value == 64 and not value:find("[^0-9a-f]")
+end
+
+function Store:saveMetadata(id, metadata, fingerprint)
     local current = self.records[id]
     local previous = current.puzzle.metadata
     local function equal(left, right)
@@ -364,11 +369,15 @@ function Store:saveMetadata(id, metadata)
         metadata = copy(metadata)
         metadata.titleTranslations = nil
     end
-    if equal(previous, metadata) and equal(current.puzzle.titleTranslations, translations) then return true end
+    -- A fingerprint certifies only the metadata saved in the same atomic record.
+    -- Legacy refreshes invalidate it; failed writes leave the previous pair intact.
+    if equal(previous, metadata) and equal(current.puzzle.titleTranslations, translations)
+        and current.metadataFingerprint == fingerprint then return true end
     local record = copy(current)
     record.puzzle = copy(record.puzzle)
     record.puzzle.metadata = metadata
     record.puzzle.titleTranslations = translations
+    record.metadataFingerprint = fingerprint
     return self:save(record)
 end
 

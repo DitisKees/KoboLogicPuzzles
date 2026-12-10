@@ -131,8 +131,12 @@ internal sealed class RemoteAccess
         });
     }
 
-    private static long BodyLimit(HttpContext context) => context.Request.Path == "/api/v2/progress"
-        ? 16L * 1024 * 1024 : 1024L * 1024;
+    private static long BodyLimit(HttpContext context) => context.Request.Path.Value switch
+    {
+        "/api/v2/progress" => 16L * 1024 * 1024,
+        "/api/v2/puzzles/metadata" => 64L * 1024,
+        _ => 1024L * 1024,
+    };
 
     internal static void Configure(WebApplication app)
     {

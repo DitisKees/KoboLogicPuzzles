@@ -68,6 +68,7 @@ internal static class GameApi
                 ExtraCollections = true,
                 ProgressSync = true,
                 CatalogOrdering = true,
+                MetadataSync = true,
                 TitleLanguages = translations.Targets,
                 Games = games,
                 SlitherlinkSources = sources,
@@ -131,6 +132,19 @@ internal static class GameApi
                 return Server.BadRequest(exception.Message);
             }
         });
+
+        api.MapPost("/puzzles/metadata", (MetadataSyncRequest request, GameCatalog catalog, HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            try
+            {
+                return Results.Ok(new { Records = catalog.SyncMetadata(request.Versions) });
+            }
+            catch (ArgumentException exception)
+            {
+                return Server.BadRequest(exception.Message);
+            }
+        }).WithMetadata(new RequestSizeLimitAttribute(64 * 1024));
 
         api.MapPost("/offline-queue", async (GameOfflineQueueRequest request, GameCatalog catalog, CancellationToken cancellationToken) =>
         {

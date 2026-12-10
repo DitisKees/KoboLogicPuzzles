@@ -75,6 +75,10 @@ The updater and HTTPS puzzle transport validate the server certificate using the
 - Use **Pan**, two-finger panning, **Overview**, and **−** or **+** to navigate large grids. **Undo**, **Redo**, **Checkpoint**, and **Restart** work offline. Your marks and position save as you play.
 - The catalog and library show the puzzle’s source and any author credit supplied by the server. Fill-a-Pix has its own offline queue and width and height filters, including dimensions above 100.
 
+### Metadata synchronization
+
+Sync checks puzzle ratings, attribution and translated titles in bounded batches. Newly downloaded definitions and records already checked during the same sync are not checked twice. When supported by the server, up to 200 IDs are checked per POST request and only changed metadata is returned. Each fingerprint is stored atomically with its puzzle record; interrupted batches can be retried safely. Older servers and reverse proxies continue using the existing GET requests. The first conditional sync establishes fingerprints; subsequent syncs avoid rewriting unchanged puzzle records. Progress backup and conflict handling are unchanged.
+
 ## Play Slitherlink
 
 - Tap a segment in **Draw** mode to draw it. **Cross** marks an edge as excluded and **Clear** removes a mark. A numbered cell counts the drawn segments on its own boundary. Draw one closed loop with no branches or crossings. Clues turn gray when the count matches, and a black background marks a conflict.

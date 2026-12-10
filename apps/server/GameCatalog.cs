@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Nodes;
@@ -188,10 +190,10 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
         } while (page.Count == pageSize);
     }
 
-    public IReadOnlyDictionary<string, object> ListMetadata(string[] values)
+    public IReadOnlyDictionary<string, object> ListMetadata(string[] values, int limit = 100)
     {
-        if (values.Length > 100)
-            throw new ArgumentException("Supply at most 100 puzzle IDs.");
+        if (values.Length > limit)
+            throw new ArgumentException($"Supply at most {limit} puzzle IDs.");
         var ids = ParseIds(values, null);
         var metadata = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (var group in ids.GroupBy(id => id.Game))
@@ -206,6 +208,34 @@ public sealed class GameCatalog(PuzzleProviders providers, HashiGenerationOption
             metadata[id] = enriched;
         }
         return metadata;
+    }
+
+    internal const int MetadataBatchLimit = 200;
+
+    internal IReadOnlyDictionary<string, MetadataSyncEntry> SyncMetadata(Dictionary<string, string?>? versions)
+    {
+        if (versions is null || versions.Count is < 1 or > MetadataBatchLimit)
+            throw new ArgumentException($"Supply 1–{MetadataBatchLimit} puzzle IDs.");
+        foreach (var version in versions.Values)
+            if (version is null || version.Length != 0 && (version.Length != 64 ||
+                version.Any(character => character is not (>= '0' and <= '9' or >= 'a' and <= 'f'))))
+                throw new ArgumentException("Supply an empty or 64-character lowercase metadata fingerprint.");
+        var metadata = ListMetadata(versions.Keys.ToArray(), MetadataBatchLimit);
+        var result = new Dictionary<string, MetadataSyncEntry>(StringComparer.Ordinal);
+        foreach (var (id, known) in versions)
+        {
+            if (!metadata.TryGetValue(id, out var value))
+            {
+                result[id] = new("missing");
+                continue;
+            }
+            // Hash the exact payload returned to the client, including translations.
+            // No clocks, global revisions or cache invalidation triggers are needed.
+            var payload = JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
+            var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload.GetRawText())));
+            result[id] = known == fingerprint ? new("unchanged", fingerprint) : new("changed", fingerprint, payload);
+        }
+        return result;
     }
 
     private static HashSet<PuzzleId> ParseIds(string[]? values, PuzzleGame? game)

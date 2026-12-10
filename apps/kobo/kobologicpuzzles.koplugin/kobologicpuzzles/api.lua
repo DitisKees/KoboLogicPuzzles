@@ -136,7 +136,8 @@ function API.capabilities(request)
         return nil, unsupportedServer
     end
     local games = { advancedFilters = reply.advancedFilters == true, extraCollections = reply.extraCollections == true,
-        progressSync = reply.progressSync == true, catalogOrdering = reply.catalogOrdering == true }
+        progressSync = reply.progressSync == true, catalogOrdering = reply.catalogOrdering == true,
+        metadataSync = reply.metadataSync == true }
     for _, game in ipairs(reply.games) do
         if Puzzle.gameNames[game] then games[game] = true end
     end

@@ -62,6 +62,22 @@ public sealed class TitleTranslationTests
         var metadata = await http.GetFromJsonAsync<Dictionary<string, JsonElement>>("/api/v2/puzzles/metadata?id=nonogram-webpbn-12");
         Assert.Equal(4m, metadata!["nonogram-webpbn-12"].GetProperty("difficulty").GetDecimal());
         Assert.Equal("Snow", metadata["nonogram-webpbn-12"].GetProperty("titleTranslations").GetProperty("values").GetProperty("en").GetString());
+        const string metadataPath = "/api/v2/puzzles/metadata";
+        const string id = "nonogram-webpbn-12";
+        async Task<JsonElement> Conditional(string fingerprint)
+        {
+            using var reply = await http.PostAsJsonAsync(metadataPath, new { versions = new Dictionary<string, string> { [id] = fingerprint } });
+            reply.EnsureSuccessStatusCode();
+            return (await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("records").GetProperty(id);
+        }
+        var initial = await Conditional("");
+        var token = initial.GetProperty("fingerprint").GetString()!;
+        Assert.Equal("unchanged", (await Conditional(token)).GetProperty("status").GetString());
+        database.Store.SaveTitleTranslation(new("Снег", "nl"), "Sneeuwvlok", null);
+        var changed = await Conditional(token);
+        Assert.Equal("changed", changed.GetProperty("status").GetString());
+        Assert.NotEqual(token, changed.GetProperty("fingerprint").GetString());
+        Assert.Equal("Sneeuwvlok", changed.GetProperty("metadata").GetProperty("titleTranslations").GetProperty("values").GetProperty("nl").GetString());
         using var response = await http.PostAsJsonAsync("/api/v2/offline-queue", new { game = "nonogram", targetCount = 1 });
         response.EnsureSuccessStatusCode();
         var queue = (await response.Content.ReadFromJsonAsync<GameOfflineQueueResponse>())!;
