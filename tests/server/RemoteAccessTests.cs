@@ -21,6 +21,7 @@ public sealed class RemoteAccessTests
     [InlineData("GET", "/api/v2/capabilities")]
     [InlineData("GET", "/api/v2/puzzles?game=nonogram")]
     [InlineData("GET", "/api/v2/puzzles/metadata?id=nonogram-webpbn-12")]
+    [InlineData("POST", "/api/v2/puzzles/metadata")]
     [InlineData("GET", "/api/v2/puzzles/nonogram-webpbn-12?includeSolution=true")]
     [InlineData("POST", "/api/v2/offline-queue")]
     [InlineData("GET", "/api/v2/progress")]

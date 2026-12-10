@@ -43,6 +43,22 @@ public sealed partial class PuzzleStore
         return command.ExecuteScalar() is string value ? ReadImportedGrid(value) : null;
     }
 
+    internal IReadOnlyDictionary<string, object> ListImportedGridMetadata(IReadOnlyList<PuzzleId> ids)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT p.id, json_extract(p.definition, '$.metadata')
+            FROM json_each($ids) AS requested JOIN imported_grid_puzzles p ON p.id = requested.value
+            """;
+        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids.Select(id => id.Value), Json));
+        using var reader = command.ExecuteReader();
+        var result = new Dictionary<string, object>(StringComparer.Ordinal);
+        while (reader.Read())
+            result.Add(reader.GetString(0), JsonSerializer.Deserialize<GridMetadata>(reader.GetString(1), Json)!);
+        return result;
+    }
+
     internal bool SaveImportedGrid(ImportedGridDefinition puzzle)
     {
         using var connection = Open();
@@ -194,7 +210,6 @@ internal sealed class ImportedGridProvider(PuzzleStore store, PuzzleGame game) :
     public bool IsMatchingUnstartedCache(PuzzleId id, PuzzleFilter filter) =>
         store.FindImportedGrid(id.Value, unstartedOnly: true) is { } puzzle && filter.Matches(puzzle);
 
-    public IReadOnlyDictionary<string, object> ListMetadata(IReadOnlyList<PuzzleId> ids) => ids.Select(id => store.FindImportedGrid(id.Value))
-        .OfType<ImportedGridDefinition>().ToDictionary(puzzle => puzzle.Id, puzzle => (object)puzzle.Metadata, StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, object> ListMetadata(IReadOnlyList<PuzzleId> ids) => store.ListImportedGridMetadata(ids);
 }
 

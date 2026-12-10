@@ -350,7 +350,8 @@ local function testQueueFilters()
     local games = assert(API.capabilities(function()
         return { apiVersion = 2, schemaVersion = 1, games = { "nonogram", "hashi" }, advancedFilters = true, catalogOrdering = true }
     end))
-    assert(games.advancedFilters and games.catalogOrdering)
+    assert(games.advancedFilters and games.catalogOrdering and not games.metadataSync)
+    local metadataSession = { checked = {} }
     result, err = Sync.run(store, function(method, path, payload)
         if method == "GET" then
             assert(path == "/puzzles/metadata?id=nonogram-webpbn-7")
@@ -367,8 +368,14 @@ local function testQueueFilters()
         assert(payload.sizeFilter == "20-25" and payload.difficultyFilter == "medium,hard"
             and payload.solvabilityFilter == "basic_logic,advanced_logic" and payload.excludedPuzzleIds[1] == played.id)
         return { puzzles = { nextHashi }, remaining = 1 }
-    end, games)
+    end, games, metadataSession)
     assert(not err and result.added == 2 and result.shortfalls.nonogram == 0 and result.shortfalls.hashi == 1)
+    assert(metadataSession.checked[cached.id] and metadataSession.checked[Puzzle.localId(nextNonogram.id)]
+        and metadataSession.checked[nextHashi.id])
+    assert(Sync.refreshMetadata(store, function(method, path)
+        assert(method == "GET" and path == "/puzzles/metadata?id=" .. Puzzle.wireId(played.id))
+        return {}
+    end, nil, metadataSession))
 
     local wrong = hashiSquare("e")
     wrong.metadata.difficulty = "expert"
@@ -903,6 +910,108 @@ local function testMetadataUriLimit()
     end, { records[1] })
     assert(not ok and err == "Server returned HTTP 414" and calls == 1)
     assert(Sync.refreshMetadata(store, function() error("Unexpected request") end, {}))
+end
+
+local function testConditionalMetadata()
+    local root = home .. "/conditional-metadata"
+    local store = assert(Store.open(root))
+    assert(store:download(smallPuzzle(1)) and store:download(smallPuzzle(2)))
+    local a, b = string.rep("a", 64), string.rep("b", 64)
+    local one, two = "nonogram-webpbn-1", "nonogram-webpbn-2"
+    local function session() return { checked = {}, conditional = true } end
+    local function changed(token, quality)
+        return { status = "changed", fingerprint = token, metadata = { quality = quality } }
+    end
+    local function unchanged(token) return { status = "unchanged", fingerprint = token } end
+    local board = Board:new(store.records[1].puzzle, "#x....")
+    assert(store:saveGame(board, { row = 1, column = 1, zoom = 2 }, true))
+    local first = session()
+    assert(Sync.refreshMetadata(store, function(method, path, payload, message)
+        assert(method == "POST" and path == "/puzzles/metadata" and payload.versions[one] == "" and payload.versions[two] == "")
+        assert(message:find("2/2", 1, true))
+        return { records = { [one] = changed(a, 4), [two] = changed(b, 3) } }
+    end, nil, first))
+    assert(Sync.refreshMetadata(store, function() error("duplicate metadata request") end, nil, first))
+    store = assert(Store.open(root))
+    assert(store.records[1].metadataFingerprint == a and store.records[1].marks == "#x...." and store.records[1].dirty)
+    local previous = store.records[1]
+    local calls = 0
+    assert(Sync.refreshMetadata(store, function(_, _, payload)
+        calls = calls + 1
+        assert(payload.versions[one] == a and payload.versions[two] == b)
+        return { records = { [one] = unchanged(a), [two] = unchanged(b) } }
+    end, nil, session()))
+    assert(calls == 1 and store.records[1] == previous)
+
+    -- Invalid or incomplete replies cannot change either record or advance its fingerprint.
+    local ok = Sync.refreshMetadata(store, function()
+        return { records = { [one] = changed(b, 5), [two] = unchanged(a) } }
+    end, nil, session())
+    assert(not ok and store.records[1] == previous)
+    ok = Sync.refreshMetadata(store, function()
+        return { records = { [one] = changed(b, 5) } }
+    end, nil, session())
+    assert(not ok and store.records[1] == previous)
+
+    -- Simulate a disk error after the first record was saved; retry only transfers
+    -- metadata not yet committed, including after a restart.
+    local save = store.saveMetadata
+    store.saveMetadata = function(self, id, metadata, fingerprint)
+        if id == 2 then return nil, "Disk full" end
+        return save(self, id, metadata, fingerprint)
+    end
+    local partial = session()
+    local err
+    ok, err = Sync.refreshMetadata(store, function()
+        return { records = { [one] = changed(b, 5), [two] = changed(a, 5) } }
+    end, {store.records[1], store.records[2]}, partial)
+    assert(not ok and err == "Disk full" and partial.checked[1] and not partial.checked[2])
+    store = assert(Store.open(root))
+    assert(store.records[1].metadataFingerprint == b and store.records[2].metadataFingerprint == b)
+    assert(Sync.refreshMetadata(store, function(_, _, payload)
+        assert(payload.versions[one] == b and payload.versions[two] == b)
+        return { records = { [one] = unchanged(b), [two] = changed(a, 5) } }
+    end, nil, session()))
+    assert(store.records[2].metadataFingerprint == a and store.records[2].puzzle.metadata.quality == 5)
+
+    local fallback = session()
+    calls = 0
+    assert(Sync.refreshMetadata(store, function(method, path)
+        calls = calls + 1
+        if method == "POST" then return nil, "Not found", 404 end
+        assert(path:match("^/puzzles/metadata%?"))
+        return { [one] = { quality = 4 }, [two] = { quality = 5 } }
+    end, nil, fallback))
+    assert(calls == 2 and not fallback.conditional and not store.records[1].metadataFingerprint)
+    assert(Sync.refreshMetadata(store, function() error("duplicate fallback request") end, nil, fallback))
+    calls = 0
+    ok, err = Sync.refreshMetadata(store, function()
+        calls = calls + 1
+        return nil, "Request cancelled."
+    end, nil, session())
+    assert(not ok and err == "Request cancelled." and calls == 1)
+
+    -- 230 long IDs fit in two bounded POST requests, with no URL-length issue.
+    local fake = { records = {} }
+    local records = {}
+    for i = 1, 230 do
+        local id = "nonogram-collection-" .. string.format("%064x", i)
+        local record = { puzzle = { id = id }, metadataFingerprint = a }
+        records[i], fake.records[id] = record, record
+    end
+    calls = 0
+    assert(Sync.refreshMetadata(fake, function(method, path, payload)
+        assert(method == "POST" and path == "/puzzles/metadata")
+        calls = calls + 1
+        local reply, count = {}, 0
+        for id, token in pairs(payload.versions) do
+            assert(token == a)
+            reply[id], count = unchanged(a), count + 1
+        end
+        assert(count == (calls == 1 and 200 or 30))
+        return { records = reply }
+    end, records, session()))
+    assert(calls == 2)
 end
 
 local function squarePuzzle(size)
@@ -1706,7 +1815,7 @@ local function testHomeUI()
     assert(UI:getTopmostVisibleWidget().text == "Sync complete\n0 backed up · 0 restored · 1 downloaded")
     UI:close(UI:getTopmostVisibleWidget())
     assert(#stages == 4 and stages[1] == "Checking puzzle server…" and stages[3] == "Downloading Hashi puzzles…"
-        and stages[4] == "Updating puzzle ratings…")
+        and stages[4]:find("Updating puzzle metadata… (", 1, true))
     local function assertSyncIdle()
         assert(not plugin.busy and not plugin.home.syncStatus and homeButton(plugin, "sync").enabled)
         assert(homeButton(plugin, "sync").text == "Sync now" and plugin.home.titleBar.subtitle_widget.text == plugin.home.backup)
@@ -3512,6 +3621,7 @@ testBoard()
 testSaveRecovery()
 testSync()
 testMetadataUriLimit()
+testConditionalMetadata()
 testVersionedSync()
 testHashiRules()
 testHashiSync()

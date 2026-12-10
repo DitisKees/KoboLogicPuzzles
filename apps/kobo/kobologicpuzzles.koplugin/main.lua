@@ -872,9 +872,10 @@ end
 
 function LogicPuzzles:sync()
     self:online(function(request, games)
-        local result, err = Sync.run(self.store, request, games)
+        local metadataSession = { checked = {}, conditional = games.metadataSync }
+        local result, err = Sync.run(self.store, request, games, metadataSession)
         if not err then
-            local _, metadataError = Sync.refreshMetadata(self.store, request)
+            local _, metadataError = Sync.refreshMetadata(self.store, request, nil, metadataSession)
             err = metadataError
         end
         if self.home and self.home.syncStatus then self.home:setSyncStatus("Updating local library…") end

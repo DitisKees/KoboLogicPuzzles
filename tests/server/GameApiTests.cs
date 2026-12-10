@@ -27,6 +27,7 @@ public sealed class GameApiTests
         var capabilities = await http.GetFromJsonAsync<JsonElement>("/api/v2/capabilities");
         Assert.Equal(new[] { "nonogram", "hashi" }, capabilities.GetProperty("games").EnumerateArray().Select(value => value.GetString()));
         Assert.True(capabilities.GetProperty("advancedFilters").GetBoolean());
+        Assert.True(capabilities.GetProperty("metadataSync").GetBoolean());
         var query = "/api/v2/puzzles?game=hashi&width=20&height=20&difficulty=easy&solvability=basic_logic&limit=1";
         var first = (await http.GetFromJsonAsync<GameCatalogPage>(query))!;
         var firstPuzzle = Assert.Single(first.Puzzles);
@@ -46,6 +47,55 @@ public sealed class GameApiTests
         Assert.Equal("generated", ratings[hashi.Value].GetProperty("sourceKind").GetString());
         using var invalid = await http.GetAsync($"/api/v2/puzzles?game=nonogram&beforeId={hashi}");
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConditionalMetadataReturnsChangedUnchangedAndMissingAndKeepsLegacyLimit()
+    {
+        using var database = new TestDatabase();
+        database.SeedCatalog([TestData.Summary(12) with { Metadata = new PuzzleMetadata(3.75m, 4.5m, 2) }]);
+        using var source = UnavailableSource();
+        await using var app = ApiTests.CreateApp(database, source);
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        const string path = "/api/v2/puzzles/metadata";
+        const string id = "nonogram-webpbn-12";
+        const string missing = "nonogram-webpbn-999";
+        async Task<JsonElement> Read(Dictionary<string, string> versions)
+        {
+            using var response = await http.PostAsJsonAsync(path, new { versions });
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("records");
+        }
+
+        var first = await Read(new() { [id] = "", [missing] = "" });
+        var item = first.GetProperty(id);
+        Assert.Equal("changed", item.GetProperty("status").GetString());
+        var fingerprint = item.GetProperty("fingerprint").GetString()!;
+        Assert.Equal(64, fingerprint.Length);
+        Assert.Equal(3.75m, item.GetProperty("metadata").GetProperty("difficulty").GetDecimal());
+        Assert.Equal("missing", first.GetProperty(missing).GetProperty("status").GetString());
+
+        item = (await Read(new() { [id] = fingerprint })).GetProperty(id);
+        Assert.Equal("unchanged", item.GetProperty("status").GetString());
+        Assert.Equal(fingerprint, item.GetProperty("fingerprint").GetString());
+        Assert.False(item.TryGetProperty("metadata", out _));
+
+        database.SeedCatalog([TestData.Summary(12) with { Metadata = new PuzzleMetadata(4.5m, 4.5m, 2) }]);
+        item = (await Read(new() { [id] = fingerprint })).GetProperty(id);
+        Assert.Equal("changed", item.GetProperty("status").GetString());
+        Assert.NotEqual(fingerprint, item.GetProperty("fingerprint").GetString());
+        Assert.Equal(4.5m, item.GetProperty("metadata").GetProperty("difficulty").GetDecimal());
+
+        var batch = Enumerable.Range(1, 200).ToDictionary(n => $"nonogram-webpbn-{n}", _ => "");
+        Assert.Equal(200, (await Read(batch)).EnumerateObject().Count());
+        batch.Add("nonogram-webpbn-201", "");
+        using var oversized = await http.PostAsJsonAsync(path, new { versions = batch });
+        Assert.Equal(HttpStatusCode.BadRequest, oversized.StatusCode);
+        using var malformed = await http.PostAsJsonAsync(path, new { versions = new Dictionary<string, string> { [id] = "invalid" } });
+        Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+        using var legacy = await http.GetAsync(path + "?" + string.Join("&", batch.Keys.Take(101).Select(key => "id=" + key)));
+        Assert.Equal(HttpStatusCode.BadRequest, legacy.StatusCode);
     }
 
     [Fact]

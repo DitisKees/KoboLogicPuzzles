@@ -16,6 +16,10 @@ puzzles.myhome.duckdns.org {
         method POST
         path /api/v2/offline-queue /api/v2/progress/read
     }
+    @metadata {
+        method POST
+        path /api/v2/puzzles/metadata
+    }
     handle @read {
         reverse_proxy puzzle-server:8080
     }
@@ -25,6 +29,12 @@ puzzles.myhome.duckdns.org {
     handle @progress {
         request_body {
             max_size 16777216
+        }
+        reverse_proxy puzzle-server:8080
+    }
+    handle @metadata {
+        request_body {
+            max_size 65536
         }
         reverse_proxy puzzle-server:8080
     }

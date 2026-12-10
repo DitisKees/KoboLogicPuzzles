@@ -211,7 +211,7 @@ local function pullProgress(store, request, result)
     return readBatches(request, missing, true, apply)
 end
 
-local function topUp(store, request, game, result, games)
+local function topUp(store, request, game, result, games, metadataSession)
     local target = store:target(game)
     if target == 0 then
         result.shortfalls[game] = 0
@@ -233,7 +233,7 @@ local function topUp(store, request, game, result, games)
         for _, record in ipairs(records) do
             if not record.marks and serverSupports(record, games) then unstarted[#unstarted + 1] = record end
         end
-        local ok, err = Sync.refreshMetadata(store, request, unstarted)
+        local ok, err = Sync.refreshMetadata(store, request, unstarted, metadataSession)
         if not ok then return nil, err end
         records = store:list(game)
     end
@@ -293,6 +293,7 @@ local function topUp(store, request, game, result, games)
                 local ok, downloadError = store:download(puzzle)
                 if not ok then return nil, downloadError end
                 known[key] = true
+                if metadataSession then metadataSession.checked[puzzle.id] = true end
                 added = added + 1
                 result.added = result.added + 1
                 cached[#cached + 1] = Puzzle.wireId(puzzle.id)
@@ -352,7 +353,7 @@ local function acknowledgeBatch(store, request, batch, receipt, result)
     return readBatches(request, followup, false, function(entries) return applyEntries(store, entries, result) end)
 end
 
-function Sync.run(store, request, games)
+function Sync.run(store, request, games, metadataSession)
     local result = { restored = 0, updated = 0, backedUp = 0, added = 0, pending = 0, shortfalls = {} }
     if games.progressSync then
         local ok, err = pullProgress(store, request, result)
@@ -403,7 +404,7 @@ function Sync.run(store, request, games)
     local queueError
     for _, game in ipairs(Puzzle.games) do
         if games[game] then
-            local _, err = topUp(store, request, game, result, games)
+            local _, err = topUp(store, request, game, result, games, metadataSession)
             if err and not queueError then queueError = err end
         end
     end
@@ -415,19 +416,21 @@ end
 local metadataPath = "/puzzles/metadata?"
 local maxMetadataPathBytes = 3500
 
-local function refreshMetadataBatch(store, request, ids, first, last)
+local function metadataMessage(last, total)
+    return string.format("Updating puzzle metadata… (%d/%d)", last, total)
+end
+
+local function refreshMetadataBatch(store, request, ids, first, last, total, checked)
     local query = {}
     for i = first, last do query[#query + 1] = "id=" .. Puzzle.wireId(ids[i]) end
     local reply, err, status = request("GET", metadataPath .. table.concat(query, "&"),
-        nil, "Updating puzzle ratings…")
+        nil, metadataMessage(last, total))
     if not reply then
         if status == 414 and first < last then
-            -- A deployment may enforce a smaller limit (or use a URL prefix).
-            -- Retry only the rejected batch, never unrelated HTTP failures.
             local middle = math.floor((first + last) / 2)
-            local ok, splitError = refreshMetadataBatch(store, request, ids, first, middle)
+            local ok, splitError = refreshMetadataBatch(store, request, ids, first, middle, total, checked)
             if not ok then return nil, splitError end
-            return refreshMetadataBatch(store, request, ids, middle + 1, last)
+            return refreshMetadataBatch(store, request, ids, middle + 1, last, total, checked)
         end
         return nil, err
     end
@@ -438,27 +441,89 @@ local function refreshMetadataBatch(store, request, ids, first, last)
             local ok, saveError = store:saveMetadata(id, metadata)
             if not ok then return nil, saveError end
         end
+        checked[id] = true
     end
     return true
 end
 
-function Sync.refreshMetadata(store, request, records)
+local function refreshConditionalBatch(store, request, ids, first, last, total, checked)
+    local versions, localIds = {}, {}
+    for i = first, last do
+        local id = ids[i]
+        local fingerprint = store.records[id].metadataFingerprint
+        local wireId = Puzzle.wireId(id)
+        versions[wireId] = Store.validMetadataFingerprint(fingerprint) and fingerprint or ""
+        localIds[wireId] = id
+    end
+    local reply, err, status = request("POST", "/puzzles/metadata", { versions = versions }, metadataMessage(last, total))
+    if not reply then return nil, err, status end
+    local invalid = "The server returned an invalid metadata response."
+    if type(reply.records) ~= "table" then return nil, invalid end
+    -- Validate every receipt before writing any. Missing records are explicit,
+    -- and unchanged receipts must match a fingerprint we actually supplied.
+    for wireId, entry in pairs(reply.records) do
+        if not localIds[wireId] or type(entry) ~= "table" then return nil, invalid end
+    end
+    for wireId, known in pairs(versions) do
+        local entry = reply.records[wireId]
+        if not entry or (entry.status == "changed" and
+            (not Store.validMetadataFingerprint(entry.fingerprint) or type(entry.metadata) ~= "table"))
+            or (entry.status == "unchanged" and
+                (known == "" or entry.fingerprint ~= known or entry.metadata ~= nil))
+            or (entry.status == "missing" and (entry.fingerprint ~= nil or entry.metadata ~= nil))
+            or (entry.status ~= "changed" and entry.status ~= "unchanged" and entry.status ~= "missing") then
+            return nil, invalid
+        end
+    end
+    for i = first, last do
+        local id = ids[i]
+        local entry = reply.records[Puzzle.wireId(id)]
+        if entry.status == "changed" then
+            local ok, saveError = store:saveMetadata(id, entry.metadata, entry.fingerprint)
+            if not ok then return nil, saveError end
+        end
+        checked[id] = true
+    end
+    return true
+end
+
+function Sync.refreshMetadata(store, request, records, session)
     records = records or store:list()
-    local ids, bytes = {}, #metadataPath
+    session = session or { checked = {} }
+    local ids, seen = {}, {}
     for _, record in ipairs(records) do
         local id = record.puzzle.id
-        local added = #"id=" + #Puzzle.wireId(id) + (#ids > 0 and 1 or 0)
-        if #ids == 100 or (#ids > 0 and bytes + added > maxMetadataPathBytes) then
-            local ok, err = refreshMetadataBatch(store, request, ids, 1, #ids)
-            if not ok then return nil, err end
-            ids, bytes = {}, #metadataPath
-            added = #"id=" + #Puzzle.wireId(id)
+        if not session.checked[id] and not seen[id] then
+            ids[#ids + 1], seen[id] = id, true
         end
-        ids[#ids + 1], bytes = id, bytes + added
     end
-    if #ids > 0 then return refreshMetadataBatch(store, request, ids, 1, #ids) end
+    local first = 1
+    if session.conditional then
+        while first <= #ids do
+            local last = math.min(first + 199, #ids)
+            local ok, err, status = refreshConditionalBatch(store, request, ids, first, last, #ids, session.checked)
+            if not ok then
+                -- Older reverse proxy allowlists can reject POST even when
+                -- the server advertises support. Never mask auth/network errors.
+                if status ~= 404 and status ~= 405 then return nil, err end
+                session.conditional = false
+                break
+            end
+            first = last + 1
+        end
+    end
+    while first <= #ids do
+        local last, bytes = first - 1, #metadataPath
+        while last < #ids and last - first + 1 < 100 do
+            local added = #"id=" + #Puzzle.wireId(ids[last + 1]) + (last >= first and 1 or 0)
+            if last >= first and bytes + added > maxMetadataPathBytes then break end
+            last, bytes = last + 1, bytes + added
+        end
+        local ok, err = refreshMetadataBatch(store, request, ids, first, last, #ids, session.checked)
+        if not ok then return nil, err end
+        first = last + 1
+    end
     return true
 end
 
 return Sync
-

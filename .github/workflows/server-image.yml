@@ -161,7 +161,7 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' \
             -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data '{' "$base/api/v2/progress")" = 400
           head -c 1048577 /dev/zero | tr '\000' ' ' > "$fixture/oversize.json"
-          for path in offline-queue progress/read; do
+          for path in offline-queue progress/read puzzles/metadata; do
             status="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: puzzles.myhome.duckdns.org' \
               -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @"$fixture/oversize.json" "$base/api/v2/$path")"
             echo "Oversized $path: HTTP $status"

@@ -83,6 +83,7 @@ public sealed partial class PuzzleStore
             SELECT p.id, p.title, t.target, t.translation FROM puzzle_titles p
             CROSS JOIN title_translations t ON t.title = p.title AND t.translation IS NOT NULL
             WHERE p.id IN (SELECT value FROM json_each($ids))
+            ORDER BY p.id, t.target
             """;
         command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(requested, Json));
         using var reader = command.ExecuteReader();
