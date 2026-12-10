@@ -119,7 +119,7 @@ function GroupGame:statusText()
     if self.mode=="groups" then
         local active=self:activeGroup()
         if self.display.color and self.allGroups and not active then return "All groups · tap a group · Groups to exit" end
-        return (self.loop and self.display.color and active and "Group "..active.cells[1].." · " or "")..Connectivity.describe(active,self.board.puzzle.game)
+        return (self.loop and active and "Group "..active.label.." · " or "")..Connectivity.describe(active,self.board.puzzle.game)
     end
     return Game.statusText(self)
 end

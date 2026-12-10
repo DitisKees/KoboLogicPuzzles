@@ -123,12 +123,9 @@ function HashiGame:paintTo(bb)
     local closed = self.board.closedGroupCount
     if full or frame.disconnected ~= disconnected or frame.closed ~= closed then
         local groupLabel
-        if group and self.display.color then
-            local anchor, count
-            for id,g in ipairs(self.board.groups) do
-                if g==group then anchor, count=anchor or id,(count or 0)+1 end
-            end
-            if anchor then groupLabel=string.format("Group %d · %d islands",anchor,count) end
+        if group then
+            local ranked = self.board:groupLabels()[group]
+            groupLabel = string.format("Group %s · %d island%s", ranked.label, ranked.size, ranked.size == 1 and "" or "s")
         end
         local status = self.overview and "Tap the overview to jump to a location" or group and self.board.closedGroups[group] and "Warning: selected group is closed"
             or closed > 0 and string.format("Warning: %d closed group%s", closed, closed == 1 and "" or "s")

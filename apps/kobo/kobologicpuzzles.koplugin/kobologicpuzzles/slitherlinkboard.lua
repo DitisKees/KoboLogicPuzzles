@@ -1,4 +1,5 @@
 local EdgeHistory = require("kobologicpuzzles/edgehistory")
+local GroupLabels = require("kobologicpuzzles/grouplabels")
 
 local Slitherlink = setmetatable({}, { __index = EdgeHistory })
 Slitherlink.__index = Slitherlink
@@ -140,16 +141,6 @@ function Slitherlink:apply(changes, key)
     return EdgeHistory.apply(self, changes, key)
 end
 
-local function componentLabel(n)
-    local label = ""
-    repeat
-        n = n - 1
-        label = string.char(65 + n % 26) .. label
-        n = math.floor(n / 26)
-    until n == 0
-    return label
-end
-
 function Slitherlink:wallComponents()
     if self.wallGraph then return self.wallGraph end
     local incident, byEdge, components = {}, {}, {}
@@ -164,14 +155,19 @@ function Slitherlink:wallComponents()
     end
     for i, edge in ipairs(edges) do
         if self.state[i] == "#" and not byEdge[i] then
-            local component = { anchor = i, colorLabel = componentLabel(i), label = componentLabel(#components + 1), edgeCount = 0, endpoints = {}, junctions = {} }
+            local component = { anchor = i, edgeCount = 0, endpoints = {}, junctions = {} }
+            local topVertex, topEndpoint
             components[#components + 1] = component
             local queue, visited, head = {edge.first + 1}, {[edge.first + 1] = true}, 1
             while head <= #queue do
                 local vertex = queue[head]
                 head = head + 1
                 local links = incident[vertex]
-                if #links == 1 then component.endpoints[#component.endpoints + 1] = vertex
+                local v = self.puzzle.vertices[vertex]
+                topVertex = GroupLabels.topmost(topVertex, v.x, v.y)
+                if #links == 1 then
+                    component.endpoints[#component.endpoints + 1] = vertex
+                    topEndpoint = GroupLabels.topmost(topEndpoint, v.x, v.y)
                 elseif #links > 2 then component.junctions[#component.junctions + 1] = vertex end
                 for _, index in ipairs(links) do
                     if not byEdge[index] then
@@ -187,8 +183,10 @@ function Slitherlink:wallComponents()
                 end
             end
             component.closed = #component.endpoints == 0 and #component.junctions == 0
+            component.size, component.position = component.edgeCount, topEndpoint or topVertex
         end
     end
+    GroupLabels.rank(components)
     self.wallGraph = { components = components, byEdge = byEdge }
     return self.wallGraph
 end

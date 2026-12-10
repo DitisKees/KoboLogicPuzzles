@@ -87,7 +87,7 @@ function LoopGame:graphLabel()
         if #component.junctions > 0 then
             description = description .. " · " .. #component.junctions .. " invalid junctions"
         end
-        return "Trace " .. (self.allGroups and self.display.color and component.colorLabel or component.label) .. " · " .. component.edgeCount .. " walls · " .. description
+        return "Trace " .. component.label .. " · " .. component.edgeCount .. " walls · " .. description
     end
     if self.display.color then
         local junctions = 0
