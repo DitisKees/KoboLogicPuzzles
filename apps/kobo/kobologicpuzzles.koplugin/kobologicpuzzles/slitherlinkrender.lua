@@ -138,7 +138,7 @@ function Render.paint(bb, board, originX, originY, scale, face, thumbnail, displ
         end
         for _, component in ipairs(graph.components) do
             if component == selected or ((not selected or colors) and endpointMode ~= "off") then
-                local label = labelFace and (colors and component.colorLabel or component.label)
+                local label = labelFace and component.label
                 local size = label and RenderText:sizeUtf8Text(0, false, labelFace, label, true, true)
                 local r = size and math.max(radius, math.ceil(size.x / 2) + 2,
                     math.ceil((size.y_top + size.y_bottom) / 2) + 2) or radius

@@ -1,4 +1,5 @@
 -- Connectivity of current player marks only; never inspect the stored solution.
+local GroupLabels = require("kobologicpuzzles/grouplabels")
 local C = {}
 local bits = {1, 2, 4, 8}
 local function has(v, bit) return math.floor(v / bit) % 2 == 1 end
@@ -55,12 +56,21 @@ function C.analyze(board)
         local junctions, premature = 0, 0
         for _, group in ipairs(groups) do
             group.ends, group.junctions, group.closed = 0, 0, true
+            group.anchor, group.size = group.cells[1], 0
+            local topEndpoint, topCell
             for _, i in ipairs(group.cells) do
                 local degree = #links(i)
-                if degree == 1 then group.ends = group.ends+1 end
+                group.size = group.size + degree
+                local x, y = (i-1) % board.width, math.floor((i-1) / board.width)
+                topCell = GroupLabels.topmost(topCell, x, y)
+                if degree == 1 then
+                    group.ends = group.ends+1
+                    topEndpoint = GroupLabels.topmost(topEndpoint, x, y)
+                end
                 if degree > 2 then group.junctions = group.junctions+1 end
                 if degree ~= 2 then group.closed = false end
             end
+            group.size, group.position = group.size / 2, topEndpoint or topCell
             junctions = junctions+group.junctions
             if group.closed then
                 local invalid = #groups>1
@@ -79,6 +89,7 @@ function C.analyze(board)
                 if invalid then premature=premature+1 end
             end
         end
+        GroupLabels.rank(groups)
         if junctions>0 then warning="Invalid loop junctions: "..junctions
         elseif premature>0 then warning="Warning: premature closed loop" end
     elseif kind == "fillomino" then

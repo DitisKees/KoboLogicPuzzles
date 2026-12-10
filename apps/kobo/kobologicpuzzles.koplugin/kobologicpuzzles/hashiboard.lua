@@ -1,3 +1,4 @@
+local GroupLabels = require("kobologicpuzzles/grouplabels")
 local Board = {}
 Board.__index = Board
 
@@ -195,6 +196,7 @@ function Board:refreshCompletion()
     self.degree = degreesFor(self.graph, self.counts)
     self.degreesMatch = matchesClues(self.puzzle, self.degree)
     self.groups, self.groupCount = components(self.graph, self.counts)
+    self.rankedGroups = nil
     self.closedGroups = {}
     self.closedGroupCount = 0
     if self.groupCount > 1 then
@@ -219,6 +221,27 @@ function Board:refreshCompletion()
         end
     end
     self.complete = self.degreesMatch and compatible(self.graph, self.counts) and self.groupCount == 1
+end
+
+-- Only compute presentation ranks when the inspection tool needs them.
+function Board:groupLabels()
+    if not self.rankedGroups then
+        local records, byGroup = {}, {}
+        for id, group in ipairs(self.groups) do
+            local record = byGroup[group]
+            if not record then
+                record = {anchor = id, size = 0}
+                byGroup[group] = record
+                records[#records + 1] = record
+            end
+            local island = self.puzzle.islands[id]
+            record.size = record.size + 1
+            record.position = GroupLabels.topmost(record.position, island.x, island.y)
+        end
+        GroupLabels.rank(records)
+        self.rankedGroups = byGroup
+    end
+    return self.rankedGroups
 end
 
 function Board:isComplete() return self.complete end

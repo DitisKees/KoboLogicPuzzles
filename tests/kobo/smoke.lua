@@ -2807,6 +2807,43 @@ local function testSlitherlinkFulfilledGuides()
     bb:free()
 end
 
+local function testRankedConnectionGroups()
+    local Labels = require("kobologicpuzzles/grouplabels")
+    local Connectivity = require("kobologicpuzzles/connectivity")
+    assert(Labels.letter(26) == "Z" and Labels.letter(27) == "AA" and Labels.letter(53) == "BA")
+
+    local board = Hashi:new(hashiSquare("a"), "...1")
+    local labels = board:groupLabels()
+    assert(labels[board.groups[3]].label == "A" and labels[board.groups[3]].size == 2)
+    assert(labels[board.groups[1]].label == "B" and labels[board.groups[2]].label == "C")
+    assert(board:groupLabels() == labels)
+    assert(board:restoreCheckpoint("...."))
+    labels = board:groupLabels()
+    assert(labels[board.groups[1]].label == "A" and labels[board.groups[3]].label == "B",
+        "Equal-sized islands use reading order, not column-major island IDs")
+    assert(board:undoStroke())
+    assert(board:groupLabels()[board.groups[3]].label == "A")
+
+    for _, kind in ipairs({"masyu", "yajilin"}) do
+        local loop = {width = 4, height = 3, puzzle = {game = kind, clues = {}},
+            cells = {"2", "8", ".", ".", ".", ".", ".", ".", "2", "a", "8", "."}}
+        local graph = Connectivity.analyze(loop)
+        assert(graph.byCell[9].label == "A" and graph.byCell[9].size == 2)
+        assert(graph.byCell[1].label == "B" and graph.byCell[1].size == 1)
+        loop.cells[10], loop.cells[11] = "8", "."
+        graph = Connectivity.analyze(loop)
+        assert(graph.byCell[1].label == "A" and graph.byCell[9].label == "B")
+    end
+
+    local puzzle = {
+        vertices = {{x=0,y=40},{x=0,y=60},{x=20,y=0},{x=20,y=20}},
+        edges = {{first=0,second=1},{first=2,second=3}}, faces = {},
+    }
+    local graph = Slitherlink:new(puzzle, "##"):wallComponents()
+    assert(graph.byEdge[2].label == "A" and graph.byEdge[1].label == "B",
+        "Equal wall lengths use endpoint reading order rather than edge IDs")
+end
+
 local function testSlitherlinkWallComponents()
     local BB = require("ffi/blitbuffer")
     local Render = require("kobologicpuzzles/slitherlinkrender")
@@ -2836,6 +2873,16 @@ local function testSlitherlinkWallComponents()
     Render.paint(bb, board, 0, 0, 1, nil, true, {graph = graph, endpointMode = "circles", selected = a})
     assert(pixel(20, 20) == 0 and pixel(80, 50) == 0, "Thumbnails must ignore tracing overlays")
     bb:free()
+
+    assert(board:restoreCheckpoint("#...##"))
+    graph = board:wallComponents()
+    assert(graph.byEdge[5].label == "A" and graph.byEdge[1].label == "B")
+    assert(graph.byEdge[5].edgeCount == 2 and graph.byEdge[5].anchor == 5)
+    assert(board:undoStroke())
+    assert(board:wallComponents().byEdge[1].label == "A")
+    assert(board:redoStroke())
+    assert(board:wallComponents().byEdge[5].label == "A")
+    assert(board:undoStroke())
 
     board:setMark(3, "#")
     graph = board:wallComponents()
@@ -3488,6 +3535,7 @@ testHashiUI()
 testFillAPixUI()
 testSlitherlinkRendering()
 testSlitherlinkFulfilledGuides()
+testRankedConnectionGroups()
 testSlitherlinkWallComponents()
 testSlitherlinkUI()
 testNurikabe()
