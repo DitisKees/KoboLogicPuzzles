@@ -1665,6 +1665,84 @@ local function tapWidget(parent, widget)
     } })))
 end
 
+local function testConflictDialog()
+    local store = assert(Store.open(home .. "/conflict-dialog"))
+    assert(store:download(smallPuzzle(1)))
+    local function conflict()
+        assert(store:saveGame(Board:new(store.records[1].puzzle, "#x...."),
+            { row = 1, column = 1, zoom = 1 }, true))
+        assert(store:applyProgress(1, "conflict-test", {
+            marks = "x.....", completed = false, revision = string.rep("a", 32),
+        }))
+        assert(store.records[1].syncConflict and store.records[1].dirty)
+    end
+    conflict()
+    local syncs = 0
+    local plugin = dofile(pluginRoot .. "/main.lua"):new{
+        ui = { menu = { registerToMainMenu = function() end } }, store = store,
+        sync = function() syncs = syncs + 1 end,
+    }
+    assert(plugin:showLibrary("nonogram"))
+    local function dialog()
+        local top = UI:getTopmostVisibleWidget()
+        assert(top ~= plugin.library and top.modal and top.title:find("different progress", 1, true))
+        assert(top.buttons[1][1].text == "Keep this Kobo’s copy" and top.buttons[2][1].text == "Use server copy")
+        assert(not plugin.game)
+        return top
+    end
+    local function tapConflict()
+        assert(plugin.library.item_table[3].mandatory == "Sync conflict")
+        tapWidget(plugin.library, plugin.library.item_group[3])
+        return dialog()
+    end
+    local choose = tapConflict()
+    choose.buttons[3][1].callback()
+    assert(UI:getTopmostVisibleWidget() == plugin.library and store.records[1].syncConflict)
+    assert(store.records[1].marks == "#x....")
+
+    choose = tapConflict()
+    choose.buttons[2][1].callback()
+    assert(UI:getTopmostVisibleWidget() == plugin.library and not store.records[1].syncConflict)
+    assert(store.records[1].marks == "x....." and not store.records[1].dirty and syncs == 0)
+
+    -- Return to a conflict with a different server revision.
+    assert(store:saveGame(Board:new(store.records[1].puzzle, "#x...."),
+        { row = 1, column = 1, zoom = 1 }, true))
+    assert(store:applyProgress(1, "conflict-test", {
+        marks = "xx....", completed = false, revision = string.rep("b", 32),
+    }))
+    plugin:updateLibrary()
+    plugin:downloadAndPlay(1, nil, true)
+    choose = dialog()
+    choose.buttons[1][1].callback()
+    assert(UI:getTopmostVisibleWidget() == plugin.library and not store.records[1].syncConflict)
+    assert(store.records[1].marks == "#x...." and store.records[1].dirty and syncs == 1)
+
+    -- Continue uses showGame too; it must not open the board until resolved.
+    assert(store:applyProgress(1, "conflict-test", nil))
+    plugin.library:onClose()
+    plugin:showGame(1)
+    choose = UI:getTopmostVisibleWidget()
+    assert(choose ~= plugin.library and choose.modal and not plugin.game)
+    assert(choose.title:find("no longer a saved copy", 1, true))
+    assert(choose.buttons[2][1].text == "Discard local progress")
+    choose.buttons[3][1].callback()
+    assert(store.records[1].marks == "#x...." and store.records[1].syncConflict)
+    choose = UI:getTopmostVisibleWidget()
+    assert(choose == plugin.library)
+    plugin:showGame(1)
+    choose = UI:getTopmostVisibleWidget()
+    choose.buttons[1][1].callback()
+    assert(store.records[1].marks == "#x...." and store.records[1].dirty and syncs == 2)
+    assert(not store.records[1].syncConflict)
+    assert(assert(Store.open(store.root)).records[1].marks == "#x....")
+    plugin:showGame(1)
+    assert(plugin.game and plugin.game.board:marks() == "#x....")
+    plugin.game:onClose()
+    plugin.library:onClose()
+    plugin.home:onClose()
+end
+
 local function testFrontlight()
     local Game = require("kobologicpuzzles/game")
     local store = assert(Store.open(home .. "/frontlight"))
@@ -3623,6 +3701,7 @@ testSync()
 testMetadataUriLimit()
 testConditionalMetadata()
 testVersionedSync()
+testConflictDialog()
 testHashiRules()
 testHashiSync()
 testFillAPixRulesAndSync()
