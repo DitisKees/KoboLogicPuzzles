@@ -168,11 +168,7 @@ function LogicPuzzles:libraryItems(game)
                 statusKind = record.syncConflict and "conflict" or record.completed and "solved"
                     or record.marks and "progress" or nil,
                 preview = (record.marks or game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or game == "shakashaka" or game == "akari" or Puzzle.isLogicGrid(game) or Puzzle.isPlacement(game)) and record,
-                callback = function()
-                    local current = self.store.records[puzzle.id]
-                    if current and current.syncConflict then self:reviewConflict(puzzle.id)
-                    else self:showGame(puzzle.id) end
-                end,
+                callback = function() self:showGame(puzzle.id) end,
                 hold_callback = function() self:deleteLocalPuzzle(puzzle.id) end,
             }
             if record.syncConflict then items[#items].mandatory = "Sync conflict" end
@@ -247,6 +243,8 @@ function LogicPuzzles:reviewConflict(id)
         if keepLocal then self:sync() end
     end
     dialog = ButtonDialog:new{
+        -- KOReader stacks non-modal widgets underneath modal library screens.
+        modal = true,
         title = Puzzle.title(record.puzzle, self.store.settings.titleLanguage) .. "\n" .. (record.syncConflict.missing
             and "There is no longer a saved copy on the server."
             or "This Kobo and the server have different progress."),
@@ -266,6 +264,9 @@ function LogicPuzzles:showGame(id)
     local game = Puzzle.game(id)
     if not self:showLibrary(game) then return end
     if self.catalog then self.catalog:onClose() end
+    -- Every entry point (library, Continue, or server catalog) must resolve
+    -- progress conflicts before allowing the board to be edited.
+    if record.syncConflict then return self:reviewConflict(id) end
     local widget = gameWidgets[game]
     local rules = Puzzle.rules(id)
     local fetchSolution = game == "nonogram" or game == "nurikabe" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game)
@@ -1050,8 +1051,7 @@ function LogicPuzzles:downloadAndPlay(id, matches, hasBackup)
             ok, saveError = self.store:download(puzzle)
         end
         if not ok then return notice(saveError) end
-        if self.store.records[localId].syncConflict then self:reviewConflict(localId)
-        else self:showGame(localId) end
+        self:showGame(localId)
     end)
 end
 
