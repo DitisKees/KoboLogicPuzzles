@@ -18,11 +18,12 @@ archive=$(mktemp)
 trap 'rm -f "$archive"' EXIT
 trap 'exit 1' HUP INT TERM
 
-# All sources must provide the exact same archive. Never use an unversioned
+# The FredyGames distribution republishes this exact upstream snapshot with
+# the same SHA-256 in its published build script. All sources must provide the exact same archive. Never use an unversioned
 # tarball or relax checksum validation when the upstream host is unavailable.
 for mirror in \
     'https://www.chiark.greenend.org.uk/~sgtatham/puzzles' \
-    'https://distcache.FreeBSD.org/ports-distfiles' \
+    'https://fredygames.com/bundles/sgt-net/src' \
     'https://mirror.amdmi3.ru/distfiles'
 do
     echo "Fetching $name from $mirror"
