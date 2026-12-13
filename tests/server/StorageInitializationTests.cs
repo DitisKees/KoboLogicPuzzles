@@ -23,7 +23,7 @@ public sealed class StorageInitializationTests
     {
         using var database = new TestDatabase();
         database.Store.CachePuzzle(TestData.Puzzle(12));
-        Execute(database.Path, RemoveProgressSync + """
+        Downgrade(database.Path, RemoveProgressSync + """
             DROP TABLE fill_a_pix_progress;
             DROP TABLE fill_a_pix_puzzles;
             DROP TABLE fill_a_pix_refresh;
@@ -49,7 +49,7 @@ public sealed class StorageInitializationTests
     public void SchemaTwoMigrationKeepsFillAPixData()
     {
         using var database = new TestDatabase();
-        Execute(database.Path, RemoveProgressSync + RemoveContentKeys + """
+        Downgrade(database.Path, RemoveProgressSync + RemoveContentKeys + """
             UPDATE fill_a_pix_refresh SET revision = 7 WHERE source = 'grandgames';
             DROP TABLE slitherlink_progress;
             DROP TABLE slitherlink_puzzles;
@@ -75,7 +75,7 @@ public sealed class StorageInitializationTests
         var puzzle = NativeLoopBoard.Square([[4]]).ToDefinition(1, 1, new("square", "example", "Example", 0))
             with { Solution = "####" };
         Assert.True(database.Store.SaveSlitherlink(puzzle));
-        Execute(database.Path, RemoveProgressSync + RemoveContentKeys + """
+        Downgrade(database.Path, RemoveProgressSync + RemoveContentKeys + """
             DROP TABLE slitherlink_collection_refresh;
             DROP TABLE nurikabe_progress;
             DROP TABLE nurikabe_puzzles;
@@ -96,7 +96,7 @@ public sealed class StorageInitializationTests
     public void SchemaSixMigrationKeepsCollectionData()
     {
         using var database = new TestDatabase();
-        Execute(database.Path, RemoveProgressSync + RemoveContentKeys + """
+        Downgrade(database.Path, RemoveProgressSync + RemoveContentKeys + """
             INSERT INTO extra_collection_refresh VALUES ('fixture', 17, 42);
             """ + RemoveRecentSchemas + "PRAGMA user_version = 6;");
 
@@ -117,7 +117,7 @@ public sealed class StorageInitializationTests
         var metadata = new GalaxiesMetadata("fixture", "Fixture", "collection", "1", "https://example.test/",
             "CC0", "https://creativecommons.org/publicdomain/zero/1.0/", "1", hash, "easy", "basic_logic", false);
         Assert.True(database.Store.SaveGalaxies(new(id, 2, 1, board.Centers, "Fixture", "Author", metadata, "x")));
-        Execute(database.Path, RemoveProgressSync + RemoveContentKeys + """
+        Downgrade(database.Path, RemoveProgressSync + RemoveContentKeys + """
             DROP TABLE placement_progress;
             DROP TABLE placement_puzzles;
             DROP TABLE placement_collection_refresh;
@@ -140,7 +140,7 @@ public sealed class StorageInitializationTests
         using var database = new TestDatabase();
         var (loopId, loopAlias, _, _) = CatalogDeduplicationTests.SaveSlitherlinks(database.Store);
         var (fillId, fillAlias, _, _) = CatalogDeduplicationTests.SaveMosaics(database.Store);
-        Execute(database.Path, RemoveProgressSync + RemoveContentKeys + $"""
+        Downgrade(database.Path, RemoveProgressSync + RemoveContentKeys + $"""
             INSERT INTO slitherlink_progress VALUES ('{loopId}', '####', 1, '2026-01-01T00:00:00Z');
             INSERT INTO fill_a_pix_progress VALUES ('{fillId}', '#xxx', 1, '2026-01-01T00:00:00Z');
             PRAGMA user_version = 9;
@@ -165,7 +165,7 @@ public sealed class StorageInitializationTests
     {
         using var database = new TestDatabase();
         var (original, alias, _, marks) = CatalogDeduplicationTests.SaveMosaics(database.Store);
-        Execute(database.Path, RemoveProgressSync + $"""
+        Downgrade(database.Path, RemoveProgressSync + $"""
             INSERT INTO fill_a_pix_progress VALUES ('{original}', '{marks}', 1, '2026-01-01T10:00:00+00:00');
             INSERT INTO fill_a_pix_progress VALUES ('{alias}', '....', 0, '2026-01-01T11:00:00+00:00');
             PRAGMA user_version = 10;
@@ -193,7 +193,7 @@ public sealed class StorageInitializationTests
         var id = PuzzleId.FromWebPbn(12);
         database.Store.CommitProgressSync([new(id, "#x....", false, null)], DateTimeOffset.UtcNow, default);
         var entry = Assert.Single(database.Store.ReadProgressIndex());
-        Execute(database.Path, RemoveImportedGrids + "PRAGMA user_version = 11");
+        Downgrade(database.Path, RemoveImportedGrids + "PRAGMA user_version = 11");
 
         database.Store.Initialize();
 
@@ -210,7 +210,7 @@ public sealed class StorageInitializationTests
         long storedTime, int storedIndex, int index, long time)
     {
         using var database = new TestDatabase();
-        Execute(database.Path, RemoveTitleTranslations + FormattableString.Invariant($"""
+        Downgrade(database.Path, RemoveTitleTranslations + FormattableString.Invariant($"""
             DROP TABLE refresh_activity;
             ALTER TABLE puzzle_team_refresh DROP COLUMN checked_at;
             INSERT INTO puzzle_team_refresh VALUES ('shikaku-daily', 1796123044, 'verified');
@@ -230,7 +230,7 @@ public sealed class StorageInitializationTests
     {
         using var database = new TestDatabase();
         database.Store.SaveSlitherlinkCollectionRefreshState("krazydad/altair", DateTimeOffset.FromUnixTimeSeconds(42), "checkpoint");
-        Execute(database.Path, RemoveTitleTranslations + "DROP TABLE refresh_activity; PRAGMA user_version = 13;");
+        Downgrade(database.Path, RemoveTitleTranslations + "DROP TABLE refresh_activity; PRAGMA user_version = 13;");
 
         database.Store.Initialize();
 
@@ -248,7 +248,7 @@ public sealed class StorageInitializationTests
         var id = PuzzleId.FromWebPbn(12);
         database.Store.CommitProgressSync([new(id, "#x....", false, null)], DateTimeOffset.UtcNow, default);
         var saved = Assert.Single(database.Store.ReadProgressIndex());
-        Execute(database.Path, RemoveTitleTranslations + "PRAGMA user_version = 14;");
+        Downgrade(database.Path, RemoveTitleTranslations + "PRAGMA user_version = 14;");
 
         database.Store.Initialize();
         Assert.Equal(17L, Execute(database.Path, "PRAGMA user_version"));
@@ -262,7 +262,7 @@ public sealed class StorageInitializationTests
     {
         using var database = new TestDatabase();
         database.SeedCatalog([TestData.Summary(12), TestData.Summary(13)]);
-        Execute(database.Path, RemoveCatalogArrivals + "PRAGMA user_version = 15;");
+        Downgrade(database.Path, RemoveCatalogArrivals + "PRAGMA user_version = 15;");
         database.Store.Initialize();
         Assert.Equal(17L, Execute(database.Path, "PRAGMA user_version"));
         Assert.Equal(2L, Execute(database.Path, "SELECT count(*) FROM catalog_arrivals WHERE first_seen IS NULL"));
@@ -353,34 +353,40 @@ public sealed class StorageInitializationTests
         ALTER TABLE slitherlink_puzzles DROP COLUMN content_key;
         """;
 
+    // Only migration fixtures downgrade an initialized schema. Ordinary SQL setup,
+    // including the future-version rejection test, must work on an empty database.
+    private static void Downgrade(string path, string sql)
+    {
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'history_%'";
+        var names = new List<string>();
+        using (var reader = command.ExecuteReader())
+            while (reader.Read()) names.Add(reader.GetString(0));
+        foreach (var name in names)
+        {
+            command.CommandText = $"DROP TRIGGER {name}";
+            command.ExecuteNonQuery();
+        }
+        command.CommandText = """
+            DROP TABLE catalog_source_events;
+            DROP TABLE catalog_source_state;
+            DROP TABLE refresh_attempt_history;
+            ALTER TABLE catalog DROP COLUMN active;
+            ALTER TABLE catalog DROP COLUMN seen_revision;
+            """;
+        command.ExecuteNonQuery();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
     private static object? Execute(string path, string sql)
     {
         using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
         connection.Open();
         using var command = connection.CreateCommand();
-        if (sql.Contains("PRAGMA user_version = ", StringComparison.Ordinal))
-        {
-            command.CommandText = "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'history_%'";
-            var names = new List<string>();
-            using (var reader = command.ExecuteReader())
-                while (reader.Read()) names.Add(reader.GetString(0));
-            foreach (var name in names)
-            {
-                command.CommandText = $"DROP TRIGGER {name}";
-                command.ExecuteNonQuery();
-            }
-            command.CommandText = """
-                DROP TABLE catalog_source_events;
-                DROP TABLE catalog_source_state;
-                DROP TABLE refresh_attempt_history;
-                ALTER TABLE catalog DROP COLUMN active;
-                ALTER TABLE catalog DROP COLUMN seen_revision;
-                """;
-            command.ExecuteNonQuery();
-        }
         command.CommandText = sql;
         return command.ExecuteScalar();
     }
 }
-
-
