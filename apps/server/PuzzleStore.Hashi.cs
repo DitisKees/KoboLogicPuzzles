@@ -10,7 +10,9 @@ public sealed partial class PuzzleStore
     public bool SaveHashiPuzzle(VerifiedHashiPuzzle verified)
     {
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO hashi_puzzles (content_hash, width, height, islands, solution, metadata)
             VALUES ($hash, $width, $height, $islands, $solution, $metadata)
@@ -22,7 +24,10 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$islands", JsonSerializer.Serialize(verified.Puzzle.Islands, Json));
         command.Parameters.AddWithValue("$solution", verified.Solution.ToArray());
         command.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(verified.Metadata, Json));
-        return command.ExecuteNonQuery() == 1;
+        var added = command.ExecuteNonQuery() != 0;
+        if (!added) RememberDuplicatePublication(command, PuzzleId.FromHashi(verified.Puzzle.ContentHash).Value, verified.Metadata.Attribution?.Source, verified.Metadata.Attribution?.SourceId, verified.Metadata.Attribution?.Title, verified.Metadata.Attribution?.SourceUrl);
+        transaction.Commit();
+        return added;
     }
 
     internal bool HasHashiPuzzles()

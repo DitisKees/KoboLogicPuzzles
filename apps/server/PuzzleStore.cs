@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 17;
+    private const int SchemaVersion = 18;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -420,6 +420,8 @@ public sealed partial class PuzzleStore(string databasePath)
             InitializeCatalogArrivals(command);
         if (version < 17)
             InitializeCatalogHistory(command);
+        if (version < 18)
+            InitializeDuplicates(command);
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -698,6 +700,7 @@ public sealed partial class PuzzleStore(string databasePath)
         try
         {
             connection.Open();
+            connection.CreateFunction<string,string?,string?>("duplicate_symmetry", DuplicateSymmetry, isDeterministic: true);
             return connection;
         }
         catch

@@ -23,7 +23,9 @@ public sealed partial class PuzzleStore
     internal bool SaveGalaxies(GalaxiesDefinition puzzle)
     {
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO galaxies_puzzles
                 (id, content_hash, width, height, source, source_name, source_kind, picture, difficulty, solvability, title, author, metadata, definition)
@@ -45,7 +47,10 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$author", puzzle.Author);
         command.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(metadata, Json));
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(puzzle, Json));
-        return command.ExecuteNonQuery() != 0;
+        var added = command.ExecuteNonQuery() != 0;
+        if (!added) RememberDuplicatePublication(command, puzzle.Id, metadata.Source, metadata.SourceId, puzzle.Title, metadata.SourceUrl);
+        transaction.Commit();
+        return added;
     }
 
     internal GalaxiesDefinition? FindGalaxies(string id, bool unstartedOnly = false)

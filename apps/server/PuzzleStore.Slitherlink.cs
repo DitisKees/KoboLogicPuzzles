@@ -38,7 +38,9 @@ public sealed partial class PuzzleStore
     internal bool SaveSlitherlink(SlitherlinkDefinition puzzle)
     {
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO slitherlink_puzzles (id, width, height, tiling, source, source_name, difficulty, title, author, metadata, definition, content_key)
             VALUES ($id, $width, $height, $tiling, $source, $sourceName, $difficulty, $title, $author, $metadata, $definition, $key)
@@ -57,7 +59,10 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(metadata, Json));
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(puzzle, Json));
         command.Parameters.AddWithValue("$key", puzzle.ContentKey());
-        return command.ExecuteNonQuery() != 0;
+        var added = command.ExecuteNonQuery() != 0;
+        if (!added) RememberDuplicatePublication(command, puzzle.Id, metadata.Source, metadata.SourceId, puzzle.Title, metadata.SourceUrl);
+        transaction.Commit();
+        return added;
     }
 
     internal SlitherlinkDefinition? FindSlitherlink(string id, bool unstartedOnly = false)

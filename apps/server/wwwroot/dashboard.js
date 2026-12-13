@@ -1112,6 +1112,197 @@ byId("history-load").addEventListener("click",() => loadHistory());
 byId("history-more").addEventListener("click",() => loadHistory(true));
 
 
+const duplicates = { overview:null, cursor:null, token:0, groupToken:0, historyToken:0, days:[], loaded:false };
+const dupName = source => (state.data?.catalog ?? []).find(r=>r.source===source)?.sourceName ?? label(source);
+const dupValue = id => byId("dup-"+id).value || "";
+function duplicateParams() {
+    const params = new URLSearchParams({archived:dupValue("archived") || "true"});
+    if (dupValue("game")) params.set("game",dupValue("game"));
+    return params;
+}
+function duplicateCard(name,value,description) {
+    const card = element("div","activity-button");
+    card.append(element("span","",name),element("strong","",number.format(value)),element("small","activity-note",description));
+    return card;
+}
+function duplicateTable(headers, rows) {
+    const table = element("table","duplicate-table");
+    const tr = table.createTHead().insertRow();
+    for(const title of headers){const th=element("th","",title);th.setAttribute("scope","col");tr.append(th);}
+    const body=table.createTBody();
+    for(const row of rows){
+        const tr=body.insertRow();
+        for(const value of row){const cell=element("td");cell.append(typeof value==="string"||typeof value==="number"?element("span","",String(value)):value);tr.append(cell);}
+    }
+    return table;
+}
+function renderDuplicateOverview() {
+    const data=duplicates.overview;
+    if(!data)return;
+    const totals=data.games.reduce((a,g)=>{for(const k of Object.keys(a))a[k]+=g[k];return a;},{entries:0,compared:0,unique:0,duplicateEntries:0,groups:0,transformedGroups:0});
+    byId("dup-summary").replaceChildren(
+        duplicateCard("Source entries",totals.entries,"Publications, including aliases"),
+        duplicateCard("Identified unique",totals.unique,"Exact content keys"),
+        duplicateCard("Duplicate entries",totals.duplicateEntries,totals.compared?((100*totals.duplicateEntries/totals.compared).toFixed(1)+"% of compared entries"):"No compared entries"),
+        duplicateCard("Not yet comparable",totals.entries-totals.compared,"Definition not known"),
+        duplicateCard("Exact groups",totals.groups,"Two or more publications"),
+        duplicateCard("Transformed groups",totals.transformedGroups,"Distinct orientations"));
+    byId("dup-games").replaceChildren(duplicateTable(["Game","Entries","Compared","Unique","Duplicates","Rate","Transformed"],data.games.map(g=>{
+        const button=element("button","activity-button",gameName(g.game));button.type="button";button.addEventListener("click",()=>{byId("dup-game").value=g.game;loadDuplicates();});
+        return [button,number.format(g.entries),number.format(g.compared),number.format(g.unique),number.format(g.duplicateEntries),g.compared?(100*g.duplicateEntries/g.compared).toFixed(1)+"%":"—",number.format(g.transformedGroups)];
+    })));
+    const sources=[...data.sources].sort((a,b)=>dupName(a.source).localeCompare(dupName(b.source)));
+    for(const id of ["source","other"]){
+        const select=byId("dup-"+id),previous=select.value;
+        select.replaceChildren(new Option(id==="source"?"All sources":"Any source",""),...sources.map(s=>new Option(dupName(s.source),s.source)));
+        select.value=sources.some(s=>s.source===previous)?previous:"";
+    }
+    const contributions=byId("dup-contributions");
+    contributions.replaceChildren(...sources.map(s=>{
+        const known=s.exclusive+s.shared,percent=known?Math.round(s.exclusive/known*100):0;
+        const row=element("div","duplicate-contribution");
+        const title=element("div","duplicate-contribution-label");
+        title.append(element("strong","",dupName(s.source)),element("span","",`${number.format(s.exclusive)} exclusive · ${number.format(s.shared)} shared · ${number.format(s.entries-s.compared)} unknown`));
+        const bar=element("div","duplicate-bar"),unique=element("span","dup-exclusive"),shared=element("span","dup-shared");
+        unique.style.width=percent+"%";shared.style.width=(known?100-percent:0)+"%";bar.append(unique,shared);row.append(title,bar);return row;
+    }));
+    renderDuplicateMatrix();
+}
+function renderDuplicateMatrix() {
+    if(!duplicates.overview)return;
+    const {sources,overlaps}=duplicates.overview;
+    const list=[...sources].filter(s=>s.compared>0).sort((a,b)=>dupName(a.source).localeCompare(dupName(b.source)));
+    const pairs=new Map(overlaps.map(r=>[[r.first,r.second].sort().join("|"),r.shared]));
+    const max=Math.max(1,...overlaps.map(r=>r.shared));
+    const rows=list.map(a=>[dupName(a.source),...list.map(b=>{
+        if(a.source===b.source)return "—";
+        const count=pairs.get([a.source,b.source].sort().join("|"))??0;
+        const percent=count/(a.exclusive+a.shared+b.exclusive+b.shared-count)*100;
+        const button=element("button","duplicate-cell",dupValue("matrix-mode")==="percent"?percent.toFixed(1)+"%":number.format(count));
+        button.type="button";button.style.backgroundColor=`rgba(35,110,180,${0.04+0.38*count/max})`;
+        button.title=`${dupName(a.source)} and ${dupName(b.source)}: ${count} shared puzzles`;
+        button.disabled=count===0;
+        button.addEventListener("click",()=>{byId("dup-source").value=a.source;byId("dup-other").value=b.source;byId("dup-match").value="exact";byId("dup-search").value="";loadDuplicateGroups();byId("dup-groups").scrollIntoView?.({block:"start"});});
+        return button;
+    })]);
+    byId("dup-matrix").replaceChildren(list.length?duplicateTable(["Source",...list.map(s=>dupName(s.source))],rows):element("p","empty-state","No comparable source entries."));
+}
+async function loadDuplicateGroupMembers(group,detail,transformed,archived) {
+    const content=element("div","duplicate-members"),status=element("p","activity-note"),more=element("button","activity-button","More publications");
+    more.type="button";more.hidden=true;
+    detail.append(content,status,more);
+    let offset=0, busy=false;
+    async function load(){
+        if(busy||offset===null)return;
+        busy=true;more.disabled=true;status.textContent="Loading publications…";
+        try{
+            const params=new URLSearchParams({game:group.game,key:group.key,transformed:String(transformed),archived:String(archived),offset:String(offset)});
+            const response=await fetch("api/v2/dashboard/duplicates/members?"+params,{cache:"no-store"});
+            if(!response.ok)throw Error();
+            const data=await response.json();
+            for(const m of data.members){
+                const row=element("div","duplicate-publication");
+                const title=element("strong","",m.title||m.puzzleId);
+                row.append(title,element("p","activity-note",`${dupName(m.source)} · ${m.width}×${m.height} · ${m.active?"Active":m.playable?"Archived":"Unavailable"} · ${label(m.status)}`));
+                const translated=m.titleTranslations;
+                if(translated?.original===m.title)for(const [lang,value] of Object.entries(translated.values??{}))
+                    row.append(element("p","activity-note",`${lang.toUpperCase()}: ${value}`));
+                row.append(element("p","activity-note",`Source ID: ${m.sourceId} · First seen: ${m.firstSeen?historyClock.format(new Date(m.firstSeen*1000)):"Unknown"} · Content identified: ${m.detectedAt?historyClock.format(new Date(m.detectedAt*1000)):"Before tracking / unknown"}`));
+                if(m.url && /^https?:\/\//i.test(m.url)){const link=element("a","","Original publication");link.href=m.url;link.target="_blank";link.rel="noopener noreferrer";row.append(link);}
+                content.append(row);
+            }
+            offset=data.next;more.hidden=offset===null;status.textContent="";
+        }catch{status.textContent="Unable to load publications. Retry below.";more.hidden=false;}
+        finally{busy=false;more.disabled=false;}
+    }
+    more.addEventListener("click",load);await load();
+}
+async function loadDuplicateGroups(more=false){
+    const token=++duplicates.groupToken, params=duplicateParams();
+    const transformed=dupValue("match")==="transformed";
+    params.set("transformed",String(transformed));
+    for(const name of ["source","other","search"])if(dupValue(name))params.set(name,dupValue(name));
+    if(more&&duplicates.cursor){params.set("afterGame",duplicates.cursor.game);params.set("afterKey",duplicates.cursor.key);}
+    const status=byId("dup-group-status"),target=byId("dup-groups");
+    status.textContent="Loading duplicate groups…";byId("dup-more").disabled=true;
+    try{
+        const response=await fetch("api/v2/dashboard/duplicates/groups?"+params,{cache:"no-store"});
+        if(!response.ok)throw Error();
+        const data=await response.json();
+        if(token!==duplicates.groupToken)return;
+        if(!more)target.replaceChildren();
+        for(const group of data.groups){
+            const detail=element("details","activity-group");
+            detail.append(element("summary","",`${gameName(group.game)} · ${group.title||group.key} · ${group.width}×${group.height} · ${group.entries} publications · ${group.sources} sources${transformed?" · "+group.exactVariants+" orientations":""}`));
+            let opened=false;detail.addEventListener("toggle",()=>{if(detail.open&&!opened){opened=true;loadDuplicateGroupMembers(group,detail,transformed,dupValue("archived")!=="false");}});
+            target.append(detail);
+        }
+        duplicates.cursor=data.next;byId("dup-more").hidden=!data.next;
+        status.textContent=data.groups.length?"Expand a group to view its publications and match details.":"No matching groups.";
+    }catch{if(token===duplicates.groupToken)status.textContent="Could not load duplicate groups. Retry search.";}
+    finally{if(token===duplicates.groupToken)byId("dup-more").disabled=false;}
+}
+function renderDuplicateHistory(){
+    const groups=new Map();
+    for(const r of duplicates.days){
+        const date=new Date(r.day+"T12:00:00Z");
+        const day=dupValue("history-mode")==="weekly"?shiftDay(r.day,-((date.getUTCDay()+6)%7)):r.day;
+        const g=groups.get(day)??{unique:0,duplicates:0,transformed:0};
+        for(const k of Object.keys(g))g[k]+=r[k];
+        groups.set(day,g);
+    }
+    const max=Math.max(1,...[...groups.values()].map(g=>g.unique+g.duplicates+g.transformed));
+    const rows=[...groups].reverse().map(([day,g])=>{
+        const chart=element("div","duplicate-bar");
+        for(const [k,cls] of [["unique","dup-exclusive"],["duplicates","dup-shared"],["transformed","dup-transformed"]]){
+            const bar=element("span",cls);bar.style.width=(g[k]/max*100)+"%";chart.append(bar);
+        }
+        return [day,number.format(g.unique),number.format(g.duplicates),number.format(g.transformed),chart];
+    });
+    byId("dup-history").replaceChildren(rows.length?duplicateTable(["Period","New exact","Exact duplicates","Transformed","Discoveries"],rows):element("p","empty-state","No discoveries recorded for this period."));
+}
+async function loadDuplicateHistory(){
+    const token=++duplicates.historyToken, to=localDay(), params=new URLSearchParams({from:shiftDay(to,-Number(dupValue("period")||30)+1),to,timeZone:activityZone});
+    for(const name of ["game","source"])if(dupValue(name))params.set(name,dupValue(name));
+    try{
+        const response=await fetch("api/v2/dashboard/duplicates/history?"+params,{cache:"no-store"});
+        if(!response.ok)throw Error();
+        const days=await response.json();if(token!==duplicates.historyToken)return;duplicates.days=days;renderDuplicateHistory();
+    }catch{if(token===duplicates.historyToken)byId("dup-history").replaceChildren(element("p","notice","Could not load discovery history."));}
+}
+async function loadDuplicates(){
+    const token=++duplicates.token,error=byId("dup-error");
+    byId("dup-refresh").disabled=true;
+    try{
+        const response=await fetch("api/v2/dashboard/duplicates?"+duplicateParams(),{cache:"no-store"});
+        if(!response.ok)throw Error();
+        const data=await response.json();if(token!==duplicates.token)return;
+        duplicates.overview=data;duplicates.loaded=true;error.hidden=true;renderDuplicateOverview();
+        void loadDuplicateGroups();void loadDuplicateHistory();
+    }catch{if(token===duplicates.token){error.hidden=false;error.textContent="Could not load duplicate statistics. Retry refresh.";}}
+    finally{if(token===duplicates.token)byId("dup-refresh").disabled=false;}
+}
+for(const game of games)byId("dup-game").append(new Option(game.name,game.id));
+function markDuplicateTab(){
+    const active=location.hash==="#duplicates";
+    byId("duplicates").hidden=!active;
+    // Keep the dashboard's original sections intact and hide them only in the
+    // dedicated duplicate view. The normal polling state is not reset.
+    for(const section of document.querySelectorAll("main.dashboard > section:not(#duplicates), main.dashboard > .metrics, main.dashboard > .workspace"))section.hidden=active;
+    if(active&&!duplicates.loaded&&!byId("dup-refresh").disabled)void loadDuplicates();
+}
+window.addEventListener("hashchange",markDuplicateTab);
+byId("dup-refresh").addEventListener("click",loadDuplicates);
+for(const id of ["game","archived"])byId("dup-"+id).addEventListener("change",loadDuplicates);
+byId("dup-matrix-mode").addEventListener("change",renderDuplicateMatrix);
+for(const id of ["match","source","other"])byId("dup-"+id).addEventListener("change",()=>{loadDuplicateGroups();if(id==="source")loadDuplicateHistory();});
+byId("dup-find").addEventListener("click",()=>loadDuplicateGroups());
+byId("dup-search").addEventListener("keydown",event=>{if(event.key==="Enter")loadDuplicateGroups();});
+byId("dup-more").addEventListener("click",()=>loadDuplicateGroups(true));
+byId("dup-period").addEventListener("change",loadDuplicateHistory);
+byId("dup-history-mode").addEventListener("change",renderDuplicateHistory);
+markDuplicateTab();
+
 markPage();
 refresh();
 

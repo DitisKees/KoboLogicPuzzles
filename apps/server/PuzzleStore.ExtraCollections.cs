@@ -9,7 +9,9 @@ public sealed partial class PuzzleStore
     internal bool SaveCollectionNonogram(NonogramPuzzleDefinition puzzle)
     {
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO nonogram_collection_puzzles (id, source, width, height, definition)
             VALUES ($id, $source, $width, $height, $definition) ON CONFLICT(id) DO NOTHING
@@ -19,7 +21,10 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$width", puzzle.Width);
         command.Parameters.AddWithValue("$height", puzzle.Height);
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(puzzle, Json));
-        return command.ExecuteNonQuery() == 1;
+        var added = command.ExecuteNonQuery() != 0;
+        if (!added) RememberDuplicatePublication(command, puzzle.Id, puzzle.Metadata?.Source, puzzle.Metadata?.SourceId, puzzle.Title, puzzle.Metadata?.SourceUrl);
+        transaction.Commit();
+        return added;
     }
 
     internal NonogramPuzzleDefinition? FindCollectionNonogram(string id, bool unstartedOnly = false)
