@@ -10,13 +10,13 @@ public sealed partial class PuzzleStore
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT c.id, c.title, c.author, c.width, c.height, m.metadata,
-                json_extract(p.definition, '$.metadata'), s.completed,
+                json_extract(p.definition, '$.metadata'), s.completed, c.active,
                 'nonogram-webpbn-' || c.id AS sort_id, 'webpbn' AS sort_source
             FROM catalog c
             LEFT JOIN puzzle_metadata m ON m.id = c.id
             LEFT JOIN puzzles p ON p.id = c.id
             LEFT JOIN progress_revisions s ON s.progress_key = p.progress_key
-            WHERE ($before IS NULL OR c.id < $before)
+            WHERE (c.active = 1 OR p.id IS NOT NULL) AND ($before IS NULL OR c.id < $before)
                 AND ($width IS NULL OR c.width IN (SELECT value FROM json_each($width)))
                 AND ($height IS NULL OR c.height IN (SELECT value FROM json_each($height)))
                 AND ($unstarted = 0 OR s.puzzle_id IS NULL)
@@ -44,7 +44,7 @@ public sealed partial class PuzzleStore
             var metadata = MergeMetadata(ReadMetadata(reader, 5), ReadMetadata(reader, 6));
             summaries.Add(WithCatalogOrder(new GamePuzzleSummary(PuzzleId.FromWebPbn(reader.GetInt32(0)).Value, "nonogram",
                 reader.GetInt32(3), reader.GetInt32(4), GamePuzzleSummary.PlayStatus(reader.IsDBNull(7) ? null : reader.GetBoolean(7)),
-                metadata, reader.GetString(1), reader.GetString(2)), reader, filter));
+                metadata, reader.GetString(1), reader.GetString(2)) { SourceAvailability = reader.GetBoolean(8) ? null : "archived" }, reader, filter));
         }
         return summaries;
     }

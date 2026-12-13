@@ -33,7 +33,7 @@ public sealed partial class PuzzleStore
                 count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.completed = 1)
             FROM fill_a_pix_puzzles p LEFT JOIN progress_revisions s
                 ON s.progress_key = 'fill-a-pix:' || coalesce(p.content_key, p.id)
-            WHERE p.active = 1
+            WHERE p.active = 1 OR p.definition IS NOT NULL
             UNION ALL
             SELECT 'slitherlink', count(DISTINCT coalesce(p.content_key, p.id)),
                 count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.completed = 1)
@@ -56,6 +56,7 @@ public sealed partial class PuzzleStore
                 count(*) FILTER (WHERE s.completed = 1), 'collection'
                 FROM catalog p LEFT JOIN puzzles d ON d.id = p.id
                 LEFT JOIN progress_revisions s ON s.progress_key = d.progress_key
+                WHERE p.active = 1 OR d.id IS NOT NULL
             UNION ALL
             SELECT 'nonogram', p.source, min(json_extract(p.definition, '$.metadata.sourceName')),
                 count(*), count(*) - count(s.puzzle_id), count(*) FILTER (WHERE s.completed = 1), 'collection'
@@ -78,7 +79,7 @@ public sealed partial class PuzzleStore
                 count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.puzzle_id IS NULL),
                 count(DISTINCT coalesce(p.content_key, p.id)) FILTER (WHERE s.completed = 1), 'collection'
                 FROM fill_a_pix_puzzles p LEFT JOIN progress_revisions s ON s.progress_key = 'fill-a-pix:' || coalesce(p.content_key, p.id)
-                WHERE p.active = 1 GROUP BY p.source
+                WHERE p.active = 1 OR p.definition IS NOT NULL GROUP BY p.source
             UNION ALL
             SELECT 'slitherlink', p.source, min(p.source_name), count(DISTINCT p.content_key),
                 count(DISTINCT p.content_key) FILTER (WHERE s.puzzle_id IS NULL),

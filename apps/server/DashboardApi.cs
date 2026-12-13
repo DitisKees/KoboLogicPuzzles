@@ -41,6 +41,31 @@ internal static class DashboardApi
             var page = rows.Take(pageSize).ToArray();
             return Results.Ok(new { Puzzles = page, Next = rows.Count > pageSize ? (long?)page[^1].Sequence : null });
         });
+        app.MapGet("/api/v2/dashboard/history", (HttpContext context, PuzzleStore store, RefreshActivity activity,
+            DateOnly from, DateOnly to, string? timeZone, string? game, string? source, string? status, string? kind, long? before) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var zone = FindZone(timeZone);
+            if (zone is null || !ValidRange(from, to) || before <= 0 ||
+                game?.Length > 80 || source?.Length > 200 || status?.Length > 40 || kind is not ("catalog" or "refresh"))
+                return Results.BadRequest("Invalid history filter.");
+            var start = PuzzleStore.ArrivalMidnight(from, zone);
+            var end = PuzzleStore.ArrivalMidnight(to.AddDays(1), zone);
+            const int pageSize = 50;
+            if (kind == "refresh")
+            {
+                var rows = store.ReadRefreshHistory(start, end, game, source, status, before, pageSize + 1, activity.Snapshot());
+                var page = rows.Take(pageSize).ToArray();
+                return Results.Ok(new { Rows = page, Next = rows.Count > pageSize ? (long?)page[^1].Sequence : null });
+            }
+            else
+            {
+                var rows = store.ReadCatalogHistory(start, end, game, source, status, before, pageSize + 1);
+                var page = rows.Take(pageSize).ToArray();
+                var days = before is null ? store.ReadCatalogHistoryDays(from, to, zone, game, source, status) : null;
+                return Results.Ok(new { Rows = page, Days = days, Next = rows.Count > pageSize ? (long?)page[^1].Sequence : null });
+            }
+        });
         app.MapGet("/api/v2/dashboard", (HttpContext context, PuzzleStore store, HashiInventory hashi,
             SlitherlinkInventory slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, LinkAPixCollections links,
             AkariGeneration akari, PuzzleTeamCollections puzzleTeam, DashboardRefreshes refreshes, TimeProvider time, TitleTranslationOptions translations) =>
@@ -53,6 +78,7 @@ internal static class DashboardApi
             return new
             {
                 Catalog = catalog,
+                Availability = store.ReadCatalogAvailability(),
                 Hashi = hashi.GetStatus(),
                 Slitherlink = slitherlink.GetStatus(),
                 Nurikabe = nurikabe.GetStatus(),

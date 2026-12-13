@@ -65,7 +65,7 @@ public sealed class PuzzleLibrary(PuzzleStore store, WebPbnClient webPbn, WebPbn
         var cached = store.FindPuzzle(id);
         if (cached is not null)
         {
-            if (includeSolution && cached.Solution is null)
+            if (includeSolution && cached.Solution is null && !store.IsArchivedNonogram(id))
             {
                 var refreshed = await webPbn.FetchAsync(id, cancellationToken);
                 if (refreshed?.Solution is { } solution && refreshed.Width == cached.Width &&

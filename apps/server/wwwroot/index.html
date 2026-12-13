@@ -23,6 +23,7 @@
             <a href="#generation"><span class="nav-icon generation-icon" aria-hidden="true"></span>Generation</a>
             <a href="#catalog"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Catalog</a>
             <a href="#translations"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Translations</a>
+            <a href="#history"><span class="nav-icon catalog-icon" aria-hidden="true"></span>History</a>
             <a href="#refreshes"><span class="nav-icon refresh-icon" aria-hidden="true"></span>Refreshes</a>
         </nav>
     </aside>
@@ -161,6 +162,27 @@
             <div id="translation-content" class="catalog-grid">
                 <p class="empty-state">Loading translation status…</p>
             </div>
+        </section>
+
+        <section class="panel" id="history" aria-labelledby="history-title">
+            <header class="panel-heading"><h2 id="history-title">Catalog &amp; refresh history</h2></header>
+            <p class="activity-note">Recorded from this upgrade onward. Missing entries are only archived after a completed authoritative snapshot; cached puzzles remain playable. Refresh attempts are retained for 180 days.</p>
+            <div id="history-availability" class="activity-note"></div>
+            <div class="activity-filters">
+                <label>History <select id="history-kind"><option value="catalog">Catalog changes</option><option value="refresh">Refresh attempts</option></select></label>
+                <label>From <input type="date" id="history-from"></label>
+                <label>To <input type="date" id="history-to"></label>
+                <label>Game <select id="history-game"><option value="">All games</option></select></label>
+                <label>Source <select id="history-source"><option value="">All sources</option></select></label>
+                <label>Status <select id="history-status"><option value="">All statuses</option></select></label>
+                <label>Summary <select id="history-group"><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+            </div>
+            <p id="history-summary" class="activity-note" role="status"></p>
+            <div id="history-days" class="activity-feed"></div>
+            <div id="history-rows" class="activity-feed"></div>
+            <p id="history-error" class="notice" hidden role="status"></p>
+            <button type="button" class="activity-button" id="history-load">Load history</button>
+            <button type="button" class="activity-button" id="history-more" hidden>Show more</button>
         </section>
 
         <section class="panel refresh-panel" id="refreshes" aria-labelledby="refresh-title">
