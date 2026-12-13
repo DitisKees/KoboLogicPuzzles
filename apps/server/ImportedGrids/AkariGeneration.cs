@@ -8,7 +8,7 @@ internal sealed class AkariGeneration(PuzzleStore store, IConfiguration config, 
 {
     internal const string Source = "tatham";
     internal const string SourceName = "Simon Tatham's Light Up";
-    internal const string Version = "616da16f25da428ccda805536209095bd062676e";
+    internal const string Version = TathamUpstream.Version;
     internal const string SourceUrl = "https://www.chiark.greenend.org.uk/~sgtatham/puzzles/js/lightup.html";
     internal static readonly int[] Sizes = [25, 30, 35, 40, 45, 50];
     internal static readonly string[] Difficulties = ["easy", "medium", "hard"];

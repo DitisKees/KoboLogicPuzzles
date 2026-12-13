@@ -18,6 +18,7 @@
         </a>
         <nav class="navigation" aria-label="Dashboard sections">
             <a href="#overview" aria-current="location"><span class="nav-icon overview-icon" aria-hidden="true"></span>Overview</a>
+            <a href="#activity"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Catalog activity</a>
             <a href="#inventory"><span class="nav-icon inventory-icon" aria-hidden="true"></span>Inventory</a>
             <a href="#generation"><span class="nav-icon generation-icon" aria-hidden="true"></span>Generation</a>
             <a href="#catalog"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Catalog</a>
@@ -62,6 +63,28 @@
                 <p class="metric-detail" id="worker-detail">Generator status</p>
             </article>
         </div>
+
+        <section class="panel" id="activity" aria-labelledby="activity-title">
+            <header class="panel-heading"><h2 id="activity-title">Catalog activity</h2></header>
+            <p class="activity-note">First-seen entries still in the catalog, using your local dates. Older entries without recorded dates are excluded. Entries from different publishers can represent the same puzzle; source attribution is current, not historical.</p>
+            <div class="activity-counters" id="activity-counters" aria-label="Recent additions"></div>
+            <div class="activity-filters">
+                <label>Period <select id="activity-period"><option value="1">Today</option><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom</option></select></label>
+                <label id="activity-from-label" hidden>From <input type="date" id="activity-from"></label>
+                <label id="activity-to-label" hidden>To <input type="date" id="activity-to"></label>
+                <label>Game <select id="activity-game"><option value="">All games</option></select></label>
+                <label>Source <select id="activity-source"><option value="">All sources</option></select></label>
+                <label>Origin <select id="activity-kind"><option value="">All origins</option><option value="collection">Imported / bundled</option><option value="generated">Generated</option></select></label>
+                <label>Chart <select id="activity-chart-mode"><option value="daily">Daily</option><option value="cumulative">Cumulative</option></select></label>
+                <label>Group by <select id="activity-group"><option value="source">Source</option><option value="game">Game</option></select></label>
+            </div>
+            <p class="notice" id="activity-error" hidden role="status"></p>
+            <div id="activity-chart" class="activity-chart" aria-label="Catalog additions by day"></div>
+            <h3>Recent additions</h3>
+            <p id="activity-result" class="activity-note" role="status">Loading arrivals…</p>
+            <div id="activity-feed" class="activity-feed"></div>
+            <button type="button" class="activity-button" id="activity-more" hidden>Show more groups</button>
+        </section>
 
         <div class="workspace">
             <section class="panel inventory-panel" id="inventory" aria-labelledby="inventory-title">
@@ -157,3 +180,4 @@
     </main>
 </body>
 </html>
+

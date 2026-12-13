@@ -95,7 +95,7 @@ internal sealed partial class LoopyGenerator(SlitherlinkOptions options)
             var puzzle = board.ToDefinition(bucket.Size, bucket.Size,
                 new(bucket.Tiling, Source, SourceName, 0, bucket.Difficulty,
                     "https://www.chiark.greenend.org.uk/~sgtatham/puzzles/js/loopy.html", "MIT", seed,
-                    compactLoop ? true : null));
+                    compactLoop ? true : null, GeneratorVersion: TathamUpstream.Version));
             budget.Token.ThrowIfCancellationRequested();
             return puzzle;
         }

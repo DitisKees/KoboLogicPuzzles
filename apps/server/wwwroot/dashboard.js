@@ -411,9 +411,13 @@ function renderCatalogSources(catalog) {
         summary.append(columns);
         const breakdown = element("dl", "sources catalog-source-breakdown");
         for (const row of [...source.games.values()].sort((a, b) => gameName(a.game).localeCompare(gameName(b.game)))) {
-            breakdown.append(element("dt", "", gameName(row.game)),
-                element("dd", "", `${number.format(row.solved)}/${number.format(row.total)}`));
+            const value = element("dd", "", `${number.format(row.solved)}/${number.format(row.total)}`);
+            const additions = arrivalCounts(row.game, source.key);
+            if (additions) value.append(additions);
+            breakdown.append(element("dt", "", gameName(row.game)), value);
         }
+        const additions = arrivalCounts("", source.key);
+        if (additions) columns.append(additions);
         group.append(summary, breakdown);
         return group;
     });
@@ -438,12 +442,16 @@ function renderCatalog(catalog, linkAPix, importedGrids, contentKeyCounts) {
         card.append(element("h3", "", name),
             element("p", "catalog-card-total", number.format(total)),
             element("p", "catalog-card-detail", `${number.format(solved)} solved`));
+        const additions = arrivalCounts(id, "");
+        if (additions) card.append(additions);
         if (sources.length > 0) {
             const breakdown = element("dl", "sources");
             for (const source of sources) {
                 const name = sourceName(source);
-                breakdown.append(element("dt", "", name),
-                    element("dd", "", `${number.format(source.solved)}/${number.format(source.total)}`));
+                const value = element("dd", "", `${number.format(source.solved)}/${number.format(source.total)}`);
+                const additions = arrivalCounts(id, source.sourceKind + "/" + catalogPublisher(source.source, source.sourceKind));
+                if (additions) value.append(additions);
+                breakdown.append(element("dt", "", name), value);
             }
             card.append(breakdown);
         }
@@ -638,6 +646,7 @@ async function refresh() {
         renderCatalog(data.catalog, data.linkAPix, data.importedGrids, data.distinctCatalog);
         renderRefreshes(data.refreshes);
         renderTranslations(data.titleTranslations);
+        void refreshActivity();
         connection.dataset.state = "online";
         byId("connection-label").textContent = "Server connected";
         byId("updated").textContent = `Updated ${clock.format(new Date(data.sampledAt))} · Refreshes every 30 seconds`;
@@ -761,5 +770,248 @@ document.addEventListener("visibilitychange", () => {
 });
 setInterval(() => { if (!document.hidden) refresh(); }, refreshInterval);
 setInterval(() => { if (!document.hidden) updateElapsedTime(); }, 1_000);
+const activity = { days: [], summary: [], today: "", from: "", to: "", loaded: false, token: 0, groupLimit: 30, signature: "", groupNodes: new Map() };
+const activityZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+function localDay(date = new Date()) {
+    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+}
+function shiftDay(day, offset) {
+    const date = new Date(day + "T12:00:00Z");
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.toISOString().slice(0, 10);
+}
+function activitySourceKey(row) { return row.sourceKind + "/" + row.source; }
+function activityTotal(rows) { return rows.reduce((total, row) => total + row.count, 0); }
+function activityDateRange() {
+    const period = byId("activity-period").value || "30";
+    const custom = period === "custom";
+    byId("activity-from-label").hidden = !custom;
+    byId("activity-to-label").hidden = !custom;
+    const today = localDay();
+    if (!custom) {
+        byId("activity-from").value = shiftDay(today, 1 - Number(period));
+        byId("activity-to").value = today;
+    }
+    return [byId("activity-from").value, byId("activity-to").value];
+}
+function activityButton(text, handler) {
+    const button = element("button", "activity-button", text);
+    button.type = "button";
+    button.addEventListener("click", handler);
+    return button;
+}
+function drillActivity(game, source, days, end = activity.today || localDay()) {
+    byId("activity-period").value = end === localDay() ? String(days) : "custom";
+    byId("activity-from").value = shiftDay(end, 1 - days);
+    byId("activity-to").value = end;
+    byId("activity-game").value = game;
+    byId("activity-source").value = source;
+    byId("activity-kind").value = "";
+    activity.groupLimit = 30;
+    location.hash = "#activity";
+    refreshActivity();
+}
+function arrivalCounts(game, source) {
+    if (!activity.loaded) return null;
+    const rows = activity.summary.filter(row => (!game || row.game === game) && (!source || activitySourceKey(row) === source));
+    const today = activityTotal(rows.filter(row => row.day === activity.today));
+    const week = activityTotal(rows.filter(row => row.day >= shiftDay(activity.today, -6)));
+    const block = element("span", "arrival-counts");
+    block.append(activityButton("+" + number.format(today) + " today", () => drillActivity(game, source, 1)),
+        activityButton("+" + number.format(week) + " / 7d", () => drillActivity(game, source, 7)));
+    return block;
+}
+function renderActivityCounters() {
+    const target = byId("activity-counters");
+    const counts = [
+        ["Today", 1, activity.today], ["Yesterday", 1, shiftDay(activity.today, -1)],
+        ["Last 7 days", 7, activity.today], ["Last 30 days", 30, activity.today],
+    ];
+    target.replaceChildren(...counts.map(([name, days, end]) => {
+        const count = activityTotal(activity.summary.filter(row => row.day >= shiftDay(end, 1 - days) && row.day <= end));
+        const button = activityButton("", () => drillActivity("", "", days, end));
+        button.append(element("span", "", name), element("strong", "", "+" + number.format(count)));
+        return button;
+    }));
+}
+function activityOptions() {
+    const select = byId("activity-source");
+    const selected = select.value;
+    const sources = new Map();
+    for (const source of catalogSources(state.data?.catalog ?? [])) sources.set(source.key, source.name + (source.kind === "generated" ? " (generator)" : ""));
+    for (const row of [...activity.days, ...activity.summary]) if (!sources.has(activitySourceKey(row)))
+        sources.set(activitySourceKey(row), row.sourceName + (row.sourceKind === "generated" ? " (generator)" : ""));
+    const options = [new Option("All sources", "")];
+    for (const [key, name] of [...sources].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]))) options.push(new Option(name, key));
+    select.replaceChildren(...options);
+    select.value = sources.has(selected) ? selected : "";
+}
+function filteredActivity() {
+    const game = byId("activity-game").value, source = byId("activity-source").value, kind = byId("activity-kind").value;
+    return activity.days.filter(row => (!game || row.game === game) && (!source || activitySourceKey(row) === source) && (!kind || row.sourceKind === kind));
+}
+const activityColors = ["#245987", "#26866d", "#be7529", "#8b5ba1", "#ba5259", "#40879c", "#747c35", "#5768b3", "#9d704d", "#687987"];
+function renderActivityChart(rows) {
+    const groupBy = byId("activity-group").value || "source";
+    const cumulative = byId("activity-chart-mode").value === "cumulative";
+    const groups = new Map();
+    const dates = [];
+    const keyOf = row => groupBy === "game" ? row.game : activitySourceKey(row);
+    for (const row of rows) groups.set(keyOf(row), groupBy === "game" ? gameName(row.game) : row.sourceName + (row.sourceKind === "generated" ? " (generator)" : ""));
+    const keys = [...groups.keys()].sort((a, b) => groups.get(a).localeCompare(groups.get(b)) || a.localeCompare(b));
+    const byDay = new Map();
+    for (const row of rows) {
+        const day = byDay.get(row.day) ?? new Map();
+        const key = keyOf(row);
+        day.set(key, (day.get(key) ?? 0) + row.count);
+        byDay.set(row.day, day);
+    }
+    const running = new Map();
+    for (let day = activity.from; day <= activity.to; day = shiftDay(day, 1)) {
+        const values = keys.map(key => {
+            const count = byDay.get(day)?.get(key) ?? 0;
+            running.set(key, (running.get(key) ?? 0) + count);
+            return cumulative ? running.get(key) : count;
+        });
+        dates.push({day, values, total: values.reduce((a,b) => a+b, 0)});
+    }
+    const target = byId("activity-chart");
+    if (!rows.length) {
+        target.replaceChildren(element("p", "empty-state", "No recorded additions for this selection."));
+        return;
+    }
+    const max = Math.max(1, ...dates.map(day => day.total));
+    const wrap = element("div", "activity-chart-scroll");
+    const bars = element("div", "activity-bars");
+    const colors = keys.map((_, i) => activityColors[i % activityColors.length]);
+    for (const date of dates) {
+        const column = element("div", "activity-column");
+        const track = element("div", "activity-track");
+        track.title = date.day + ": " + number.format(date.total) + "\n" + keys.map((key, i) => date.values[i] ? groups.get(key) + ": " + number.format(date.values[i]) : "").filter(Boolean).join("\n");
+        track.setAttribute("aria-label", track.title);
+        track.setAttribute("role", "img");
+        for (let i = 0; i < keys.length; i++) if (date.values[i]) {
+            const segment = element("span", "activity-segment");
+            segment.style.height = (date.values[i] / max * 100) + "%";
+            segment.style.backgroundColor = colors[i];
+            track.append(segment);
+        }
+        column.append(element("span", "activity-bar-value", number.format(date.total)), track, element("span", "activity-bar-date", date.day.slice(5)));
+        bars.append(column);
+    }
+    wrap.append(bars);
+    const legend = element("div", "activity-legend");
+    keys.forEach((key, i) => {
+        const item = element("span");
+        const swatch = element("i");
+        swatch.style.backgroundColor = colors[i];
+        item.append(swatch, element("span", "", groups.get(key)));
+        legend.append(item);
+    });
+    target.replaceChildren(element("p", "activity-note", (cumulative ? "Cumulative additions within selected period" : "Daily additions") + " · " + number.format(activityTotal(rows)) + " entries"), wrap, legend);
+}
+function renderArrivalPuzzle(row) {
+    const item = element("li");
+    const language = (typeof navigator !== "undefined" ? navigator.language : "en").split("-")[0];
+    const title = row.titleTranslations?.values?.[language] ?? row.titleTranslations?.values?.en ?? row.title ?? row.id;
+    item.append(element("strong", "", title));
+    if (row.title && row.title !== title) item.append(element("small", "", row.title));
+    item.append(element("small", "", [refreshDate.format(new Date(row.firstSeen * 1000)), row.width + " × " + row.height,
+        row.difficulty, row.solvability, row.tiling].filter(Boolean).join(" · ")));
+    if (row.sourceUrl) {
+        try {
+            const url = new URL(row.sourceUrl);
+            if (url.protocol === "https:" || url.protocol === "http:") {
+                const link = element("a", "", "Original puzzle");
+                link.href = url.href; link.target = "_blank"; link.rel = "noopener noreferrer";
+                item.append(link);
+            }
+        } catch { /* Invalid source URL; leave it out. */ }
+    }
+    return item;
+}
+function arrivalGroup(row) {
+    const details = element("details", "activity-entry");
+    const title = element("summary", "", row.day + " · " + row.sourceName + " · " + gameName(row.game) + " · +" + number.format(row.count) + (row.sourceKind === "generated" ? " (generated)" : ""));
+    const list = element("ul", "activity-puzzles");
+    const status = element("p", "activity-note");
+    let next = null, loaded = false, pending = false;
+    const more = activityButton("Load more puzzles", load);
+    more.hidden = true;
+    async function load() {
+        if (pending) return;
+        pending = true; more.disabled = true; status.textContent = "Loading puzzles…";
+        try {
+            const params = new URLSearchParams({day: row.day, game: row.game, source: row.source, kind: row.sourceKind, timeZone: activityZone});
+            if (next !== null) params.set("before", String(next));
+            const response = await fetch("api/v2/dashboard/activity/puzzles?" + params, {cache: "no-store"});
+            if (!response.ok) throw new Error("Request failed");
+            const data = await response.json();
+            list.append(...data.puzzles.map(renderArrivalPuzzle));
+            next = data.next; loaded = true;
+            status.textContent = data.puzzles.length ? "" : "No available entries remain in this group.";
+            more.hidden = next === null;
+        } catch {
+            status.textContent = "Could not load puzzles. Please retry.";
+            more.hidden = false;
+        } finally { pending = false; more.disabled = false; }
+    }
+    details.addEventListener("toggle", () => { if (details.open && !loaded) load(); });
+    details.append(title, list, status, more);
+    return details;
+}
+function renderActivity() {
+    if (!activity.loaded) return;
+    const rows = filteredActivity();
+    renderActivityChart(rows);
+    const sorted = [...rows].sort((a, b) => b.day.localeCompare(a.day) || a.sourceName.localeCompare(b.sourceName) || gameName(a.game).localeCompare(gameName(b.game)) || a.sourceKind.localeCompare(b.sourceKind));
+    byId("activity-result").textContent = number.format(activityTotal(rows)) + " entries · " + number.format(sorted.length) + " groups";
+    const visible = sorted.slice(0, activity.groupLimit);
+    const signature = JSON.stringify(visible);
+    // Keep expanded groups and loaded pages intact across ordinary polling.
+    if (activity.signature !== signature) {
+        const target = byId("activity-feed");
+        const nodes = new Map();
+        for (const row of visible) {
+            const key = JSON.stringify(row);
+            nodes.set(key, activity.groupNodes.get(key) ?? arrivalGroup(row));
+        }
+        target.replaceChildren(...nodes.values());
+        activity.groupNodes = nodes;
+        activity.signature = signature;
+    }
+    byId("activity-more").hidden = sorted.length <= activity.groupLimit;
+}
+async function refreshActivity() {
+    const [from, to] = activityDateRange();
+    const error = byId("activity-error");
+    const token = ++activity.token;
+    if (!from || !to || from > to || (Date.parse(to) - Date.parse(from)) / 86400000 >= 366) {
+        error.textContent = "Select a valid date range of at most 366 days."; error.hidden = false; return;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+        const params = new URLSearchParams({from, to, timeZone: activityZone});
+        const response = await fetch("api/v2/dashboard/activity?" + params, {cache: "no-store", signal: controller.signal});
+        if (!response.ok) throw new Error("Request failed");
+        const data = await response.json();
+        if (token !== activity.token) return;
+        Object.assign(activity, {days: data.days, summary: data.summary, today: data.today, from, to, loaded: true});
+        error.hidden = true;
+        activityOptions(); renderActivityCounters(); renderActivity();
+        if (state.data) renderCatalog(state.data.catalog, state.data.linkAPix, state.data.importedGrids, state.data.distinctCatalog);
+    } catch {
+        if (token !== activity.token) return;
+        error.textContent = activity.loaded ? "Could not refresh additions; showing the previous successful period." : "Catalog activity unavailable. Refresh to retry.";
+        error.hidden = false;
+    } finally { clearTimeout(timeout); }
+}
+for (const game of games) byId("activity-game").append(new Option(game.name, game.id));
+for (const id of ["activity-period", "activity-from", "activity-to"]) byId(id).addEventListener("change", () => { activity.groupLimit = 30; refreshActivity(); });
+for (const id of ["activity-game", "activity-source", "activity-kind", "activity-group", "activity-chart-mode"]) byId(id).addEventListener("change", () => { activity.groupLimit = 30; renderActivity(); });
+byId("activity-more").addEventListener("click", () => { activity.groupLimit += 30; renderActivity(); });
+
 markPage();
 refresh();
+

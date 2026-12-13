@@ -1,6 +1,6 @@
 # Hashi generation and validation
 
-The server image builds a small native wrapper around Simon Tatham’s Bridges engine. C# checks the exported solution, proves uniqueness, and rates puzzles from a separate deduction trace. The Docker build pins upstream commit `616da16f25da428ccda805536209095bd062676e`, verifies each compiled upstream source against its SHA-256 digest, and includes the upstream MIT notice beside `/app/hashi/bridgegen`. [Upstream project](https://www.chiark.greenend.org.uk/~sgtatham/puzzles/) · [Build checksums](Native/upstream.sha256)
+The server image builds a small native wrapper around Simon Tatham’s Bridges engine. C# checks the exported solution, proves uniqueness, and rates puzzles from a separate deduction trace. The Docker build uses the shared [pinned upstream release `20261129.8291b01`](../Native/README.md), verifies each compiled upstream source against its SHA-256 digest, and includes the upstream MIT notice beside `/app/hashi/bridgegen`. [Upstream project](https://www.chiark.greenend.org.uk/~sgtatham/puzzles/) · [Build checksums](Native/upstream.sha256)
 
 ## Exact validation and rating
 

@@ -4,13 +4,12 @@ The server generates both games locally and can import independently verified bo
 
 ## Generation
 
-The Docker image contains the Tents executable and enables both workers. For a local .NET checkout, Battleships needs only .NET. Build the native Tents helper on Linux with the same MIT-licensed revision and wrapper as Docker.
+The Docker image contains the Tents executable and enables both workers. For a local .NET checkout, Battleships needs only .NET. Build the native Tents helper on Linux with the same [MIT-licensed release and wrapper as Docker](../Native/README.md).
 
 ```sh
 project="$PWD"
 source_dir="$(mktemp -d)"
-git clone --no-checkout --single-branch --branch main --no-tags https://git.tartarus.org/simon/puzzles.git "$source_dir"
-git -C "$source_dir" checkout --detach 616da16f25da428ccda805536209095bd062676e
+sh "$project/apps/server/extract-puzzles.sh" "$source_dir"
 (
   cd "$source_dir"
   sha256sum --strict --check "$project/apps/server/Placement/Native/upstream.sha256"

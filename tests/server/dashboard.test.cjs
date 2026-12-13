@@ -245,3 +245,22 @@ test("translation status shows distinct titles, pending work and scheduled retri
     run("renderTranslations({enabled:false})");
     assert.match(text(content), /disabled/);
 });
+
+
+test("catalog additions count local calendar periods and apply source filters", () => {
+    const { byId, run, context } = loadDashboard();
+    context.arrivals = [
+        {day: "2026-12-13", game: "nonogram", source: "webpbn", sourceName: "WebPBN", sourceKind: "collection", count: 4},
+        {day: "2026-12-12", game: "hashi", source: "bridges", sourceName: "Bridges", sourceKind: "generated", count: 2},
+        {day: "2026-12-01", game: "nonogram", source: "webpbn", sourceName: "WebPBN", sourceKind: "collection", count: 8},
+    ];
+    run('Object.assign(activity, {loaded: true, today: "2026-12-13", summary: arrivals, days: arrivals, from: "2026-12-01", to: "2026-12-13"}); renderActivityCounters()');
+    const counters = byId("activity-counters").children.map(text);
+    assert.match(counters[0], /Today.*\+4/);
+    assert.match(counters[1], /Yesterday.*\+2/);
+    assert.match(counters[2], /Last 7 days.*\+6/);
+    assert.match(counters[3], /Last 30 days.*\+14/);
+    byId("activity-kind").value = "generated";
+    assert.equal(run("activityTotal(filteredActivity())"), 2);
+    assert.match(text(run('arrivalCounts("nonogram", "collection/webpbn")')), /\+4 today.*\+4 \/ 7d/);
+});
