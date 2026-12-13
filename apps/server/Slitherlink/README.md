@@ -1,6 +1,6 @@
 # Slitherlink generation and imports
 
-The server image builds the headless Loopy helper from the same pinned, MIT-licensed Simon Tatham source as Bridges. Loopy generates a candidate by removing clues while its deduction solver can still complete the board. The helper only exports a generated puzzle after the deductions produce a solution, and the server checks the exported loop and clues again. For imports, the server uses complete deductions when available and otherwise searches for up to two valid loops. It stores a solution only after verifying uniqueness. [Loopy source](https://sources.debian.org/src/sgt-puzzles/20250730.a7c7826-1/loopy.c/) · [Build checksums](Native/upstream.sha256)
+The server image builds the headless Loopy helper from the same [pinned, MIT-licensed Simon Tatham source as Bridges](../Native/README.md). Loopy generates a candidate by removing clues while its deduction solver can still complete the board. The helper only exports a generated puzzle after the deductions produce a solution, and the server checks the exported loop and clues again. For imports, the server uses complete deductions when available and otherwise searches for up to two valid loops. It stores a solution only after verifying uniqueness. [Upstream source](../Native/README.md) · [Build checksums](Native/upstream.sha256)
 
 ## Stock
 

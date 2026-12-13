@@ -1,11 +1,12 @@
 FROM debian:bookworm-slim AS puzzles-build
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl gcc git libc6-dev \
+    && apt-get install -y --no-install-recommends ca-certificates gcc git libc6-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
-# Download the pinned, checksummed source release (with mirror fallback).
-COPY fetch-puzzles.sh ./
-RUN sh fetch-puzzles.sh source
+# Extract the pinned, checksummed source archive from this checkout.
+COPY extract-puzzles.sh ./
+COPY Native/puzzles-20261129.8291b01.tar.gz ./Native/
+RUN sh extract-puzzles.sh source
 COPY Hashi/Native/bridgegen.c Hashi/Native/upstream.sha256 ./
 COPY Slitherlink/Native/loopgen.c Slitherlink/Native/upstream.sha256 ./slitherlink/
 COPY Placement/Native/tentsgen.c Placement/Native/upstream.sha256 Placement/Native/large-boards.patch ./tents/

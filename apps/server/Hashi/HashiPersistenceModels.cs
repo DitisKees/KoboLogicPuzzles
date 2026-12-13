@@ -5,7 +5,7 @@ namespace KoboLogicPuzzles.Server.Hashi;
 
 public sealed record HashiGenerationParameters(string Seed, int RequestedDensity, int Expansion, int UpstreamDifficulty)
 {
-    public const string BridgesRevision = "616da16f25da428ccda805536209095bd062676e";
+    public const string BridgesRevision = TathamUpstream.Version;
 
     public bool IsValid() => Seed is { Length: >= 1 and <= 64 } &&
         Seed.All(character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f')) &&

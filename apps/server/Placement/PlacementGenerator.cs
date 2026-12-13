@@ -5,7 +5,7 @@ namespace KoboLogicPuzzles.Server.Placement;
 
 internal sealed class PlacementGenerator
 {
-    internal const string TentsVersion = "616da16f25da428ccda805536209095bd062676e+kobo.1";
+    internal const string TentsVersion = TathamUpstream.Version + "+kobo.1";
     internal const string BattleshipsVersion = "1";
     internal const string Tatham = "tatham";
     internal const string Local = "kobo-logic-puzzles";
