@@ -195,7 +195,7 @@ public sealed partial class PuzzleStore
                          WHEN m.symmetry_key IS NOT NULL AND EXISTS(SELECT 1 FROM duplicate_discoveries d WHERE d.game=m.game AND d.symmetry_key=m.symmetry_key) THEN 'transformed'
                          ELSE 'unique' END
                 FROM duplicate_members m WHERE m.exact_key IS NOT NULL AND
-                """;
+            """;
         foreach(var (table,op,condition) in new[]{
             ("catalog_source_state","INSERT","m.puzzle_id=NEW.puzzle_id AND m.source=NEW.source AND m.source_id=NEW.source_id"),
             ("duplicate_boards","INSERT","m.puzzle_id=NEW.puzzle_id"),
