@@ -24,7 +24,8 @@ public sealed class CatalogRefreshWorker(
 
                 activity?.Begin("nonogram", "webpbn");
                 var count = await library.RefreshAsync(previous, stoppingToken);
-                activity?.Finish("nonogram", "webpbn");
+                if (count is { } total) activity?.Plan("nonogram", "webpbn", total);
+                activity?.Finish("nonogram", "webpbn", successful: count is not null);
                 if (count is not null)
                     logger.LogInformation("WebPBN catalog refreshed with {PuzzleCount} puzzles.", count);
             }

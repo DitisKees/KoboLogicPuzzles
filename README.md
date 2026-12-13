@@ -75,6 +75,11 @@ The seven added feeds verify and cache boards in small batches. To start a manua
 
 Open the home server address in a browser to see the dashboard. **Catalog** has By game and By source views. The source view shows stored puzzle and solved counts across games, identifies collections and generators, supports sorting by name or count, and expands to show the per-game breakdown. **Refreshes** shows source activity, scan checkpoints, last checks, publisher pauses, and the total catalog count for each publisher (limited to the selected game when filtered). Expand a publisher or filter by game. **Inventory** and **Generation** show stock against active targets and each generator’s current attempt and recent outcomes. Game and publisher lists are alphabetically ordered; sizes and difficulty tiers retain their natural progression. Inventory distinguishes empty targets from combinations without a target. Catalog totals deduplicate shared content keys, while individual publisher counts may overlap. The dashboard refreshes every 30 seconds while visible.
 
+**History** records committed catalog additions, new source attributions, removals, reactivations and content identity reconciliation. The catalog growth figures deduplicate known content keys; publisher entries with unknown content may initially count separately. Filter history by date, game, source and outcome, view daily/weekly summaries, or expand individual records. Refresh attempts are retained for 180 days; the committed catalog change ledger is retained indefinitely. The history starts on deployment, not at original publication.
+
+A successful complete WebPBN or Fill-a-Pix catalog scan can mark previously listed puzzles as archived. Cached definitions remain available in the v2 catalog with their IDs, ratings and progress intact. Entries without cached definitions are excluded until they reappear. Incremental or failed scans do not infer source removal. “Archived” means absent from the source catalog we scanned, not necessarily deleted from the publisher’s website (for example, configured filters can change).
+
+
 Generation activity and attempt counts cover the server session. Catalog and stock counts come from the database and survive a restart.
 
 ## Puzzle catalog and weekly refresh

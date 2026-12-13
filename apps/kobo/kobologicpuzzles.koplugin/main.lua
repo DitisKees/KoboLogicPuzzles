@@ -961,7 +961,7 @@ function LogicPuzzles:browse(beforeId, beforeSolved, orderCursor)
                 items[#items + 1] = {
                     text = Puzzle.title(puzzle, self.store.settings.titleLanguage),
                     details = PuzzleMenu.details(puzzle.metadata, game, puzzle.author),
-                    mandatory = size .. status,
+                    mandatory = size .. status .. (puzzle.sourceAvailability == "archived" and "  Archived" or ""),
                     displayProfile = self.store.settings.displayProfile,
                     statusKind = record and record.syncConflict and "conflict"
                         or (status == "  Solved" and "solved") or (status == "  In progress" and "progress") or nil,

@@ -73,7 +73,8 @@ internal sealed class FillAPixRefreshWorker(PuzzleStore store, FillAPixLibrary l
                 }
                 activity?.Begin("fill-a-pix", source.Slug());
                 var count = await library.RefreshAsync(source, previous, token);
-                activity?.Finish("fill-a-pix", source.Slug());
+                if (count is { } total) activity?.Plan("fill-a-pix", source.Slug(), total);
+                activity?.Finish("fill-a-pix", source.Slug(), successful: count is not null);
                 if (count is not null)
                     logger.LogInformation("Fill-a-Pix refreshed {Source} with {PuzzleCount} puzzles.", source.Slug(), count);
             }

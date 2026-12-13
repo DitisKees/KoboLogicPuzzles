@@ -6,6 +6,7 @@ namespace KoboLogicPuzzles.Server;
 internal sealed record CatalogHistoryEvent(long Sequence, long At, string Game, string Source, string PuzzleId,
     string SourceId, string Event, string? Title, bool Playable, int CatalogDelta, int SourceDelta);
 internal sealed record CatalogHistoryDay(string Day, int Added, int Attributions, int Removed, int Reactivated, int CatalogDelta, int SourceDelta);
+internal sealed record RefreshHistoryDay(string Day, int Attempts, int Successful, int Failed, int Interrupted, int Processed, int Added, int Duplicates, int Rejected, int Inconclusive);
 internal sealed record RefreshHistoryRow(long Sequence, string Feed, RefreshAttempt Attempt);
 internal sealed record CatalogAvailability(string Game, string Source, int Archived, int Unavailable);
 
@@ -210,7 +211,7 @@ public sealed partial class PuzzleStore
             SELECT sequence,feed,state FROM refresh_attempt_history
             WHERE started >= $from AND started < $to AND ($before IS NULL OR sequence<$before)
                 AND ($game IS NULL OR substr(feed,1,instr(feed,'/')-1)=$game)
-                AND ($source IS NULL OR substr(feed,instr(feed,'/')+1) LIKE $source || '/%')
+                AND ($source IS NULL OR substr(feed,instr(feed,'/')+1,length($source)+1)=$source || '/')
             ORDER BY sequence DESC
             """;
         HistoryFilters(command,from,to,game,source,status,before);

@@ -1013,7 +1013,8 @@ for (const id of ["activity-period", "activity-from", "activity-to"]) byId(id).a
 for (const id of ["activity-game", "activity-source", "activity-kind", "activity-group", "activity-chart-mode"]) byId(id).addEventListener("change", () => { activity.groupLimit = 30; renderActivity(); });
 byId("activity-more").addEventListener("click", () => { activity.groupLimit += 30; renderActivity(); });
 
-let historyCursor = null, historyToken = 0, historyDays = [];
+let historyCursor = null, historyToken = 0, historyDays = [], historyKind = "catalog";
+const historyClock = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
 function renderHistoryAvailability(data) {
     const rows = data.availability ?? [];
     const source = byId("history-source");
@@ -1039,11 +1040,19 @@ function renderHistoryDays() {
     for (const day of historyDays) {
         const date = new Date(day.day + "T12:00:00Z");
         const key = byId("history-group").value === "weekly" ? shiftDay(day.day, -((date.getUTCDay()+6)%7)) : day.day;
-        const row = groups.get(key) ?? {added:0,attributions:0,removed:0,reactivated:0,catalogDelta:0,sourceDelta:0};
+        const row = groups.get(key) ?? (historyKind === "refresh"
+            ? {attempts:0,successful:0,failed:0,interrupted:0,processed:0,added:0,duplicates:0,rejected:0,inconclusive:0}
+            : {added:0,attributions:0,removed:0,reactivated:0,catalogDelta:0,sourceDelta:0});
         for (const k of Object.keys(row)) row[k] += day[k];
         groups.set(key,row);
     }
     const formatDelta = n => (n>0?"+":"") + number.format(n);
+    if (historyKind === "refresh") {
+        byId("history-summary").textContent = historyDays.length ? number.format([...groups.values()].reduce((a,r) => a+r.attempts,0)) + " refresh attempts" : "";
+        byId("history-days").replaceChildren(...[...groups].reverse().map(([day,r]) =>
+            element("p","activity-note", `${day}: ${r.attempts} attempts · ${r.successful} successful · ${r.failed} failed or paused · ${r.interrupted} interrupted · ${r.processed} processed · ${r.added} added · ${r.duplicates} duplicates · ${r.rejected} rejected · ${r.inconclusive} inconclusive`)));
+        return;
+    }
     const total = [...groups.values()].reduce((a,r) => a+r.catalogDelta,0);
     byId("history-summary").textContent = historyDays.length ? "Net catalog growth (deduplicated where content is known): " + formatDelta(total) : "";
     byId("history-days").replaceChildren(...[...groups].reverse().filter(([,r]) => Object.values(r).some(Boolean)).map(([day,r]) =>
@@ -1066,17 +1075,18 @@ async function loadHistory(more = false) {
         if (!more) {
             target.replaceChildren();
             historyDays = data.days ?? [];
+            historyKind = kind;
             renderHistoryDays();
         }
         for (const row of data.rows) {
             const detail = element("details", "activity-group");
             if (kind === "catalog") {
-                detail.append(element("summary",null,`${clock.format(new Date(row.at*1000))} · ${gameName(row.game)} · ${label(row.source)} · ${label(row.event)} · ${row.title || row.puzzleId}`),
+                detail.append(element("summary",null,`${historyClock.format(new Date(row.at*1000))} · ${gameName(row.game)} · ${label(row.source)} · ${label(row.event)} · ${row.title || row.puzzleId}`),
                     element("p","activity-note", `${row.puzzleId} · source ID: ${row.sourceId} · ${row.playable ? "Playable" : "Unavailable"} · net catalog change: ${row.catalogDelta}`));
             } else {
                 const a = row.attempt;
                 const duration = a.endedAt ? Math.max(0,Math.round((Date.parse(a.endedAt)-Date.parse(a.attemptedAt))/1000))+"s" : "Not completed";
-                detail.append(element("summary",null,`${clock.format(new Date(a.attemptedAt))} · ${row.feed} · ${label(a.state)} · ${duration}`),
+                detail.append(element("summary",null,`${historyClock.format(new Date(a.attemptedAt))} · ${row.feed} · ${label(a.state)} · ${duration}`),
                     element("p","activity-note",`Processed ${a.processed} · added ${a.added} · duplicate ${a.duplicates} · rejected ${a.rejected} · inconclusive ${a.inconclusive}`));
                 for (const [name,value] of [["Outcome",a.successful == null ? null : a.successful ? "Successful" : "Not marked successful"],["Position",a.position],["Error",a.error],["Retry",a.retryAt],["Next eligible",a.nextEligibleAt],["Total",a.total]])
                     if (value != null) detail.append(element("p","activity-note",name+": "+value));

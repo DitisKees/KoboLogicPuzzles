@@ -54,9 +54,19 @@ internal static class DashboardApi
             const int pageSize = 50;
             if (kind == "refresh")
             {
-                var rows = store.ReadRefreshHistory(start, end, game, source, status, before, pageSize + 1, activity.Snapshot());
+                var snapshot = activity.Snapshot();
+                var rows = store.ReadRefreshHistory(start, end, game, source, status, before, pageSize + 1, snapshot);
                 var page = rows.Take(pageSize).ToArray();
-                return Results.Ok(new { Rows = page, Next = rows.Count > pageSize ? (long?)page[^1].Sequence : null });
+                var days = before is null ? store.ReadRefreshHistory(start, end, game, source, status, null, int.MaxValue, snapshot)
+                    .GroupBy(row => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(row.Attempt.AttemptedAt, zone).DateTime))
+                    .OrderBy(group => group.Key)
+                    .Select(group => new RefreshHistoryDay(group.Key.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                        group.Count(), group.Count(row => row.Attempt.Successful == true),
+                        group.Count(row => row.Attempt.State is "failed" or "retry scheduled" or "rate limited"),
+                        group.Count(row => row.Attempt.State == "interrupted"), group.Sum(row => row.Attempt.Processed),
+                        group.Sum(row => row.Attempt.Added), group.Sum(row => row.Attempt.Duplicates),
+                        group.Sum(row => row.Attempt.Rejected), group.Sum(row => row.Attempt.Inconclusive))).ToArray() : null;
+                return Results.Ok(new { Rows = page, Days = days, Next = rows.Count > pageSize ? (long?)page[^1].Sequence : null });
             }
             else
             {
