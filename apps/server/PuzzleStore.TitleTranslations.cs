@@ -13,7 +13,7 @@ public sealed partial class PuzzleStore
         command.CommandText = """
             INSERT OR IGNORE INTO title_translations (title, target)
             SELECT DISTINCT p.title, l.value
-            FROM puzzle_titles p CROSS JOIN json_each($languages) l
+            FROM (SELECT title FROM puzzle_titles UNION SELECT title FROM catalog_source_state) p CROSS JOIN json_each($languages) l
             WHERE length(trim(p.title)) BETWEEN 1 AND 1024
             """;
         command.Parameters.AddWithValue("$languages", JsonSerializer.Serialize(languages, Json));

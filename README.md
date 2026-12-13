@@ -79,6 +79,9 @@ Open the home server address in a browser to see the dashboard. **Catalog** has 
 
 A successful complete WebPBN or Fill-a-Pix catalog scan can mark previously listed puzzles as archived. Cached definitions remain available in the v2 catalog with their IDs, ratings and progress intact. Entries without cached definitions are excluded until they reappear. Incremental or failed scans do not infer source removal. “Archived” means absent from the source catalog we scanned, not necessarily deleted from the publisher’s website (for example, configured filters can change).
 
+The dedicated **Duplicates** view presents exact duplicate groups, comparison coverage, cross-publisher overlap (count or Jaccard percentage), exclusive/shared contribution, individual publications, and discovery history. It preserves newly encountered source attributions even when a board already exists. Uncached puzzles are unknown until their content is available; prior discarded attributions cannot be recovered automatically. Rotated/reflected matches are informational for supported grid and coordinate-based games (nonograms, Fill-a-Pix, Nurikabe, Hashi, Galaxies, Link-a-Pix, Shikaku, Akari, Masyu and Fillomino). Irregular loops and games with orientation-dependent clue encodings are compared exactly only. No IDs, progress or definitions are merged by this analysis.
+
+
 
 Generation activity and attempt counts cover the server session. Catalog and stock counts come from the database and survive a restart.
 

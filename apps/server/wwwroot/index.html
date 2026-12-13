@@ -23,6 +23,7 @@
             <a href="#generation"><span class="nav-icon generation-icon" aria-hidden="true"></span>Generation</a>
             <a href="#catalog"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Catalog</a>
             <a href="#translations"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Translations</a>
+            <a href="#duplicates"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Duplicates</a>
             <a href="#history"><span class="nav-icon catalog-icon" aria-hidden="true"></span>History</a>
             <a href="#refreshes"><span class="nav-icon refresh-icon" aria-hidden="true"></span>Refreshes</a>
         </nav>
@@ -183,6 +184,42 @@
             <p id="history-error" class="notice" hidden role="status"></p>
             <button type="button" class="activity-button" id="history-load">Load history</button>
             <button type="button" class="activity-button" id="history-more" hidden>Show more</button>
+        </section>
+
+        <section class="panel" id="duplicates" aria-labelledby="duplicates-title" hidden>
+            <header class="panel-heading"><h2 id="duplicates-title">Duplicate puzzles</h2></header>
+            <p class="activity-note">Exact content matches are counted once. Rotations and reflections are informational and do not merge puzzle progress. Unknown entries cannot yet be compared.</p>
+            <div class="activity-filters">
+                <label>Game <select id="dup-game"><option value="">All games</option></select></label>
+                <label>Availability <select id="dup-archived"><option value="true">All known publications</option><option value="false">Active only</option></select></label>
+                <button type="button" class="activity-button" id="dup-refresh">Refresh duplicates</button>
+            </div>
+            <p id="dup-error" class="notice" hidden role="status"></p>
+            <div class="activity-counters" id="dup-summary"></div>
+            <h3>By puzzle type</h3><div id="dup-games" class="duplicate-scroll"></div>
+            <h3>Source overlap</h3>
+            <p class="activity-note">Select a cell to inspect shared exact puzzles. Counts are pairwise, not additive. Percentages use the intersection divided by the union of compared puzzles.</p>
+            <label>Display <select id="dup-matrix-mode"><option value="count">Shared puzzle count</option><option value="percent">Overlap percentage</option></select></label>
+            <div id="dup-matrix" class="duplicate-scroll"></div>
+            <h3>Unique contribution</h3><div id="dup-contributions"></div>
+            <h3>Browse duplicate groups</h3>
+            <div class="activity-filters">
+                <label>Match <select id="dup-match"><option value="exact">Exact</option><option value="transformed">Rotated / reflected</option></select></label>
+                <label>Source <select id="dup-source"><option value="">All sources</option></select></label>
+                <label>Also published by <select id="dup-other"><option value="">Any source</option></select></label>
+                <label>Search <input id="dup-search" type="search" maxlength="200" placeholder="Title or puzzle ID"></label>
+                <button type="button" class="activity-button" id="dup-find">Search</button>
+            </div>
+            <p id="dup-group-status" class="activity-note" role="status"></p>
+            <div class="activity-feed" id="dup-groups"></div>
+            <button type="button" class="activity-button" id="dup-more" hidden>More groups</button>
+            <h3>Discovery history</h3>
+            <p class="activity-note">New comparable publications since this update. Repeated refresh encounters are excluded. Prior discoveries cannot be reconstructed.</p>
+            <div class="activity-filters">
+                <label>Period <select id="dup-period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
+                <label>Group by <select id="dup-history-mode"><option value="daily">Day</option><option value="weekly">Week</option></select></label>
+            </div>
+            <div id="dup-history" class="duplicate-scroll"></div>
         </section>
 
         <section class="panel refresh-panel" id="refreshes" aria-labelledby="refresh-title">

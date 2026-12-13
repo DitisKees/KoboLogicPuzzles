@@ -10,7 +10,9 @@ public sealed partial class PuzzleStore
     internal bool SavePlacement(PlacementDefinition puzzle)
     {
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO placement_puzzles
                 (id, game, content_hash, width, height, source, source_name, source_kind, difficulty, solvability, title, author, metadata, definition)
@@ -34,7 +36,10 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$author", (object?)puzzle.Author ?? DBNull.Value);
         command.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(metadata, Json));
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize<GamePuzzleDefinition>(puzzle, Json));
-        return command.ExecuteNonQuery() > 0;
+        var added = command.ExecuteNonQuery() > 0;
+        if (!added) RememberDuplicatePublication(command, puzzle.Id, metadata.Source, metadata.SourceId, puzzle.Title, metadata.SourceUrl);
+        transaction.Commit();
+        return added;
     }
 
     internal PlacementDefinition? FindPlacement(PuzzleId id, bool unstartedOnly = false)

@@ -662,3 +662,24 @@ select:disabled { color: #68758c; }
 #activity { padding: 0 1.2rem 1.2rem; margin-bottom: 1rem; }
 #activity .panel-heading { padding-inline: 0; }
 .catalog-source-summary .arrival-counts { grid-column: 1 / -1; }
+
+/* Duplicate analysis is a dedicated dashboard view; wide comparisons scroll
+   independently on small displays. */
+#duplicates[hidden], main.dashboard > section[hidden] { display: none !important; }
+#duplicates h3 { margin: 1.5rem 0 .6rem; }
+.duplicate-scroll { overflow-x: auto; margin: .6rem 0 1rem; }
+.duplicate-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.duplicate-table th, .duplicate-table td { padding: .5rem; border-bottom: 1px solid #dce4ec; text-align: left; }
+.duplicate-table th { white-space: nowrap; }
+.duplicate-cell { min-width: 3rem; width: 100%; padding: .5rem; border: 1px solid #dce4ec; border-radius: .35rem; color: inherit; cursor: pointer; }
+.duplicate-cell:disabled { cursor: default; opacity: .65; }
+.duplicate-bar { display: flex; min-width: 80px; height: 12px; border-radius: 6px; overflow: hidden; background: #e6ecf1; }
+.dup-exclusive { background: #37845b; }
+.dup-shared { background: #d7a23b; }
+.dup-transformed { background: #7e78bb; }
+.duplicate-contribution { margin: .8rem 0; }
+.duplicate-contribution-label { display: flex; gap: .5rem; justify-content: space-between; flex-wrap: wrap; margin-bottom: .35rem; font-size: .9rem; }
+.duplicate-publication { padding: .7rem; border-bottom: 1px solid #dce4ec; overflow-wrap: anywhere; }
+.duplicate-publication p { margin: .3rem 0; }
+
+main.dashboard > .metrics[hidden], main.dashboard > .workspace[hidden] { display: none !important; }

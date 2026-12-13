@@ -76,6 +76,42 @@ internal static class DashboardApi
                 return Results.Ok(new { Rows = page, Days = days, Next = rows.Count > pageSize ? (long?)page[^1].Sequence : null });
             }
         });
+        app.MapGet("/api/v2/dashboard/duplicates", (HttpContext context, PuzzleStore store, string? game, bool? archived) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return game?.Length > 80 ? Results.BadRequest("Invalid game.") : Results.Ok(store.ReadDuplicateOverview(game, archived ?? true));
+        });
+        app.MapGet("/api/v2/dashboard/duplicates/groups", (HttpContext context, PuzzleStore store,
+            string? game, string? source, string? other, string? search, bool? archived, bool? transformed, string? afterGame, string? afterKey) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (game?.Length > 80 || source?.Length > 200 || other?.Length > 200 || search?.Length > 200 ||
+                afterGame?.Length > 80 || afterKey?.Length > 200 || (afterGame is null) != (afterKey is null))
+                return Results.BadRequest("Invalid duplicate filters.");
+            const int size = 25;
+            var rows = store.ReadDuplicateGroups(game, source, other, search, archived ?? true, transformed ?? false, afterGame, afterKey, size + 1);
+            var page = rows.Take(size).ToArray();
+            return Results.Ok(new { Groups = page, Next = rows.Count > size ? page[^1] : null });
+        });
+        app.MapGet("/api/v2/dashboard/duplicates/members", (HttpContext context, PuzzleStore store,
+            string game, string key, bool? archived, bool? transformed, int? offset) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (game.Length > 80 || key.Length > 200 || offset is < 0 or > 1000000) return Results.BadRequest("Invalid group.");
+            const int size = 50;
+            var start = offset ?? 0;
+            var rows = store.ReadDuplicateMembers(game, key, archived ?? true, transformed ?? false, start, size + 1);
+            return Results.Ok(new { Members = rows.Take(size), Next = rows.Count > size ? (int?)(start + size) : null });
+        });
+        app.MapGet("/api/v2/dashboard/duplicates/history", (HttpContext context, PuzzleStore store,
+            DateOnly from, DateOnly to, string? timeZone, string? game, string? source) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var zone = FindZone(timeZone);
+            if (zone is null || !ValidRange(from, to) || game?.Length > 80 || source?.Length > 200)
+                return Results.BadRequest("Invalid history range or filter.");
+            return Results.Ok(store.ReadDuplicateDays(from,to,zone,game,source));
+        });
         app.MapGet("/api/v2/dashboard", (HttpContext context, PuzzleStore store, HashiInventory hashi,
             SlitherlinkInventory slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, LinkAPixCollections links,
             AkariGeneration akari, PuzzleTeamCollections puzzleTeam, DashboardRefreshes refreshes, TimeProvider time, TitleTranslationOptions translations) =>
