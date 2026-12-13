@@ -69,11 +69,12 @@ public sealed partial class PuzzleStore
         if (command.ExecuteNonQuery() == 0)
             return null;
 
+        WriteFillAPixEntries(command, source, entries, revision + 1, token);
         command.Parameters.Clear();
         command.Parameters.AddWithValue("$source", source.Slug());
-        command.CommandText = "UPDATE fill_a_pix_puzzles SET active = 0 WHERE source = $source AND active = 1";
+        command.Parameters.AddWithValue("$revision", revision + 1);
+        command.CommandText = "UPDATE fill_a_pix_puzzles SET active = 0 WHERE source = $source AND active = 1 AND seen_revision <> $revision";
         command.ExecuteNonQuery();
-        WriteFillAPixEntries(command, source, entries, revision + 1, token);
         token.ThrowIfCancellationRequested();
         transaction.Commit();
         return entries.Count;
@@ -230,14 +231,14 @@ public sealed partial class PuzzleStore
         using var command = connection.CreateCommand();
         command.CommandText = $"""
             WITH representatives AS (
-                SELECT max(p.id) AS id FROM fill_a_pix_puzzles p
-                WHERE p.active = 1 AND ($id IS NULL OR p.id = $id)
+                SELECT substr(max(printf('%d', p.active) || p.id), 2) AS id FROM fill_a_pix_puzzles p
+                WHERE (p.active = 1 OR p.definition IS NOT NULL) AND ($id IS NULL OR p.id = $id)
                     AND ($source IS NULL OR p.source IN (SELECT value FROM json_each($source)))
                     AND ($width IS NULL OR EXISTS (SELECT 1 FROM json_each($width) WHERE p.width BETWEEN value ->> 0 AND value ->> 1))
                     AND ($height IS NULL OR EXISTS (SELECT 1 FROM json_each($height) WHERE p.height BETWEEN value ->> 0 AND value ->> 1))
                 GROUP BY coalesce(p.content_key, p.id)
             )
-            SELECT {FillAPixColumns}, s.completed,
+            SELECT {FillAPixColumns}, s.completed, p.active,
                 p.id AS sort_id, p.source AS sort_source
             FROM representatives r JOIN fill_a_pix_puzzles p ON p.id = r.id
             LEFT JOIN progress_revisions s ON s.progress_key = 'fill-a-pix:' || coalesce(p.content_key, p.id)
@@ -259,7 +260,7 @@ public sealed partial class PuzzleStore
         {
             var entry = ReadFillAPixEntry(reader);
             summaries.Add(WithCatalogOrder(new GamePuzzleSummary(entry.Id.Value, FillAPixSources.Game, entry.Width, entry.Height,
-                GamePuzzleSummary.PlayStatus(reader.IsDBNull(6) ? null : reader.GetBoolean(6)), entry.Metadata, entry.Title, entry.Author), reader, filter));
+                GamePuzzleSummary.PlayStatus(reader.IsDBNull(6) ? null : reader.GetBoolean(6)), entry.Metadata, entry.Title, entry.Author) { SourceAvailability = reader.GetBoolean(7) ? null : "archived" }, reader, filter));
         }
         return summaries;
     }

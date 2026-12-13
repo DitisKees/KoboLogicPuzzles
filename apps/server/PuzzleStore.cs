@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 16;
+    private const int SchemaVersion = 17;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -418,6 +418,8 @@ public sealed partial class PuzzleStore(string databasePath)
         }
         if (version < 16)
             InitializeCatalogArrivals(command);
+        if (version < 17)
+            InitializeCatalogHistory(command);
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -465,12 +467,13 @@ public sealed partial class PuzzleStore(string databasePath)
             return false;
 
         command.Parameters.Clear();
-        command.CommandText = "DELETE FROM catalog";
-        command.ExecuteNonQuery();
-
         command.CommandText = """
-            INSERT INTO catalog (id, title, author, width, height) VALUES ($id, $title, $author, $width, $height)
+            INSERT INTO catalog (id, title, author, width, height, active, seen_revision)
+            VALUES ($id, $title, $author, $width, $height, 1, $revision)
+            ON CONFLICT(id) DO UPDATE SET title=excluded.title, author=excluded.author,
+                width=excluded.width, height=excluded.height, active=1, seen_revision=excluded.seen_revision
             """;
+        command.Parameters.AddWithValue("$revision", expectedRevision + 1);
         var id = command.Parameters.Add("$id", SqliteType.Integer);
         var title = command.Parameters.Add("$title", SqliteType.Text);
         var author = command.Parameters.Add("$author", SqliteType.Text);
@@ -500,6 +503,10 @@ public sealed partial class PuzzleStore(string databasePath)
             }
         }
 
+        command.Parameters.Clear();
+        command.CommandText = "UPDATE catalog SET active = 0 WHERE active = 1 AND seen_revision <> $revision";
+        command.Parameters.AddWithValue("$revision", expectedRevision + 1);
+        command.ExecuteNonQuery();
         transaction.Commit();
         return true;
     }
@@ -510,7 +517,7 @@ public sealed partial class PuzzleStore(string databasePath)
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT id, title, author, width, height, metadata FROM catalog LEFT JOIN puzzle_metadata USING (id)
-            WHERE $before IS NULL OR id < $before ORDER BY id DESC LIMIT $limit
+            WHERE active = 1 AND ($before IS NULL OR id < $before) ORDER BY id DESC LIMIT $limit
             """;
         command.Parameters.AddWithValue("$before", beforeId.HasValue ? beforeId.Value : DBNull.Value);
         command.Parameters.AddWithValue("$limit", limit);
@@ -551,7 +558,16 @@ public sealed partial class PuzzleStore(string databasePath)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1 FROM catalog WHERE id = $id";
+        command.CommandText = "SELECT 1 FROM catalog WHERE id = $id AND active = 1";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is not null;
+    }
+
+    internal bool IsArchivedNonogram(int id)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM catalog WHERE id=$id AND active=0";
         command.Parameters.AddWithValue("$id", id);
         return command.ExecuteScalar() is not null;
     }

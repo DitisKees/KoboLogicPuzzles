@@ -5,7 +5,7 @@ namespace KoboLogicPuzzles.Server;
 
 internal sealed record RefreshAttempt(DateTimeOffset AttemptedAt, string State, DateTimeOffset? RetryAt = null,
     string? Error = null, DateTimeOffset? SuccessfulAt = null, int Processed = 0, int Added = 0,
-    int Duplicates = 0, int Rejected = 0, int Inconclusive = 0, string? Position = null, DateTimeOffset? NextEligibleAt = null, int? Total = null);
+    int Duplicates = 0, int Rejected = 0, int Inconclusive = 0, string? Position = null, DateTimeOffset? NextEligibleAt = null, int? Total = null, string? AttemptId = null, DateTimeOffset? EndedAt = null, bool? Successful = null);
 
 // Keep attempt telemetry separate from the importer's authoritative catalog/checkpoint state.
 public sealed class RefreshActivity(PuzzleStore store, IConfiguration config, TimeProvider time)
@@ -59,7 +59,7 @@ public sealed class RefreshActivity(PuzzleStore store, IConfiguration config, Ti
     {
         var key = Key(game, source, edition);
         var previous = store.ReadRefreshAttempt(key);
-        var attempt = new RefreshAttempt(time.GetUtcNow(), "running", SuccessfulAt: previous?.SuccessfulAt ?? previousSuccess);
+        var attempt = new RefreshAttempt(time.GetUtcNow(), "running", SuccessfulAt: previous?.SuccessfulAt ?? previousSuccess, AttemptId: Guid.NewGuid().ToString("N"));
         store.SaveRefreshAttempt(key, attempt);
         running[key] = attempt;
     }
@@ -108,7 +108,7 @@ public sealed class RefreshActivity(PuzzleStore store, IConfiguration config, Ti
         var key = Key(game, source, edition);
         if (!running.TryGetValue(key, out var attempt))
             return;
-        var next = attempt with { State = state, RetryAt = retry, Error = error,
+        var next = attempt with { State = state, RetryAt = retry, Error = error, EndedAt = time.GetUtcNow(), Successful = successful,
             NextEligibleAt = nextEligible is { } delay ? time.GetUtcNow() + delay : null,
             SuccessfulAt = successful ? time.GetUtcNow() : attempt.SuccessfulAt };
         store.SaveRefreshAttempt(key, next);
@@ -144,6 +144,8 @@ public sealed partial class PuzzleStore
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
+        using var transaction = connection.BeginTransaction();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO refresh_activity (feed, state) VALUES ($feed, $state)
             ON CONFLICT(feed) DO UPDATE SET state = excluded.state
@@ -151,5 +153,18 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$feed", key);
         command.Parameters.AddWithValue("$state", JsonSerializer.Serialize(state, Json));
         command.ExecuteNonQuery();
+        if (state.AttemptId is not null)
+        {
+            command.CommandText = """
+                INSERT INTO refresh_attempt_history(attempt_id,feed,started,state) VALUES($id,$feed,$start,$state)
+                ON CONFLICT(attempt_id) DO UPDATE SET state=excluded.state;
+                DELETE FROM refresh_attempt_history WHERE started < $cutoff;
+                """;
+            command.Parameters.AddWithValue("$id",state.AttemptId);
+            command.Parameters.AddWithValue("$start",state.AttemptedAt.ToUnixTimeSeconds());
+            command.Parameters.AddWithValue("$cutoff",state.AttemptedAt.AddDays(-180).ToUnixTimeSeconds());
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
     }
 }

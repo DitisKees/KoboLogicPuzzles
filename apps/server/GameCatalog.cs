@@ -19,6 +19,9 @@ public sealed record GamePuzzleSummary(string Id, string Game, int Width, int He
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PuzzleTitleTranslations? TitleTranslations { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceAvailability { get; init; }
+
     [JsonIgnore]
     internal CatalogOrderKey? OrderKey { get; init; }
 

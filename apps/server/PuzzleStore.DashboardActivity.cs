@@ -25,6 +25,7 @@ public sealed partial class PuzzleStore
                 'collection' kind, p.title, p.width, p.height, NULL difficulty, NULL solvability, NULL tiling,
                 'https://webpbn.com/play.cgi?id=' || p.id source_url
             FROM arrivals a CROSS JOIN catalog p ON p.id = CAST(substr(a.puzzle_id, 17) AS INTEGER) AND a.puzzle_id = 'nonogram-webpbn-' || p.id
+            WHERE p.active = 1 OR EXISTS (SELECT 1 FROM puzzles d WHERE d.id = p.id)
             UNION ALL
             SELECT a.puzzle_id, a.first_seen, a.sequence, 'nonogram', p.source,
                 json_extract(p.definition, '$.metadata.sourceName'), 'collection', json_extract(p.definition, '$.title'),
@@ -47,7 +48,7 @@ public sealed partial class PuzzleStore
                     WHEN 'puzzle-team' THEN 'Puzzle Team' ELSE p.source END,
                 'collection', p.title, p.width, p.height, json_extract(p.metadata, '$.difficulty'),
                 json_extract(p.metadata, '$.solvability'), NULL, json_extract(p.metadata, '$.sourceUrl')
-            FROM arrivals a CROSS JOIN fill_a_pix_puzzles p ON p.id = a.puzzle_id WHERE p.active = 1
+            FROM arrivals a CROSS JOIN fill_a_pix_puzzles p ON p.id = a.puzzle_id WHERE p.active = 1 OR p.definition IS NOT NULL
             UNION ALL
             SELECT a.puzzle_id, a.first_seen, a.sequence, 'slitherlink', p.source, p.source_name,
                 CASE WHEN p.source = $loopy THEN 'generated' ELSE 'collection' END,

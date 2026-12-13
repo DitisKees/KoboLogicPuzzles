@@ -646,6 +646,7 @@ async function refresh() {
         renderCatalog(data.catalog, data.linkAPix, data.importedGrids, data.distinctCatalog);
         renderRefreshes(data.refreshes);
         renderTranslations(data.titleTranslations);
+        renderHistoryAvailability(data);
         void refreshActivity();
         connection.dataset.state = "online";
         byId("connection-label").textContent = "Server connected";
@@ -1011,6 +1012,105 @@ for (const game of games) byId("activity-game").append(new Option(game.name, gam
 for (const id of ["activity-period", "activity-from", "activity-to"]) byId(id).addEventListener("change", () => { activity.groupLimit = 30; refreshActivity(); });
 for (const id of ["activity-game", "activity-source", "activity-kind", "activity-group", "activity-chart-mode"]) byId(id).addEventListener("change", () => { activity.groupLimit = 30; renderActivity(); });
 byId("activity-more").addEventListener("click", () => { activity.groupLimit += 30; renderActivity(); });
+
+let historyCursor = null, historyToken = 0, historyDays = [], historyKind = "catalog";
+const historyClock = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
+function renderHistoryAvailability(data) {
+    const rows = data.availability ?? [];
+    const source = byId("history-source");
+    const previous = source.value;
+    const options = new Map((data.catalog ?? []).map(row => [row.source, row.sourceName]));
+    for (const row of rows) if (!options.has(row.source)) options.set(row.source, label(row.source));
+    source.replaceChildren(new Option("All sources", ""),
+        ...[...options].sort((a,b) => a[1].localeCompare(b[1])).map(([id,name]) => new Option(name,id)));
+    source.value = previous;
+    const target = byId("history-availability");
+    target.replaceChildren(...rows.map(row => element("p", null,
+        `${gameName(row.game)} · ${options.get(row.source)}: ${number.format(row.archived)} archived (playable), ${number.format(row.unavailable)} unavailable`)));
+}
+function historyStatuses() {
+    const statuses = byId("history-kind").value === "refresh"
+        ? ["running", "idle", "failed", "retry scheduled", "rate limited", "interrupted"]
+        : ["added", "attribution added", "removed", "reactivated", "identity resolved", "cached"];
+    byId("history-status").replaceChildren(new Option("All statuses",""), ...statuses.map(s => new Option(label(s),s)));
+    byId("history-status").value = "";
+}
+function renderHistoryDays() {
+    const groups = new Map();
+    for (const day of historyDays) {
+        const date = new Date(day.day + "T12:00:00Z");
+        const key = byId("history-group").value === "weekly" ? shiftDay(day.day, -((date.getUTCDay()+6)%7)) : day.day;
+        const row = groups.get(key) ?? (historyKind === "refresh"
+            ? {attempts:0,successful:0,failed:0,interrupted:0,processed:0,added:0,duplicates:0,rejected:0,inconclusive:0}
+            : {added:0,attributions:0,removed:0,reactivated:0,catalogDelta:0,sourceDelta:0});
+        for (const k of Object.keys(row)) row[k] += day[k];
+        groups.set(key,row);
+    }
+    const formatDelta = n => (n>0?"+":"") + number.format(n);
+    if (historyKind === "refresh") {
+        byId("history-summary").textContent = historyDays.length ? number.format([...groups.values()].reduce((a,r) => a+r.attempts,0)) + " refresh attempts" : "";
+        byId("history-days").replaceChildren(...[...groups].reverse().map(([day,r]) =>
+            element("p","activity-note", `${day}: ${r.attempts} attempts · ${r.successful} successful · ${r.failed} failed or paused · ${r.interrupted} interrupted · ${r.processed} processed · ${r.added} added · ${r.duplicates} duplicates · ${r.rejected} rejected · ${r.inconclusive} inconclusive`)));
+        return;
+    }
+    const total = [...groups.values()].reduce((a,r) => a+r.catalogDelta,0);
+    byId("history-summary").textContent = historyDays.length ? "Net catalog growth (deduplicated where content is known): " + formatDelta(total) : "";
+    byId("history-days").replaceChildren(...[...groups].reverse().filter(([,r]) => Object.values(r).some(Boolean)).map(([day,r]) =>
+        element("p","activity-note", `${day}: ${r.added} added · ${r.attributions} new attributions · ${r.removed} removed · ${r.reactivated} reactivated · net playable ${formatDelta(r.catalogDelta)} · net source listings ${formatDelta(r.sourceDelta)}`)));
+}
+async function loadHistory(more = false) {
+    const token = ++historyToken;
+    const kind = byId("history-kind").value || "catalog";
+    const params = new URLSearchParams({kind, from:byId("history-from").value, to:byId("history-to").value,timeZone:activityZone});
+    for (const name of ["game","source","status"]) if (byId("history-"+name).value) params.set(name,byId("history-"+name).value);
+    if (more && historyCursor != null) params.set("before",historyCursor);
+    const error = byId("history-error");
+    byId("history-load").disabled = byId("history-more").disabled = true;
+    try {
+        const response = await fetch("api/v2/dashboard/history?" + params,{cache:"no-store"});
+        if (!response.ok) throw new Error("Request failed");
+        const data = await response.json();
+        if (token !== historyToken) return;
+        const target = byId("history-rows");
+        if (!more) {
+            target.replaceChildren();
+            historyDays = data.days ?? [];
+            historyKind = kind;
+            renderHistoryDays();
+        }
+        for (const row of data.rows) {
+            const detail = element("details", "activity-group");
+            if (kind === "catalog") {
+                detail.append(element("summary",null,`${historyClock.format(new Date(row.at*1000))} · ${gameName(row.game)} · ${label(row.source)} · ${label(row.event)} · ${row.title || row.puzzleId}`),
+                    element("p","activity-note", `${row.puzzleId} · source ID: ${row.sourceId} · ${row.playable ? "Playable" : "Unavailable"} · net catalog change: ${row.catalogDelta}`));
+            } else {
+                const a = row.attempt;
+                const duration = a.endedAt ? Math.max(0,Math.round((Date.parse(a.endedAt)-Date.parse(a.attemptedAt))/1000))+"s" : "Not completed";
+                detail.append(element("summary",null,`${historyClock.format(new Date(a.attemptedAt))} · ${row.feed} · ${label(a.state)} · ${duration}`),
+                    element("p","activity-note",`Processed ${a.processed} · added ${a.added} · duplicate ${a.duplicates} · rejected ${a.rejected} · inconclusive ${a.inconclusive}`));
+                for (const [name,value] of [["Outcome",a.successful == null ? null : a.successful ? "Successful" : "Not marked successful"],["Position",a.position],["Error",a.error],["Retry",a.retryAt],["Next eligible",a.nextEligibleAt],["Total",a.total]])
+                    if (value != null) detail.append(element("p","activity-note",name+": "+value));
+            }
+            target.append(detail);
+        }
+        if (!more && !data.rows.length) target.append(element("p","empty-state","No recorded history in this period."));
+        historyCursor = data.next;
+        byId("history-more").hidden = historyCursor == null;
+        error.hidden = true;
+    } catch {
+        if (token === historyToken) { error.hidden = false; error.textContent = "Could not load history. Check the date range and retry."; }
+    } finally { if (token === historyToken) byId("history-load").disabled = byId("history-more").disabled = false; }
+}
+byId("history-from").value = shiftDay(localDay(),-29);
+byId("history-to").value = localDay();
+for (const game of games) byId("history-game").append(new Option(game.name,game.id));
+historyStatuses();
+byId("history-kind").addEventListener("change",() => { historyStatuses(); loadHistory(); });
+for (const name of ["from","to","game","source","status"]) byId("history-"+name).addEventListener("change",() => loadHistory());
+byId("history-group").addEventListener("change",renderHistoryDays);
+byId("history-load").addEventListener("click",() => loadHistory());
+byId("history-more").addEventListener("click",() => loadHistory(true));
+
 
 markPage();
 refresh();
