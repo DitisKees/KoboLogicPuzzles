@@ -9,8 +9,7 @@ The Docker image contains the Tents executable and enables both workers. For a l
 ```sh
 project="$PWD"
 source_dir="$(mktemp -d)"
-git clone --no-checkout --single-branch --branch main --no-tags https://git.tartarus.org/simon/puzzles.git "$source_dir"
-git -C "$source_dir" checkout --detach 616da16f25da428ccda805536209095bd062676e
+sh "$project/apps/server/fetch-puzzles.sh" "$source_dir"
 (
   cd "$source_dir"
   sha256sum --strict --check "$project/apps/server/Placement/Native/upstream.sha256"
