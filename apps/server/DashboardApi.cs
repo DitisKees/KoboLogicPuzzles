@@ -12,6 +12,35 @@ internal static class DashboardApi
     public static void MapEndpoints(WebApplication app)
     {
         app.MapGet("/dashboard", (HttpRequest request) => Results.Redirect($"{request.PathBase}/"));
+        app.MapGet("/api/v2/dashboard/activity", (HttpContext context, PuzzleStore store, TimeProvider time,
+            DateOnly from, DateOnly to, string? timeZone) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var zone = FindZone(timeZone);
+            if (zone is null || !ValidRange(from, to))
+                return Results.BadRequest("Invalid date range or time zone (maximum 366 days).");
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
+            var summaryFrom = today.AddDays(-29);
+            var days = store.ReadDashboardArrivalDays(from, to, zone);
+            var summary = from <= summaryFrom && to >= today
+                ? days.Where(row => string.CompareOrdinal(row.Day, summaryFrom.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)) >= 0
+                    && string.CompareOrdinal(row.Day, today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)) <= 0).ToArray()
+                : store.ReadDashboardArrivalDays(summaryFrom, today, zone);
+            return Results.Ok(new { Today = today, Days = days, Summary = summary });
+        });
+        app.MapGet("/api/v2/dashboard/activity/puzzles", (HttpContext context, PuzzleStore store,
+            DateOnly day, string game, string source, string kind, string? timeZone, long? before) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var zone = FindZone(timeZone);
+            if (zone is null || !ValidRange(day, day) || game.Length > 80 || source.Length > 200 ||
+                kind is not ("collection" or "generated") || before <= 0)
+                return Results.BadRequest("Invalid activity group or cursor.");
+            const int pageSize = 50;
+            var rows = store.ReadDashboardArrivals(day, zone, game, source, kind, before, pageSize + 1);
+            var page = rows.Take(pageSize).ToArray();
+            return Results.Ok(new { Puzzles = page, Next = rows.Count > pageSize ? (long?)page[^1].Sequence : null });
+        });
         app.MapGet("/api/v2/dashboard", (HttpContext context, PuzzleStore store, HashiInventory hashi,
             SlitherlinkInventory slitherlink, NurikabeInventory nurikabe, PlacementInventory placement, LinkAPixCollections links,
             AkariGeneration akari, PuzzleTeamCollections puzzleTeam, DashboardRefreshes refreshes, TimeProvider time, TitleTranslationOptions translations) =>
@@ -39,5 +68,16 @@ internal static class DashboardApi
                 SampledAt = time.GetUtcNow(),
             };
         });
+    }
+
+    private static bool ValidRange(DateOnly from, DateOnly to) =>
+        from.Year >= 2000 && to.Year < 9999 && to.DayNumber - from.DayNumber is >= 0 and < 366;
+
+    private static TimeZoneInfo? FindZone(string? id)
+    {
+        if (string.IsNullOrEmpty(id)) return TimeZoneInfo.Utc;
+        try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+        catch (TimeZoneNotFoundException) { return null; }
+        catch (InvalidTimeZoneException) { return null; }
     }
 }
