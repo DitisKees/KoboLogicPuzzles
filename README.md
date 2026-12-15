@@ -135,7 +135,7 @@ Per-game **Catalog and queue filters → Puzzle order** offers Newest first (def
 
 ## Backup and recovery
 
-Keep puzzle definitions and progress in persistent storage on the home server so they survive replacement of the server container. A fresh Kobo installation restores progress from the server before its first upload. Recovery returns the player to the most recent successful backup.
+Keep puzzle definitions and progress in persistent storage on the home server so they survive replacement of the server container. The server supports online SQLite database backups from the **Backups** dashboard tab, automatic daily scheduling, and the backup CLI, without stopping the server. Follow the [database backup and offline restoration guide](apps/server/DATABASE-BACKUPS.md) to enable and test it. Back up the Compose configuration and external credentials separately. A fresh Kobo installation restores progress from the server before its first upload. Recovery returns the player to the most recent successful backup.
 
 Verify recovery by saving a partially solved puzzle with fills and crosses, syncing it, then restoring into clean app data. Reopen the restored board and continue playing offline.
 

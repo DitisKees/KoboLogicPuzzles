@@ -8,6 +8,11 @@ using KoboLogicPuzzles.Server.Hashi;
 using KoboLogicPuzzles.Server.Nurikabe;
 using KoboLogicPuzzles.Server.Slitherlink;
 
+// Backup is a read-only operation on an existing database; do not initialize
+// or migrate the source, start Kestrel, or create catalog workers.
+if (args.FirstOrDefault() == "backup")
+    return await DatabaseBackupCli.RunAsync(args[1..]);
+
 var command = args.FirstOrDefault() is "refresh" or "refresh-fill-a-pix" or "hashi-generate" or "hashi-status"
     or "slitherlink-generate" or "slitherlink-import" or "slitherlink-status"
     or "refresh-extra-collections" or "nurikabe-generate" or "nurikabe-import" or "nurikabe-refresh" or "nurikabe-status"

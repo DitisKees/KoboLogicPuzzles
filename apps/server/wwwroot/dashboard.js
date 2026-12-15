@@ -387,6 +387,21 @@ function catalogSources(catalog, gameFilter = "") {
     return [...groups.values()];
 }
 
+// Group each source/game entry so its arrival buttons can flow independently
+// of the name and solved/total value instead of shrinking the name column.
+function catalogBreakdownRow(name, solved, total, game, source) {
+    const row = element("div", "source-row");
+    row.append(element("dt", "", name),
+        element("dd", "source-count", `${number.format(solved)}/${number.format(total)}`));
+    const additions = arrivalCounts(game, source);
+    if (additions) {
+        const arrivals = element("dd", "source-arrivals");
+        arrivals.append(additions);
+        row.append(arrivals);
+    }
+    return row;
+}
+
 function renderCatalogSources(catalog) {
     const groups = catalogSources(catalog);
     groups.sort((a, b) => (state.catalogSort === "total" ? b.total - a.total : 0)
@@ -411,10 +426,7 @@ function renderCatalogSources(catalog) {
         summary.append(columns);
         const breakdown = element("dl", "sources catalog-source-breakdown");
         for (const row of [...source.games.values()].sort((a, b) => gameName(a.game).localeCompare(gameName(b.game)))) {
-            const value = element("dd", "", `${number.format(row.solved)}/${number.format(row.total)}`);
-            const additions = arrivalCounts(row.game, source.key);
-            if (additions) value.append(additions);
-            breakdown.append(element("dt", "", gameName(row.game)), value);
+            breakdown.append(catalogBreakdownRow(gameName(row.game), row.solved, row.total, row.game, source.key));
         }
         const additions = arrivalCounts("", source.key);
         if (additions) columns.append(additions);
@@ -447,11 +459,8 @@ function renderCatalog(catalog, linkAPix, importedGrids, contentKeyCounts) {
         if (sources.length > 0) {
             const breakdown = element("dl", "sources");
             for (const source of sources) {
-                const name = sourceName(source);
-                const value = element("dd", "", `${number.format(source.solved)}/${number.format(source.total)}`);
-                const additions = arrivalCounts(id, source.sourceKind + "/" + catalogPublisher(source.source, source.sourceKind));
-                if (additions) value.append(additions);
-                breakdown.append(element("dt", "", name), value);
+                breakdown.append(catalogBreakdownRow(sourceName(source), source.solved, source.total, id,
+                    source.sourceKind + "/" + catalogPublisher(source.source, source.sourceKind)));
             }
             card.append(breakdown);
         }
@@ -1122,7 +1131,7 @@ function duplicateParams() {
 }
 function duplicateCard(name,value,description) {
     const card = element("div","activity-button");
-    card.append(element("span","",name),element("strong","",number.format(value)),element("small","activity-note",description));
+    card.append(element("span","",name),element("strong","",typeof value==="number"?number.format(value):String(value)),element("small","activity-note",description));
     return card;
 }
 function duplicateTable(headers, rows) {
@@ -1285,10 +1294,12 @@ async function loadDuplicates(){
 for(const game of games)byId("dup-game").append(new Option(game.name,game.id));
 function markDuplicateTab(){
     const active=location.hash==="#duplicates";
+    const backupsActive=location.hash==="#backups";
     byId("duplicates").hidden=!active;
+    byId("backups").hidden=!backupsActive;
     // Keep the dashboard's original sections intact and hide them only in the
     // dedicated duplicate view. The normal polling state is not reset.
-    for(const section of document.querySelectorAll("main.dashboard > section:not(#duplicates), main.dashboard > .metrics, main.dashboard > .workspace"))section.hidden=active;
+    for(const section of document.querySelectorAll("main.dashboard > section:not(#duplicates):not(#backups), main.dashboard > .metrics, main.dashboard > .workspace"))section.hidden=active||backupsActive;
     if(active&&!duplicates.loaded&&!byId("dup-refresh").disabled)void loadDuplicates();
 }
 window.addEventListener("hashchange",markDuplicateTab);
@@ -1302,6 +1313,87 @@ byId("dup-more").addEventListener("click",()=>loadDuplicateGroups(true));
 byId("dup-period").addEventListener("change",loadDuplicateHistory);
 byId("dup-history-mode").addEventListener("change",renderDuplicateHistory);
 markDuplicateTab();
+
+// The backup view uses its own lightweight endpoint; never fetch the entire
+// catalog or rerender the rest of the dashboard to track a backup.
+let backupLoading=false, backupPosting=false, backupData=null;
+const backupDate=value=>value?refreshDate.format(new Date(value)):"—";
+function backupSize(bytes) {
+    if(bytes<1024)return number.format(bytes)+" B";
+    const units=["KiB","MiB","GiB","TiB"];
+    let size=bytes/1024, i=0;
+    while(size>=1024&&i<units.length-1){size/=1024;i++;}
+    return new Intl.NumberFormat(undefined,{maximumFractionDigits:1}).format(size)+" "+units[i];
+}
+function renderBackups(data) {
+    backupData=data;
+    const files=data.files??[], latest=files[0], run=data.lastRun;
+    byId("backup-schedule").textContent=!data.configured
+        ?"Not configured — set Backup:Directory and mount a dedicated backup destination."
+        :data.enabled?`Daily at ${data.schedule} (${data.timeZone}) · ${data.directory}`
+        :`Automatic backups disabled · ${data.directory}`;
+    byId("backup-summary").replaceChildren(
+        duplicateCard("Last verified backup",backupDate(latest?.createdAt),latest?backupSize(latest.sizeBytes):"No retained backup"),
+        duplicateCard("Next scheduled backup",backupDate(data.nextScheduled),data.enabled?"Daily":"Manual only"),
+        duplicateCard("Retained backups",number.format(files.length),backupSize(files.reduce((sum,file)=>sum+file.sizeBytes,0))),
+        duplicateCard("Latest attempt",data.running?"Running / queued":run?label(run.state):"—",
+            run?.finishedAt?`${Math.max(0,Math.round((new Date(run.finishedAt)-new Date(run.startedAt))/1000))} seconds`:"")
+    );
+    byId("backup-now").disabled=!data.configured||data.running||backupPosting||Boolean(data.error);
+    byId("backup-status").textContent=data.running?"A backup is queued or in progress. You can continue playing and syncing."
+        :run?`${label(run.kind)} · ${backupDate(run.startedAt)}${run.message?" · "+run.message:""}`:"No backup attempts recorded.";
+    const error=byId("backup-error");
+    error.hidden=!data.error;
+    error.textContent=data.error??"";
+    byId("backup-files").replaceChildren(files.length?duplicateTable(["Created","Type","Size","File"],files.map(file=>{
+        const link=element("a","", "Download");
+        link.href="api/v2/dashboard/backups/files/"+encodeURIComponent(file.name);
+        link.setAttribute("download",file.name);
+        link.setAttribute("aria-label","Download "+file.name);
+        return [backupDate(file.createdAt),label(file.kind),backupSize(file.sizeBytes),link];
+    })):element("p","empty-state","No verified database backups yet."));
+}
+async function loadBackups() {
+    if(backupLoading)return;
+    backupLoading=true;
+    byId("backup-refresh").disabled=true;
+    try{
+        const response=await fetch("api/v2/dashboard/backups",{cache:"no-store"});
+        if(!response.ok)throw Error();
+        renderBackups(await response.json());
+    }catch{
+        const error=byId("backup-error");
+        error.textContent="Could not read backup status. Retry refresh.";
+        error.hidden=false;
+        byId("backup-now").disabled=true;
+    }finally{
+        backupLoading=false;
+        byId("backup-refresh").disabled=false;
+    }
+}
+async function startBackup(){
+    if(backupPosting||backupData?.running)return;
+    backupPosting=true;
+    byId("backup-now").disabled=true;
+    byId("backup-status").textContent="Requesting backup…";
+    try{
+        const response=await fetch("api/v2/dashboard/backups",{method:"POST",headers:{"X-Puzzle-Backup":"1"}});
+        if(!response.ok)throw Error();
+        byId("backup-status").textContent="Backup queued.";
+    }catch{
+        const error=byId("backup-error");
+        error.textContent="Could not queue backup. Check whether another backup is running and refresh.";
+        error.hidden=false;
+        return;
+    }finally{backupPosting=false;}
+    await loadBackups();
+}
+const backupTab=()=>{if(location.hash==="#backups")void loadBackups();};
+window.addEventListener("hashchange",backupTab);
+byId("backup-refresh").addEventListener("click",loadBackups);
+byId("backup-now").addEventListener("click",startBackup);
+setInterval(()=>{if(!document.hidden&&location.hash==="#backups")void loadBackups();},5000);
+backupTab();
 
 markPage();
 refresh();

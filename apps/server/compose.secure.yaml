@@ -10,6 +10,14 @@ services:
       Authentication__ManagementPort: "8081"
       Authentication__TokenFile: "/run/secrets/puzzle_tokens"
       Storage__DatabasePath: "/data/kobologicpuzzles.db"
+      # Optional online database backups; see DATABASE-BACKUPS.md.
+      # Backup__Directory: "/backups"
+      # Backup__Enabled: "true"
+      # Backup__Schedule: "03:00"
+      # Backup__TimeZone: "Europe/Amsterdam"
+      # Backup__Retention__Daily: "7"
+      # Backup__Retention__Weekly: "4"
+      # Backup__Retention__Monthly: "3"
       CatalogRefresh__Enabled: "true"
       # Copy any existing custom source, generator and filter settings here.
     security_opt:
@@ -31,6 +39,11 @@ services:
       start_period: 20s
     volumes:
       - data:/data
+      # - type: bind
+      #   source: /absolute/path/to/dedicated/backup-directory
+      #   target: /backups
+      #   bind:
+      #     create_host_path: false
       - type: bind
         source: ${PUZZLE_TOKEN_FILE:-./puzzle_tokens}
         target: /run/secrets/puzzle_tokens

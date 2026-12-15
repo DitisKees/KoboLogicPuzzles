@@ -516,6 +516,12 @@ select:disabled { color: #68758c; }
     padding: 0 1rem 1rem;
     gap: .75rem;
 }
+/* Catalog cards contain a name, counts and arrival actions. Unlike the
+   simple translation cards they need enough space for readable source rows. */
+#catalog-content.catalog-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    align-items: start;
+}
 .catalog-card {
     min-width: 0;
     padding: .85rem;
@@ -533,11 +539,43 @@ select:disabled { color: #68758c; }
     color: #4c5f7b;
     font-size: .8125rem;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .35rem;
+    gap: .45rem;
+    container-type: inline-size;
 }
-.sources dt { overflow-wrap: anywhere; }
-.sources dd { font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.source-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: start;
+    gap: .25rem .65rem;
+    min-width: 0;
+    line-height: 1.4;
+}
+.source-row + .source-row {
+    border-top: 1px solid var(--border);
+    padding-top: .45rem;
+}
+.source-row dt { min-width: 0; overflow-wrap: anywhere; }
+.source-count {
+    font-weight: 650;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.source-arrivals { grid-column: 1 / -1; min-width: 0; }
+.source-arrivals .arrival-counts { padding: 0; }
+
+/* Use the available breakdown width, not the viewport, to choose a layout.
+   At narrow widths the name gets a full line; wide source lists can fit
+   the arrival actions on the same line as the game name and counts. */
+@container (max-width: 15rem) {
+    .source-row { grid-template-columns: minmax(0, 1fr); }
+    .source-count { text-align: left; }
+    .source-arrivals .arrival-counts { justify-content: flex-start; }
+}
+@container (min-width: 32rem) {
+    .source-row:has(.source-arrivals) { grid-template-columns: minmax(0, 1fr) max-content minmax(11rem, max-content); align-items: center; }
+    .source-arrivals { grid-column: auto; }
+}
 
 /* Native disclosure rows keep source totals visible even when collapsed. */
 .catalog-controls { padding: .2rem 1rem .75rem; }
