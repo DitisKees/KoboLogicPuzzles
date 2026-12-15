@@ -1035,6 +1035,24 @@ local function squarePuzzle(size)
 end
 
 local function testClueLayout()
+    -- A small fit-dominated graph and a large cell-dominated graph must both
+    -- respond to every zoom step, including steps below the default zoom.
+    for _, screenSize in ipairs({ {720, 960}, {600, 360}, {1080, 1440} }) do
+        for _, fit in ipairs({ 0.1, 0.8, 10 }) do
+            local previous = 0
+            for zoom = Viewport.minZoom, Viewport.maxZoom do
+                local graph = Viewport:new(screenSize[1], screenSize[2],
+                    { game = "slitherlink", width = 10, height = 10 }, zoom)
+                local scale = graph:graphScale(fit, 40)
+                assert(scale > previous, "Graph zoom levels must be strictly increasing")
+                if zoom == Viewport.defaultZoom then
+                    assert(scale == math.max(fit, graph.cell / 40), "Preserve the default board size")
+                end
+                previous = scale
+            end
+        end
+    end
+
     local clues = {}
     for i = 1, 50 do clues[i] = 1 end
     local puzzle = { width = 100, height = 100, rowClues = { clues }, columnClues = { clues } }
@@ -4944,6 +4962,38 @@ do
             assert(not seen[overview and "Overview" or "Grid"])
         end
         g.overview=false
+        -- Exercise the real shared zoom controls for all 17 boards, including
+        -- fit-to-screen Slitherlink and Galaxies. Zoom must never edit marks.
+        local initialZoom = g.zoom
+        local _, _, initialScale = g:boardView()
+        local initialFit = g.fit
+        local function zoomStep(action, direction)
+            local _, _, before = g:boardView()
+            local zoom = g.zoom
+            g:onButton(action)
+            local _, _, after = g:boardView()
+            assert(g.zoom == zoom + direction and direction * (after - before) > 0,
+                p.game .. " zoom did not change board scale")
+            assert(g.fit == initialFit, p.game .. " overview fit changed")
+        end
+        while g.zoom > Viewport.minZoom do zoomStep("minus", -1) end
+        g:onButton("minus")
+        assert(g.zoom == Viewport.minZoom)
+        while g.zoom < Viewport.maxZoom do zoomStep("plus", 1) end
+        g:onButton("plus")
+        assert(g.zoom == Viewport.maxZoom)
+        while g.zoom > initialZoom do zoomStep("minus", -1) end
+        g:onButton("overview")
+        assert(g.overview)
+        zoomStep("plus", 1)
+        assert(not g.overview, p.game .. " plus remained in fixed-size Overview")
+        g:onButton("overview")
+        assert(g.overview)
+        zoomStep("minus", -1)
+        assert(not g.overview, p.game .. " minus remained in fixed-size Overview")
+        local _, _, restoredScale = g:boardView()
+        assert(g.zoom == initialZoom and restoredScale == initialScale and board:marks() == initial)
+        g:cancelAutosave()
         assert(not pcall(g.buttonLabel,g,"unknown-action"),"Unknown actions must not become Overview")
         if p.game=="galaxies" then
             assert(not g.buttons.trace and not g.buttons.ends)
