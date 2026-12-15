@@ -3449,6 +3449,29 @@ local function testGalaxies()
     assert(not Galaxies.validMarks(small, "x#x#x#x", true))
     assert(not Galaxies.validMarks(small, ".......", true))
     assert(Galaxies.validMarks(small, "...#.#.", true))
+    -- A center on a shared edge blocks that edge; a center on an
+    -- intersection blocks all four incident segments, not the next segments.
+    local blocked = Galaxies:new(small)
+    local forbidden = { blocked:horizontal(1, 0), blocked:horizontal(1, 1),
+        blocked:horizontal(1, 2), blocked:vertical(0, 2), blocked:vertical(1, 2) }
+    for _, edge in ipairs(forbidden) do
+        assert(not blocked:canMark(edge, "#") and not blocked:setMark(edge, "#"))
+        assert(blocked:canMark(edge, "x") and blocked:canMark(edge, "."))
+    end
+    assert(blocked:marks() == "......." and #blocked.undo == 0 and #blocked.redo == 0)
+    assert(blocked:setMark(forbidden[1], "x"))
+    assert(blocked:undoStroke() and blocked:marks() == ".......")
+    assert(blocked:setMark(blocked:vertical(0, 1), "#"))
+    assert(blocked:marks() == "...#...")
+    local cellCenter = Galaxies:new({ width = 2, height = 2, centers = {{ x = 1, y = 1, black = true }} })
+    for edge = 1, #cellCenter.state do assert(cellCenter:canMark(edge, "#")) end
+    local verticalCenter = Galaxies:new({ width = 2, height = 2, centers = {{ x = 2, y = 1, black = true }} })
+    assert(not verticalCenter:canMark(verticalCenter:vertical(0, 1), "#"))
+    assert(verticalCenter:canMark(verticalCenter:vertical(1, 1), "#"))
+    -- Existing invalid checkpoints remain recoverable and their walls can be erased.
+    local old = Galaxies:new(small, "#......")
+    assert(old:setMark(old:horizontal(1, 0), ".") and old:marks() == ".......")
+
     local whiteRegion = "#..#.#."
     local closed, total = Galaxies.progress(small, whiteRegion)
     assert(closed == 4 and total == 6)
@@ -3540,6 +3563,18 @@ local function testGalaxies()
         local x, y, scale = game:graphOrigin(overview)
         return game.graphBuffer:getPixel(math.floor(x + col * scale + 0.5), math.floor(y + row * scale + 0.5)).a
     end
+    -- Tap and drag must both leave forbidden walls untouched.
+    local pristine = game.board:marks()
+    local undoCount = #game.board.undo
+    game:onTap(nil, { pos = pos(game, 0.5, 1) })
+    assert(game.board:marks() == pristine and #game.board.undo == undoCount)
+    local badStart, badEnd = pos(game, 0.5, 1), pos(game, 2.5, 1)
+    game:onPan(nil, { start_pos = badStart, pos = badEnd })
+    assert(game.board:marks() == pristine, "Forbidden drag changed preview marks")
+    game:onPanRelease(nil, { pos = badEnd })
+    assert(game.board:marks() == pristine and #game.board.undo == undoCount)
+    -- A legacy checkpoint intentionally contains a bad wall, to test rendering
+    -- and recovery of progress saved before center blocking was introduced.
     game:changed(game.board:restoreCheckpoint("#..#..."), true)
     UI:forceRePaint()
     assert(graphPixel(2.65, 1, false) <= 0x88)
@@ -3738,6 +3773,21 @@ do
     local Placement = require("kobologicpuzzles/placementboard")
     local partial = { game = "battleships", title = "Fleet clues", width = 2, height = 2, givens = "o...",
         rowClues = { {}, { 0 } }, columnClues = { {}, {} }, fleet = { 1 } }
+    local GridGame = require("kobologicpuzzles/game")
+    local PlacementGame = require("kobologicpuzzles/placementgame")
+    assert(PlacementGame.blankEmptyClues)
+    for _, clues in ipairs{ partial.rowClues[1], partial.columnClues[1] } do
+        assert(GridGame.clueLabel(clues, 1, 1, false, 0, PlacementGame.blankEmptyClues) == nil,
+            "An absent fleet clue must be blank")
+    end
+    assert(GridGame.clueLabel(partial.rowClues[2], 1, 1, false, 0, PlacementGame.blankEmptyClues) == "0")
+    assert(GridGame.clueLabel({}, 1, 1, false, 0) == "0", "Empty Nonogram row must still show zero")
+    local tents = { game = "tents", title = "Tent clues", width = 2, height = 2, givens = ".t..",
+        rowClues = {{1}, {0}}, columnClues = {{1}, {0}} }
+    assert(Placement.validPuzzle(tents))
+    assert(GridGame.clueLabel(tents.rowClues[2], 1, 1, false, 0, PlacementGame.blankEmptyClues) == "0")
+    tents.rowClues[2] = {}
+    assert(not Placement.validPuzzle(tents), "Tents currently requires all totals")
     assert(Placement.validPuzzle(partial))
     assert(Placement:new(partial, "#xxx"):isComplete())
     assert(not Placement:new(partial, "##xx"):isComplete())

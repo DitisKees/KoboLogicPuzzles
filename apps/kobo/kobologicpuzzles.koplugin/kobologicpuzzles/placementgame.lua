@@ -79,6 +79,8 @@ end
 local PlacementGame = FillAPixGame:extend{
     defaultMode = "cycle",
     clueSample = "00",
+    -- An empty placement clue means no specified total, not zero.
+    blankEmptyClues = true,
     checkSolution = Game.checkSolution,
 }
 
