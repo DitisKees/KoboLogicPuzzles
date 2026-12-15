@@ -1,4 +1,5 @@
 #include "../overlay/FillAPix.h"
+#include "../overlay/LibraryModel.h"
 #include "../overlay/OtaFeed.h"
 #include <cassert>
 #include <iostream>
@@ -36,8 +37,8 @@ void testGrid() {
   assert(p.finishStroke() && p.at({0,0})==Mark::Black);
   assert(!p.beginStroke({0,0},InputMode::Pan) && !p.strokeActive());
   const auto checkpoint=p.marks;
-  assert(p.replace(FillAPix::Board{}) && p.replace(checkpoint));
-  assert(p.undo() && p.marks==FillAPix::Board{} && p.redo() && p.marks==checkpoint);
+  assert(p.replace(p.blank()) && p.replace(checkpoint));
+  assert(p.undo() && p.marks==p.blank() && p.redo() && p.marks==checkpoint);
 
   FillAPix solution;
   for(int y=0;y<solution.height;++y) for(int x=0;x<solution.width;++x)
@@ -57,7 +58,7 @@ void testGrid() {
   assert(restored.check().firstError==0 && restored.check().errors==1);
 
   // History is bounded and branching after undo discards only redo states.
-  GridMarks<2,2> ring;
+  GridMarks ring(2,2);
   for (int i=0;i<200;++i) assert(ring.set(0,0,i%2?Mark::White:Mark::Black));
   int undone=0;
   while (ring.undo()) ++undone;
@@ -120,7 +121,34 @@ void testView() {
   const auto full=large.view(layout.board,50,45,true);
   assert(full.columns==50 && full.rows==45);
 }
+void testLibrary() {
+  using namespace klp;
+  FillDefinition d{3,2,"fill-a-pix-janko-1","fill-a-pix:"+std::string(64,'a'),"Title","Janko","1.1.1.","#....."};
+  // Only clues whose neighbourhood matches this solution are allowed.
+  d.clues="1.0.1.";
+  assert(d.valid());
+  FillAPix p(d);
+  assert(p.clueState(1,0)==FillAPix::ClueState::Absent);
+  assert(p.set(0,0,Mark::Black) && p.solved());
+  SavedBoard b{d,"http://192.168.1.4:8080","......","","",false,false,false};
+  assert(b.valid() && b.updateMarks(p) && b.dirty);
+  const std::string rev(32,'a');
+  RemoteProgress remote{"......",rev,false,true};
+  assert(!applyPull(b,remote) && b.marks=="#.....");
+  b.markConflict(rev);
+  assert(b.valid() && b.conflict);
+  assert(applyPull(b,remote,true) && !b.dirty && b.revision==rev);
+  assert(!applyPull(b,RemoteProgress{}) && b.revision==rev);
+  assert(!safeId("fill-a-pix-../x") && !validOrigin("https://a@b") && !validOrigin("http://x:0"));
+  assert((!ServerConfig{"http://localhost",std::string(64,'a')}.valid()));
+  assert((ServerConfig{"https://example.com",std::string(64,'a')}.valid()));
+  assert(urlEncode("a+/=")=="a%2B%2F%3D");
+  d.clues[0]='9'; assert(!d.valid());
+  FillAPix::Board parsed;
+  assert(!FillAPix::parseApiMarks("..z",3,parsed));
+}
 int main() {
+  testLibrary();
   testGrid();
   testView();
   std::string digest(64,'a');

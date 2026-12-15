@@ -1,0 +1,23 @@
+#pragma once
+#include "LibraryModel.h"
+#include <vector>
+
+namespace klp {
+inline constexpr char libraryDir[]="/.crosspoint/klp";
+inline constexpr size_t maxLibrary=40;
+struct LibrarySummary {
+  std::string id,key,title,source,origin;
+  int width=0,height=0;
+  bool dirty=false,conflict=false,completed=false,started=false,readable=true;
+};
+
+bool atomicWrite(const std::string& path,const std::string& data);
+bool loadConfig(ServerConfig& config);
+bool saveConfig(const ServerConfig& config);
+bool loadBoard(const std::string& id,SavedBoard& board);
+bool saveBoard(const SavedBoard& board);
+bool listBoards(std::vector<LibrarySummary>& result);
+bool addBoard(const SavedBoard& board);
+bool removeBoard(const std::string& id);
+std::string boardPath(const std::string& id);
+}

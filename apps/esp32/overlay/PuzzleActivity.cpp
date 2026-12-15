@@ -6,22 +6,9 @@
 
 namespace klp {
 namespace {
-constexpr char directory[]="/.crosspoint/klp";
-constexpr char statePath[]="/.crosspoint/klp/heart-v1.state";
-constexpr char tempPath[]="/.crosspoint/klp/heart-v1.tmp";
-constexpr char viewPath[]="/.crosspoint/klp/heart-v1.view";
-constexpr char viewTemp[]="/.crosspoint/klp/heart-v1.view.tmp";
-constexpr char checkpointPath[]="/.crosspoint/klp/heart-v1.checkpoint";
-constexpr char checkpointTemp[]="/.crosspoint/klp/heart-v1.checkpoint.tmp";
-
-bool writeAtomic(const char* path, const char* temporary, const std::string& data) {
-  return Storage.ensureDirectoryExists(directory) &&
-      Storage.writeFile(temporary, String(data.c_str())) && Storage.replaceFile(temporary,path);
-}
-
 const char* label(Action action, bool overview) {
   switch (action) {
-    case Action::Home: return "Home";
+    case Action::Home: return "Library";
     case Action::Checkpoint: return "Checkpoint";
     case Action::Overview: return overview ? "Grid" : "Overview";
     case Action::Fill: return "Fill";
@@ -102,7 +89,10 @@ struct ModalLayout {
 
 bool PuzzleActivity::saveProgress() {
   if (!progressDirty) return true;
-  if (!writeAtomic(statePath,tempPath,puzzle.serialize())) return false;
+  if(downloaded) {
+    saved.updateMarks(puzzle);
+    if(!saveBoard(saved)) return false;
+  } else if(!atomicWrite(basePath+".state",puzzle.serialize())) return false;
   progressDirty=false;
   return true;
 }
@@ -110,7 +100,7 @@ bool PuzzleActivity::saveView() {
   if (!viewDirty) return true;
   char data[64];
   std::snprintf(data,sizeof(data),"KLP-VIEW-1\n%d %d %d\n",viewport.zoom,viewport.firstX,viewport.firstY);
-  if (!writeAtomic(viewPath,viewTemp,data)) return false;
+  if (!atomicWrite(basePath+".view",data)) return false;
   viewDirty=false;
   return true;
 }
@@ -121,21 +111,25 @@ void PuzzleActivity::flush() {
 void PuzzleActivity::onEnter() {
   Activity::onEnter();
   std::string data;
-  if (Storage.readFileToString("KLP",statePath,128,data)) {
+  if(downloaded) {
+    FillAPix::Board marks;
+    if(FillAPix::parseApiMarks(saved.marks,puzzle.cells,marks)) puzzle.load(marks);
+    else saveFailed=true;
+  } else if (Storage.readFileToString("KLP",basePath+".state",128,data)) {
     saveFailed=!puzzle.restore(data);
-  } else if (Storage.exists(statePath)) {
+  } else if (Storage.exists((basePath+".state").c_str())) {
     saveFailed=true;
   }
   data.clear();
-  if (Storage.readFileToString("KLP",checkpointPath,128,data))
-    hasCheckpoint=FillAPix::parse(data,checkpoint);
+  if (Storage.readFileToString("KLP",basePath+".checkpoint",puzzle.cells+16,data))
+    hasCheckpoint=puzzle.parse(data,checkpoint);
   data.clear();
-  if (Storage.readFileToString("KLP",viewPath,64,data)) {
+  if (Storage.readFileToString("KLP",basePath+".view",64,data)) {
     int z,x,y;
     char extra;
     if (std::sscanf(data.c_str(),"KLP-VIEW-1\n%3d %3d %3d %c",&z,&x,&y,&extra)==3 &&
         z>=GridViewport::minZoom && z<=GridViewport::maxZoom &&
-        FillAPix::inBounds(x,y)) {
+        puzzle.inBounds(x,y)) {
       viewport.zoom=z; viewport.firstX=x; viewport.firstY=y;
     }
   }
@@ -247,7 +241,7 @@ void PuzzleActivity::onDialogTap(Point p) {
   switch (dialog) {
     case Dialog::Checkpoint:
       if (which==0) {
-        if (writeAtomic(checkpointPath,checkpointTemp,puzzle.serialize())) {
+        if (atomicWrite(basePath+".checkpoint",puzzle.serialize())) {
           checkpoint=puzzle.marks; hasCheckpoint=true; notice="Checkpoint saved.";
         } else notice="Checkpoint could not be saved.";
         dialog=Dialog::Notice;
@@ -258,7 +252,7 @@ void PuzzleActivity::onDialogTap(Point p) {
       break;
     case Dialog::Restart:
       if (which==1) {
-        changed(puzzle.replace(FillAPix::Board{}));
+        changed(puzzle.replace(puzzle.blank()));
         dialog=Dialog::None;
       } else if (which==2) dialog=Dialog::None;
       break;
@@ -291,9 +285,9 @@ void PuzzleActivity::loop() {
     {
       RenderLock lock(*this);
       if (dialog!=Dialog::None) dialog=Dialog::None;
-      else { flush(); close=true; }
+      else { flush(); close=!progressDirty; }
     }
-    if (close) onGoHome(HomeMenuItem::LOGIC_PUZZLES);
+    if (close) finish();
     else requestUpdate();
     return;
   }
@@ -351,13 +345,13 @@ void PuzzleActivity::loop() {
         redraw=true;
       } else if (tap) {
         if (dialog!=Dialog::None) onDialogTap({tapX,tapY});
-        else if (layout.hit({tapX,tapY})==Action::Home) { flush(); close=true; }
+        else if (layout.hit({tapX,tapY})==Action::Home) { flush(); close=!progressDirty; }
         else onTap({tapX,tapY},layout);
         redraw=true;
       }
     }
   }
-  if (close) onGoHome(HomeMenuItem::LOGIC_PUZZLES);
+  if (close) finish();
   else if (redraw) requestUpdate();
 }
 void PuzzleActivity::renderGrid(const GridView& v) {
@@ -365,7 +359,7 @@ void PuzzleActivity::renderGrid(const GridView& v) {
     const auto r=v.cellRect({x,y});
     const auto mark=puzzle.at({x,y});
     const auto state=puzzle.clueState(x,y);
-    const bool satisfied=state==FillAPix::ClueState::Satisfied;
+    const bool satisfied=state==FillAPix::ClueState::Satisfied || state==FillAPix::ClueState::Absent;
     if (mark==Mark::Black) renderer.fillRect(r.x+2,r.y+2,r.w-3,r.h-3);
     else if (mark==Mark::White && !satisfied)
       renderer.fillRectDither(r.x+2,r.y+2,r.w-3,r.h-3,Color::LightGray);
@@ -374,7 +368,7 @@ void PuzzleActivity::renderGrid(const GridView& v) {
       const int radius=std::max(3,r.w/7);
       renderer.drawLine(center.x-radius,center.y-radius,center.x+radius,center.y+radius);
       renderer.drawLine(center.x-radius,center.y+radius,center.x+radius,center.y-radius);
-    } else if (!satisfied || mark==Mark::Unknown) {
+    } else if (puzzle.clue(x,y)>=0 && (!satisfied || mark==Mark::Unknown)) {
       clueDigit(renderer,r,puzzle.clue(x,y),mark!=Mark::Black);
     }
     if (state==FillAPix::ClueState::Conflict) errorFrame(renderer,r,1);
@@ -420,8 +414,11 @@ void PuzzleActivity::renderDialog() {
   switch (dialog) {
     case Dialog::Clue: {
       const auto c=puzzle.counts(selected.x,selected.y);
-      std::snprintf(buffer,sizeof(buffer),"Clue %d - row %d, column %d",puzzle.clue(selected.x,selected.y),
-                    selected.y+1,selected.x+1); line(14,buffer,true);
+      if(puzzle.clue(selected.x,selected.y)<0)
+        std::snprintf(buffer,sizeof(buffer),"No clue - row %d, column %d",selected.y+1,selected.x+1);
+      else std::snprintf(buffer,sizeof(buffer),"Clue %d - row %d, column %d",puzzle.clue(selected.x,selected.y),
+                    selected.y+1,selected.x+1);
+      line(14,buffer,true);
       std::snprintf(buffer,sizeof(buffer),"%d filled, %d undecided",c.black,c.undecided); line(48,buffer);
       line(82,"Counts the surrounding cells");
       line(110,"including this cell and diagonals.");
@@ -432,7 +429,10 @@ void PuzzleActivity::renderDialog() {
       const auto result=puzzle.check();
       line(14,"Check puzzle",true);
       if (puzzle.solved()) line(48,"All clues are satisfied.");
-      else {
+      else if(!puzzle.hasSolution()) {
+        std::snprintf(buffer,sizeof(buffer),"%d conflicting, %d clues open",result.conflicts,result.unfinished);
+        line(48,buffer); line(82,"No solution available to compare.");
+      } else {
         std::snprintf(buffer,sizeof(buffer),"%d incorrect marks, %d clues open",result.errors,result.unfinished);
         line(48,buffer);
         line(82,result.errors ? "Show the first incorrect mark." : "No mistakes so far.");
@@ -467,7 +467,14 @@ void PuzzleActivity::render(RenderLock&&) {
   const auto detail=viewport.view(layout.board,puzzle.width,puzzle.height);
   const auto view=viewport.view(layout.board,puzzle.width,puzzle.height,overview);
   renderer.clearScreen();
-  text(renderer,layout.title,puzzle.solved()?"Fill-a-Pix - Heart - Solved":"Fill-a-Pix - Heart",true,UI_12_FONT_ID,true);
+  std::string title="Fill-a-Pix - "+puzzle.definition.title;
+  if(puzzle.solved()) title+=" - Solved";
+  while(title.size()>10 && renderer.getTextWidth(SMALL_FONT_ID,title.c_str())>layout.title.w-12) {
+    size_t n=title.size()-1;
+    while(n>0 && (static_cast<unsigned char>(title[n])&0xc0)==0x80) --n;
+    title.resize(n);
+  }
+  text(renderer,layout.title,title.c_str(),true,UI_12_FONT_ID,true);
   if (overview) renderOverview(view,detail);
   else renderGrid(view);
   char status[96];

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <vector>
 
 namespace klp {
 enum class Mark : uint8_t { Unknown, Black, White };
@@ -31,17 +32,20 @@ struct Cell {
 // A stroke is provisional until release. Use a bounded ring of snapshots:
 // up to 100 undoable moves, targeting a 12 KiB history budget (at least
 // two snapshots) for larger grid games.
-template<int Width, int Height>
 class GridMarks {
  public:
-  static constexpr int width = Width, height = Height, cells = Width * Height;
-  using Board = std::array<Mark, cells>;
-  static constexpr std::size_t historyCapacity =
-      std::max<std::size_t>(2, std::min<std::size_t>(101, 12000 / sizeof(Board)));
-  Board marks{};
+  const int width, height, cells;
+  using Board = std::vector<Mark>;
+  const std::size_t historyCapacity;
+  Board marks;
+  explicit GridMarks(int w=10, int h=10)
+      : width(w), height(h), cells(w*h),
+        historyCapacity(std::max<std::size_t>(2, std::min<std::size_t>(101, 12000 / cells))),
+        marks(cells), history(historyCapacity, marks) {}
+  Board blank() const { return Board(cells); }
 
  private:
-  std::array<Board, historyCapacity> history{};
+  std::vector<Board> history;
   std::size_t head = 0, count = 1, cursor = 0;
   struct Stroke {
     bool active = false;
@@ -71,12 +75,13 @@ class GridMarks {
   }
 
  public:
-  static bool inBounds(int x, int y) { return x >= 0 && x < width && y >= 0 && y < height; }
+  bool inBounds(int x, int y) const { return x >= 0 && x < width && y >= 0 && y < height; }
   Mark at(Cell c) const { return marks[c.y * width + c.x]; }
   bool canUndo() const { return cursor != 0; }
   bool canRedo() const { return cursor + 1 < count; }
   bool strokeActive() const { return stroke.active; }
   void load(const Board& next) {
+    if (next.size()!=marks.size()) return;
     marks = next;
     head = cursor = 0;
     count = 1;
@@ -84,6 +89,7 @@ class GridMarks {
     stroke = {};
   }
   bool replace(const Board& next) {
+    if (next.size()!=marks.size()) return false;
     if (stroke.active) cancelStroke();
     marks = next;
     return record();

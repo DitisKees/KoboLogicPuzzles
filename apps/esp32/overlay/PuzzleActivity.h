@@ -1,12 +1,16 @@
 #pragma once
 #include "activities/Activity.h"
 #include "FillAPix.h"
+#include "LibraryStore.h"
 #include "PuzzleUi.h"
 
 namespace klp {
 class PuzzleActivity final : public Activity {
   enum class Dialog { None, Clue, Check, Checkpoint, Restart, Notice };
+  SavedBoard saved;
   FillAPix puzzle;
+  std::string basePath;
+  bool downloaded=false;
   GridViewport viewport;
   InputMode mode = InputMode::Fill;
   TouchMotion motion;
@@ -36,7 +40,10 @@ class PuzzleActivity final : public Activity {
   void renderDialog();
  public:
   PuzzleActivity(GfxRenderer& renderer, MappedInputManager& input)
-     : Activity("Logic Puzzles", renderer, input) {}
+     : Activity("Logic Puzzles", renderer, input), puzzle(), basePath(std::string(libraryDir)+"/heart-v1") {}
+  PuzzleActivity(GfxRenderer& renderer, MappedInputManager& input,SavedBoard board)
+     : Activity("Logic Puzzles", renderer, input), saved(std::move(board)), puzzle(saved.definition),
+       basePath(boardPath(saved.definition.id)), downloaded(true) {}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

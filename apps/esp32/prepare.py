@@ -29,9 +29,9 @@ def apply_overlay(root):
     replace(root,p,"    if (item == HomeMenuItem::SETTINGS_MENU) return i;","    if (item == HomeMenuItem::LOGIC_PUZZLES) return i;\n    ++i;\n    if (item == HomeMenuItem::SETTINGS_MENU) return i;")
     replace(root,p,"    if (idx == i) return HomeMenuItem::SETTINGS_MENU;","    if (idx == i++) return HomeMenuItem::LOGIC_PUZZLES;\n    if (idx == i) return HomeMenuItem::SETTINGS_MENU;")
     p = "src/activities/home/HomeActivity.cpp"
-    replace(root,p,'#include "fontIds.h"','#include "fontIds.h"\n#include "klp/PuzzleActivity.h"')
+    replace(root,p,'#include "fontIds.h"','#include "fontIds.h"\n#include "klp/LibraryActivity.h"')
     replace(root,p,"int count = 4;  // File Browser, Library, File transfer, Settings","int count = 5;  // File Browser, Library, File transfer, Logic Puzzles, Settings")
-    replace(root,p,"      case HomeMenuItem::SETTINGS_MENU:","      case HomeMenuItem::LOGIC_PUZZLES:\n        activityManager.replaceActivity(std::make_unique<klp::PuzzleActivity>(renderer, mappedInput));\n        break;\n      case HomeMenuItem::SETTINGS_MENU:")
+    replace(root,p,"      case HomeMenuItem::SETTINGS_MENU:","      case HomeMenuItem::LOGIC_PUZZLES:\n        activityManager.replaceActivity(std::make_unique<klp::LibraryActivity>(renderer, mappedInput));\n        break;\n      case HomeMenuItem::SETTINGS_MENU:")
     replace(root,p,'tr(STR_SETTINGS_TITLE)};','"Logic Puzzles", tr(STR_SETTINGS_TITLE)};')
     replace(root,p,"{Folder, Library, Transfer, Settings}","{Folder, Library, Transfer, Plugins, Settings}")
     # The native QA harness discovers the actual menu hit target; no change to hardware input.
