@@ -69,6 +69,9 @@ without changing the real-device request code. The current puzzle demo is
 local only, not a catalog or sync client. The host simulator cannot validate
 ESP32 memory use, panel ghosting/waveforms, battery consumption or actual OTA
 partition writes. OTA is stubbed by upstream and never flashes the host.
+The native build deliberately omits the physical VCOM panel calibration
+setting; the real A4 retains it. Partial refresh uses the simulator's full
+framebuffer redraw, rather than a physical panel-power transition.
 
 ### Build the simulator from source
 

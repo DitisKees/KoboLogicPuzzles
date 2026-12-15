@@ -34,6 +34,49 @@ def make_config(sample, msys2=None):
         config = config.replace("C:/msys64", msys2.as_posix())
     return config
 
+def apply_native_compatibility(firmware):
+    """Adapt only physical display operations not implemented by the pinned SDL HAL."""
+    guard = "#if FREEINK_DEVICE_EEGO_A4"
+    native_guard = guard + " && !defined(SIMULATOR)"
+    replacements = {
+        "src/activities/settings/SettingsActivity.h": [
+            (guard + "\n  CalibrateDisplay,", native_guard + "\n  CalibrateDisplay,"),
+        ],
+        "src/activities/settings/SettingsActivity.cpp": [
+            (guard + "\n  if (BoardConfig::isEegoA4()) {",
+             native_guard + "\n  if (BoardConfig::isEegoA4()) {"),
+            (guard + "\n      case SettingAction::CalibrateDisplay: {",
+             native_guard + "\n      case SettingAction::CalibrateDisplay: {"),
+        ],
+        "lib/GfxRenderer/GfxRenderer.cpp": [
+            # The ESP HAL takes an extra panel-power flag. The pinned host HAL
+            # redraws the framebuffer and accepts only a four-coordinate window.
+            ("  if (mem.valid) display.displayWindow(mem.x, mem.y, mem.w, mem.h, fadingFix);",
+             "#ifdef SIMULATOR\n"
+             "  if (mem.valid) display.displayWindow(mem.x, mem.y, mem.w, mem.h);\n"
+             "#else\n"
+             "  if (mem.valid) display.displayWindow(mem.x, mem.y, mem.w, mem.h, fadingFix);\n"
+             "#endif"),
+        ],
+    }
+    updated = {}
+    for relative, changes in replacements.items():
+        path = firmware / relative
+        source = path.read_text(encoding="utf-8")
+        for old, new in changes:
+            # Be idempotent on a previously prepared checkout. Validate the
+            # complete context before editing anything; don't silently patch
+            # a different upstream implementation.
+            if source.count(new) == 1:
+                continue
+            if source.count(old) != 1 or new in source:
+                raise ValueError(f"Unexpected native compatibility context: {relative}")
+            source = source.replace(old, new, 1)
+        updated[path] = source
+    for path, source in updated.items():
+        path.write_text(source, encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("firmware", type=Path)
@@ -56,6 +99,7 @@ def main():
     dest = args.firmware / "platformio.local.ini"
     if dest.exists() and dest.read_text(encoding="utf-8") != config:
         raise SystemExit(f"Refusing to overwrite an unrelated local config: {dest}")
+    apply_native_compatibility(args.firmware)
     dest.write_text(config, encoding="utf-8")
     print(f"Configured A4 simulator using {PIN} ({args.host})")
 
