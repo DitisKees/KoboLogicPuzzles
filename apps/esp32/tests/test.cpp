@@ -1,5 +1,6 @@
 #include "../overlay/FillAPix.h"
 #include "../overlay/LibraryModel.h"
+#include "../overlay/CatalogFilters.h"
 #include "../overlay/OtaFeed.h"
 #include <cassert>
 #include <iostream>
@@ -147,8 +148,70 @@ void testLibrary() {
   FillAPix::Board parsed;
   assert(!FillAPix::parseApiMarks("..z",3,parsed));
 }
+void testNonogram() {
+  using namespace klp;
+  FillDefinition d;
+  d.game="nonogram";d.width=4;d.height=3;d.id="nonogram-webpbn-12";
+  d.key="nonogram-collection-"+std::string(64,'a');
+  d.rowClues={{1},{1,1},{}};d.columnClues={{2},{},{1},{}};
+  d.solution="#...#.#.....";
+  assert(d.valid());
+  auto invalid=d;invalid.rowClues[0]={5};assert(!invalid.valid());
+  invalid=d;invalid.solution[0]='.';assert(!invalid.valid());
+  invalid=d;invalid.columnClues[0]={0};assert(!invalid.valid());
+  FillAPix p(d);
+  assert(!p.solved() && p.clue(0,0)==-1 && p.check().conflicts==0);
+  assert(p.set(1,0,Mark::Black) && p.lineState(false,1)==FillAPix::ClueState::Conflict);
+  assert(p.check().errors==1 && p.check().firstError==1);
+  assert(p.undo());
+  assert(p.set(0,0,Mark::Black) && p.set(0,1,Mark::Black) && p.set(2,1,Mark::Black) && p.solved());
+  assert(p.check().errors==0 && p.check().unfinished==0);
+  SavedBoard b{d,"http://localhost","............","","",false,false,false};
+  assert(b.valid() && b.updateMarks(p) && b.completed && b.dirty);
+  assert(!safeId("nonogram-webpbn-0") && !safeId("nonogram-collection-../x"));
+  assert(validKey(d.key));
+  auto wrong=b;wrong.definition.key="fill-a-pix:"+std::string(64,'b');assert(!wrong.valid());
+  // Brute force all partial 5-cell lines and every attainable clue pattern.
+  for(int encoded=0;encoded<243;++encoded) {
+    auto n=encoded;std::string partial;
+    for(int i=0;i<5;++i) {partial+=".#x"[n%3];n/=3;}
+    for(int clueBits=0;clueBits<32;++clueBits) {
+      std::string example;
+      for(int i=0;i<5;++i) example+=(clueBits&(1<<i))?'#':'.';
+      auto runs=blackRuns(example);bool expected=false;
+      for(int bits=0;bits<32;++bits) {
+        std::string solution;bool compatible=true;
+        for(int i=0;i<5;++i) {
+          const bool black=(bits&(1<<i))!=0;
+          solution+=black?'#':'.';
+          if((partial[i]=='#' && !black) || (partial[i]=='x' && black)) compatible=false;
+        }
+        expected|=compatible && blackRuns(solution)==runs;
+      }
+      assert(feasibleLine(partial,runs)==expected);
+    }
+  }
+}
+void testFilters() {
+  using namespace klp;
+  std::string result;
+  assert(normalizeFilter(FilterField::Width," 10 , 20 - 30 ",result) && result=="10,20-30");
+  assert(normalizeFilter(FilterField::Difficulty,"2.50, 3-4.25",result) && result=="2.5,3-4.25");
+  assert(normalizeFilter(FilterField::Solvability,"1,3,6",result) && result=="1,3,6");
+  assert(normalizeFilter(FilterField::Source,"grandgames,sen-ltd",result) && result=="grandgames,sen-ltd");
+  assert(!normalizeFilter(FilterField::Width,"0,50",result));
+  assert(!normalizeFilter(FilterField::Width,"50-51",result));
+  assert(!normalizeFilter(FilterField::Difficulty,"2.1",result));
+  assert(!normalizeFilter(FilterField::Solvability,"1-3",result));
+  assert(!normalizeFilter(FilterField::Source,"janko,&x",result));
+  assert(!normalizeFilter(FilterField::Width,"10,",result));
+  CatalogFilters f;assert(f.valid("fill-a-pix") && f.value(0)=="1-50");
+  f.values[2]="3.5";assert(f.valid("nonogram") && !f.valid("fill-a-pix"));
+}
 int main() {
   testLibrary();
+  testNonogram();
+  testFilters();
   testGrid();
   testView();
   std::string digest(64,'a');

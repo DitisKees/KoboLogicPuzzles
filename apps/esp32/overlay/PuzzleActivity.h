@@ -35,6 +35,8 @@ class PuzzleActivity final : public Activity {
   void onAction(Action action, const PuzzleLayout& layout);
   void onTap(Point p, const PuzzleLayout& layout);
   void onDialogTap(Point p);
+  Rect boardArea(const PuzzleLayout& layout,bool inOverview=false) const;
+  void renderNonogramClues(const GridView& view,const PuzzleLayout& layout);
   void renderGrid(const GridView& view);
   void renderOverview(const GridView& view, const GridView& detail);
   void renderDialog();

@@ -2,15 +2,77 @@
 #include "GridMarks.h"
 #include <string>
 #include <string_view>
+#include <vector>
+#include <cstdint>
 
 namespace klp {
 inline constexpr int maxGridSide=50;
 inline bool validDimensions(int w,int h) { return w>0 && h>0 && w<=maxGridSide && h<=maxGridSide; }
 
+using Runs = std::vector<uint8_t>;
+inline bool validRuns(const Runs& runs,int length) {
+  int used=0;
+  for(auto n:runs) { if(!n || n>length) return false; used+=n+1; }
+  return runs.empty() || used-1<=length;
+}
+inline Runs blackRuns(std::string_view line) {
+  Runs runs; int n=0;
+  for(char c:line) { if(c=='#') ++n; else if(n) {runs.push_back(n);n=0;} }
+  if(n) runs.push_back(n);
+  return runs;
+}
+// Exact line feasibility; unknowns may be either white or black.
+// DP states are a consumed prefix and the number of completed clue runs.
+inline bool feasibleLine(std::string_view line,const Runs& runs) {
+  const size_t n=line.size();
+  if(n>maxGridSide || !validRuns(runs,static_cast<int>(n))) return false;
+  std::array<bool,maxGridSide+1> reachable{},next{};
+  reachable[0]=true;
+  for(size_t k=0;k<=runs.size();++k) {
+    for(size_t pos=0;pos<n;++pos)
+      if(reachable[pos] && line[pos]!='#') reachable[pos+1]=true;
+    if(k==runs.size()) return reachable[n];
+    next.fill(false);
+    for(size_t pos=0;pos<n;++pos) {
+      size_t end=pos+runs[k];
+      if(!reachable[pos] || end>n || (k+1<runs.size() && end==n)) continue;
+      bool ok=true;
+      for(size_t i=pos;i<end;++i) if(line[i]=='x') ok=false;
+      if(end<n && line[end]=='#') ok=false;
+      if(ok) next[end<n?end+1:end]=true;
+    }
+    reachable=next;
+  }
+  return false;
+}
 struct FillDefinition {
   int width=10, height=10;
   std::string id, key, title="Heart", source, clues, solution;
+  std::string game="fill-a-pix";
+  std::vector<Runs> rowClues{},columnClues{};
+  std::string originalTitle{},metadataFingerprint{};
+  int difficultyQuarter=0,solvability=0;
+  bool nonogram() const {return game=="nonogram";}
   bool valid() const {
+    if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
+    if(solvability<0 || solvability>6) return false;
+    if(nonogram()) {
+      if(!validDimensions(width,height) || rowClues.size()!=static_cast<size_t>(height) ||
+         columnClues.size()!=static_cast<size_t>(width) || !clues.empty() ||
+         (!solution.empty() && (solution.size()!=static_cast<size_t>(width*height) ||
+            solution.find_first_not_of("#.")!=std::string::npos))) return false;
+      for(int y=0;y<height;++y)
+        if(!validRuns(rowClues[y],width) || (!solution.empty() && blackRuns(std::string_view(solution).substr(y*width,width))!=rowClues[y])) return false;
+      for(int x=0;x<width;++x) {
+        if(!validRuns(columnClues[x],height)) return false;
+        if(!solution.empty()) {
+          std::string line; for(int y=0;y<height;++y) line+=solution[y*width+x];
+          if(blackRuns(line)!=columnClues[x]) return false;
+        }
+      }
+      return true;
+    }
+    if(game!="fill-a-pix" || !rowClues.empty() || !columnClues.empty()) return false;
     if (!validDimensions(width,height) || clues.size()!=static_cast<size_t>(width*height) ||
         (!solution.empty() && solution.size()!=clues.size())) return false;
     bool numbered=false;
@@ -61,6 +123,7 @@ class FillAPix : public GridMarks {
   struct Check { int conflicts = 0, unfinished = 0, errors = 0, remaining = 0, firstError = -1; };
 
   int clue(int x, int y) const {
+    if(definition.nonogram()) return -1;
     char c=definition.clues[y*width+x]; return c=='.' ? -1 : c-'0';
   }
   Counts counts(int x, int y) const {
@@ -82,7 +145,27 @@ class FillAPix : public GridMarks {
     if (c.black > target || c.black + c.undecided < target) return ClueState::Conflict;
     return ClueState::Open;
   }
+  std::string line(bool row,int index) const {
+    std::string result;
+    for(int i=0;i<(row?width:height);++i) {
+      const auto m=at(row?Cell{i,index}:Cell{index,i});
+      result+=m==Black?'#':m==White?'x':'.';
+    }
+    return result;
+  }
+  ClueState lineState(bool row,int index) const {
+    const auto& clues=(row?definition.rowClues:definition.columnClues)[index];
+    auto marks=line(row,index);
+    if(blackRuns(marks)==clues)
+      return marks.find('.')==std::string::npos?ClueState::Satisfied:ClueState::Matched;
+    return feasibleLine(marks,clues)?ClueState::Open:ClueState::Conflict;
+  }
   bool solved() const {
+    if(definition.nonogram()) {
+      for(int y=0;y<height;++y) if(blackRuns(line(true,y))!=definition.rowClues[y]) return false;
+      for(int x=0;x<width;++x) if(blackRuns(line(false,x))!=definition.columnClues[x]) return false;
+      return true;
+    }
     for (int y = 0; y < height; ++y)
       for (int x = 0; x < width; ++x)
         if (clue(x,y)>=0 && counts(x,y).black != clue(x,y)) return false;
@@ -91,9 +174,16 @@ class FillAPix : public GridMarks {
   bool hasSolution() const { return !definition.solution.empty(); }
   Check check() const {
     Check result;
+    if(definition.nonogram()) {
+      for(bool row:{true,false}) for(int i=0;i<(row?height:width);++i) {
+        auto state=lineState(row,i);
+        result.conflicts+=state==ClueState::Conflict;
+        result.unfinished+=state==ClueState::Conflict || state==ClueState::Open;
+      }
+    }
     for (int y = 0; y < height; ++y)
       for (int x = 0; x < width; ++x) {
-        const auto state = clueState(x,y);
+        const auto state = definition.nonogram()?ClueState::Absent:clueState(x,y);
         result.conflicts += state == ClueState::Conflict;
         result.unfinished += state == ClueState::Conflict || state == ClueState::Open;
         const auto mark = at({x,y});

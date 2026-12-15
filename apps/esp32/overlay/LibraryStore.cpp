@@ -1,4 +1,5 @@
 #include "LibraryStore.h"
+#include "PuzzleJson.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HalStorage.h>
@@ -7,6 +8,7 @@
 namespace klp {
 namespace {
 constexpr char indexPath[]="/.crosspoint/klp/library-index.txt";
+constexpr char preferencesPath[]="/.crosspoint/klp/preferences.json";
 constexpr char configPath[]="/.crosspoint/klp/server.json";
 bool read(const std::string& path,size_t cap,std::string& data) {
   return Storage.readFileToString("KLP",path,cap,data);
@@ -56,6 +58,50 @@ bool saveConfig(const ServerConfig& c) {
   doc["version"]=1; doc["origin"]=c.origin; doc["token"]=c.token;
   std::string raw; serializeJson(doc,raw); return atomicWrite(configPath,raw);
 }
+bool loadPreferences(Preferences& out) {
+  if(!Storage.exists(preferencesPath)) {out={};return true;}
+  std::string raw;JsonDocument doc;
+  if(!read(preferencesPath,8192,raw) || deserializeJson(doc,raw) || doc["version"]!=1 ||
+      !doc["hideSolved"].is<bool>()) return false;
+  Preferences next;next.hideSolved=doc["hideSolved"].as<bool>();
+  for(const std::string game:{"fill-a-pix","nonogram"}) {
+    auto entry=doc[game];auto& filters=next.forGame(game);
+    if(!entry.is<JsonObjectConst>() || !entry["queue"].is<int>()) return false;
+    filters.order=str(entry["order"]);filters.queue=entry["queue"].as<int>();
+    for(size_t i=0;i<filterNames.size();++i) filters.values[i]=str(entry[filterNames[i]]);
+    if(!filters.valid(game)) return false;
+  }
+  out=std::move(next);return true;
+}
+bool savePreferences(const Preferences& prefs) {
+  JsonDocument doc;doc["version"]=1;doc["hideSolved"]=prefs.hideSolved;
+  for(const std::string game:{"fill-a-pix","nonogram"}) {
+    const auto& f=prefs.forGame(game);
+    if(!f.valid(game)) return false;
+    auto entry=doc[game].to<JsonObject>();
+    entry["order"]=f.order;entry["queue"]=f.queue;
+    for(size_t i=0;i<filterNames.size();++i) entry[filterNames[i]]=f.values[i];
+  }
+  std::string raw;serializeJson(doc,raw);return atomicWrite(preferencesPath,raw);
+}
+bool decodeRuns(JsonVariantConst value,int count,int length,std::vector<Runs>& result) {
+  if(!value.is<JsonArrayConst>() || value.size()!=static_cast<size_t>(count)) return false;
+  result.clear();result.reserve(count);
+  for(auto line:value.as<JsonArrayConst>()) {
+    if(!line.is<JsonArrayConst>() || line.size()>static_cast<size_t>((length+1)/2)) return false;
+    Runs runs;
+    for(auto n:line.as<JsonArrayConst>()) {
+      if(!n.is<int>() || n.as<int>()<1 || n.as<int>()>length) return false;
+      runs.push_back(static_cast<uint8_t>(n.as<int>()));
+    }
+    if(!validRuns(runs,length)) return false;
+    result.push_back(std::move(runs));
+  }
+  return true;
+}
+void encodeRuns(JsonArray array,const std::vector<Runs>& lines) {
+  for(const auto& line:lines) {auto item=array.add<JsonArray>();for(auto n:line) item.add(n);}
+}
 bool loadBoard(const std::string& id,SavedBoard& out) {
   if(!safeId(id)) return false;
   std::string raw; JsonDocument doc;
@@ -64,6 +110,13 @@ bool loadBoard(const std::string& id,SavedBoard& out) {
   d.id=str(doc["id"]); d.key=str(doc["key"]); d.title=str(doc["title"]); d.source=str(doc["source"]);
   d.width=doc["width"].as<int>(); d.height=doc["height"].as<int>();
   d.clues=str(doc["clues"]); d.solution=str(doc["solution"]);
+  d.originalTitle=str(doc["originalTitle"]);d.metadataFingerprint=str(doc["metadataFingerprint"]);
+  d.difficultyQuarter=doc["difficultyQuarter"].as<int>();d.solvability=doc["solvability"].as<int>();
+  // Phase 3 records had no game tag. Preserve their original format.
+  if(!doc["game"].isNull()) d.game=str(doc["game"]);
+  if(!validDimensions(d.width,d.height)) return false;
+  if(d.nonogram() && (!decodeRuns(doc["rowClues"],d.height,d.width,d.rowClues) ||
+      !decodeRuns(doc["columnClues"],d.width,d.height,d.columnClues))) return false;
   b.origin=str(doc["origin"]); b.marks=str(doc["marks"]); b.revision=str(doc["revision"]);
   b.conflictRevision=str(doc["conflictRevision"]);
   if(!doc["dirty"].is<bool>() || !doc["conflict"].is<bool>() || !doc["completed"].is<bool>()) return false;
@@ -77,6 +130,12 @@ bool saveBoard(const SavedBoard& b) {
   const auto& d=b.definition;
   doc["version"]=1; doc["id"]=d.id; doc["key"]=d.key; doc["title"]=d.title; doc["source"]=d.source;
   doc["width"]=d.width; doc["height"]=d.height; doc["clues"]=d.clues; doc["solution"]=d.solution;
+  doc["game"]=d.game;doc["originalTitle"]=d.originalTitle;doc["metadataFingerprint"]=d.metadataFingerprint;
+  doc["difficultyQuarter"]=d.difficultyQuarter;doc["solvability"]=d.solvability;
+  if(d.nonogram()) {
+    encodeRuns(doc["rowClues"].to<JsonArray>(),d.rowClues);
+    encodeRuns(doc["columnClues"].to<JsonArray>(),d.columnClues);
+  }
   doc["origin"]=b.origin; doc["marks"]=b.marks; doc["revision"]=b.revision;
   doc["conflictRevision"]=b.conflictRevision; doc["dirty"]=b.dirty; doc["conflict"]=b.conflict; doc["completed"]=b.completed;
   std::string raw; serializeJson(doc,raw);
@@ -91,7 +150,7 @@ bool listBoards(std::vector<LibrarySummary>& out) {
     if(!loadBoard(id,b)) { LibrarySummary s; s.id=id;s.title=id;s.readable=false;out.push_back(std::move(s));continue; }
     const auto& d=b.definition;
     out.push_back({id,d.key,d.title,d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
-        b.marks.find_first_not_of('.')!=std::string::npos,true});
+        b.marks.find_first_not_of('.')!=std::string::npos,true,d.game,b.revision,d.difficultyQuarter,d.solvability});
   }
   return true;
 }

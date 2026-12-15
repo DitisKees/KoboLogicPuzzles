@@ -299,6 +299,180 @@ def network_library(binary, out, sd):
         http.server_close()
         thread.join(timeout=5)
 
+def phase_four(binary, out, sd):
+    out.mkdir(parents=True)
+    root = sd / ".crosspoint/klp"
+    root.mkdir(parents=True)
+    (sd / ".crosspoint/settings.json").write_text(json.dumps({"uiTheme": 1, "pluginsEnabled": 0}))
+    ids = [f"nonogram-webpbn-{n}" for n in range(12, 17)]
+    definitions = {}
+    for i, ident in enumerate(ids):
+        definitions[ident] = {
+            "id": ident, "progressKey": "nonogram-collection-" + f"{i+1:064x}",
+            "game": "nonogram", "schemaVersion": 1, "title": f"Grid {i+1}",
+            "width": 4, "height": 3, "rowClues": [[1], [1, 1], []],
+            "columnClues": [[2], [], [1], []], "solution": "#...#.#.....",
+            "metadata": {"source": "webpbn", "difficulty": 2.5, "solvability": 3},
+        }
+
+    def progress(ident, marks, revision, completed=False):
+        return {"puzzleId": ident, "schemaVersion": 1, "marks": marks,
+                "completed": completed, "revision": f"{revision:032x}"}
+
+    remote = {ids[3]: progress(ids[3], "#...........", 1),
+              ids[4]: progress(ids[4], "#...#.#.....", 2, True)}
+    counts = {"read": 0, "queue": 0, "upload": 0, "metadata": 0}
+    errors = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def respond(self, obj, status=200):
+            raw = json.dumps(obj).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            path = urlparse(self.path)
+            if path.path == "/api/v2/capabilities":
+                return self.respond({"puzzleSources": {"nonogram": {
+                    "janko": {"name": "Janko"}, "webpbn": {"name": "WebPBN"}}}})
+            if path.path == "/api/v2/progress":
+                # Large mixed-game index must not be allocated as a single string.
+                other = [{"puzzleId": "hashi-local-"+f"{i:064x}", "progressKey": "hashi-local-"+f"{i:064x}",
+                          "revision": "a"*32} for i in range(220)]
+                return self.respond({"boards": other + [
+                    {"puzzleId": ident, "progressKey": definitions[ident]["progressKey"],
+                     "revision": value["revision"]} for ident, value in remote.items()]})
+            if path.path == "/api/v2/puzzles":
+                q = parse_qs(path.query)
+                if q.get("game") == ["fill-a-pix"]:
+                    if q.get("widthFilter") != ["4"] or q.get("heightFilter") != ["3"]:
+                        errors.append("Fill-a-Pix preferences not applied")
+                    return self.respond({"puzzles": [], "nextBeforeId": None})
+                expected = {"game": ["nonogram"], "widthFilter": ["3,4-5"], "heightFilter": ["2-4"],
+                            "difficultyFilter": ["2.5-3.25"], "solvabilityFilter": ["1,3"],
+                            "order": ["balanced"], "includeCollections": ["true"], "unsolvedFirst": ["true"]}
+                if any(q.get(k) != v for k, v in expected.items()) or q.get("sourceFilter") not in (["webpbn,janko"], ["webpbn"]):
+                    errors.append(f"Unexpected Nonogram filters: {q}")
+                return self.respond({"puzzles": [
+                    dict(definitions[ids[0]], status="started" if ids[0] in remote else "unstarted"),
+                    dict(definitions[ids[4]], status="solved")], "nextBeforeId": None})
+            if path.path.startswith("/api/v2/puzzles/"):
+                return self.respond(definitions[path.path.rsplit("/", 1)[1]])
+            return self.respond({}, 404)
+
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/api/v2/puzzles/metadata":
+                counts["metadata"] += 1
+                entries = {}
+                for ident, known in data["versions"].items():
+                    fingerprint = "b"*64
+                    entries[ident] = {"status": "unchanged", "fingerprint": fingerprint} if known == fingerprint else {
+                        "status": "changed", "fingerprint": fingerprint,
+                        "metadata": {"difficulty": 3.25, "solvability": 3,
+                                     "titleTranslations": {"original": definitions[ident]["title"], "values": {"en": "Translated grid"}}}}
+                return self.respond({"records": entries})
+            if self.path == "/api/v2/offline-queue":
+                counts["queue"] += 1
+                expected = {"game": "nonogram", "widthFilter": "3,4-5", "heightFilter": "2-4",
+                            "difficultyFilter": "2.5-3.25", "solvabilityFilter": "1,3",
+                            "sourceFilter": "webpbn", "order": "balanced", "includeCollections": True}
+                if any(data.get(k) != v for k, v in expected.items()):
+                    errors.append(f"Unexpected queue filters: {data}")
+                cached = set(data["cachedUnstartedPuzzleIds"])
+                excluded = set(data["excludedPuzzleIds"])
+                if ids[0] not in excluded:
+                    errors.append("Started puzzle not excluded from top-up")
+                needed = data["targetCount"] - len(cached)
+                choices = [definitions[i] for i in ids[1:3] if i not in cached | excluded]
+                puzzles = choices[:max(needed, 0)]
+                return self.respond({"puzzles": puzzles, "remaining": max(0, needed-len(puzzles))})
+            board = data["boards"][0]
+            ident = board["puzzleId"]
+            key = definitions[ident]["progressKey"]
+            if self.path == "/api/v2/progress/read":
+                counts["read"] += 1
+                row = {"puzzleId": ident, "progressKey": key}
+                if ident in remote:
+                    row["progress"] = remote[ident]
+                return self.respond({"boards": [row]})
+            if self.path == "/api/v2/progress":
+                counts["upload"] += 1
+                if ident in remote and board.get("baseRevision") != remote[ident]["revision"]:
+                    errors.append("Wrong upload revision")
+                remote[ident] = progress(ident, board["marks"], 3, board["completed"])
+                return self.respond({"boards": [{"puzzleId": ident, "progressKey": key,
+                                                 "revision": remote[ident]["revision"], "status": "saved"}]})
+            return self.respond({}, 404)
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    try:
+        (root / "server.json").write_text(json.dumps({"version": 1, "origin": f"http://127.0.0.1:{http.server_port}", "token": ""}))
+        (root / "preferences.json").write_text(json.dumps({"version": 1, "hideSolved": True,
+            "fill-a-pix": {"widthFilter": "4", "heightFilter": "3", "order": "oldest", "queue": 0},
+            "nonogram": {"widthFilter": "3,4-5", "heightFilter": "2-4", "difficultyFilter": "2.5-3.25",
+                         "solvabilityFilter": "1,3", "sourceFilter": "webpbn,janko", "order": "balanced", "queue": 2}}))
+        log = run(binary, sd, out, "0:WAIT:KLP_SIM_HOME list;350:QUIT", "home")
+        match = re.search(HOME, log)
+        hx, hy = map(int, match.groups()[1:3])
+        start = f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}"
+        def sequence(name, actions):
+            run(binary, sd, out, ";".join([start] + actions + ["600:QUIT"]), name)
+            if errors:
+                raise RuntimeError(str(errors))
+
+        sequence("nonogram", [
+            "500:WAIT:KLP_SIM_LIBRARY 0 0 0 0", "500:TAP:276,50",
+            "750:WAIT:KLP_SIM_LIBRARY 1 0 0 0", "500:TAP:150,142",
+            "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0", "500:TAP:400,142",
+            "500:WAIT:KLP_SIM_LIBRARY 5 0 1 0", "350:SHOT:filters.bmp",
+            "500:TAP:276,591", "750:WAIT:KLP_SIM_LIBRARY 6 0 1 0",
+            "500:TAP:276,209", "500:WAIT:KLP_SIM_LIBRARY 6 0 0 0",
+            "350:SHOT:sources.bmp", "500:TAP:109,50",
+            "500:WAIT:KLP_SIM_LIBRARY 5 0 0 0", "500:TAP:443,718",
+            "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0", "500:TAP:276,209",
+            "750:WAIT:KLP_SIM_LIBRARY 2 1 1 0", "500:TAP:276,261",
+            "500:WAIT:KLP_SIM_VIEW 0 0 0 4 3 64", "350:SHOT:nonogram.bmp",
+            "500:TAP:210,312", "500:WAIT:KLP_SIM_BOARD 10 1 0",
+            "500:TAP:109,50", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
+        ])
+        prefs = json.loads((root / "preferences.json").read_text())
+        assert prefs["nonogram"]["sourceFilter"] == "webpbn" and prefs["fill-a-pix"]["widthFilter"] == "4"
+        save = root / (ids[0]+".json")
+        b = json.loads(save.read_text())
+        assert b["marks"] == "#..........." and b["dirty"] and not b["completed"] and b["game"] == "nonogram"
+
+        sequence("sync-all", ["500:WAIT:KLP_SIM_LIBRARY 0 1 0 0", "500:TAP:276,718",
+            "900:WAIT:KLP_SIM_LIBRARY 0 3 0 0", "350:SHOT:queue.bmp"])
+        b = json.loads(save.read_text())
+        assert not b["dirty"] and remote[ids[0]]["marks"] == b["marks"]
+        assert b["title"] == "Translated grid" and b["difficultyQuarter"] == 13
+        assert counts["upload"] == 1 and counts["queue"] == 2
+        old_reads = counts["read"]
+        sequence("repeat-sync-all", ["500:WAIT:KLP_SIM_LIBRARY 0 3 0 0", "500:TAP:276,718",
+            "900:WAIT:KLP_SIM_NET Synced 3 | Added 0 | Conflicts 0 | Failed 0"])
+        assert counts["read"] == old_reads and counts["upload"] == 1
+        sequence("restore", ["500:WAIT:KLP_SIM_LIBRARY 0 3 0 0", "500:TAP:443,50",
+            "500:WAIT:KLP_SIM_LIBRARY 3 3 0 0", "500:TAP:276,391",
+            "900:WAIT:KLP_SIM_LIBRARY 3 4 0 0"])
+        assert json.loads((root / (ids[3]+".json")).read_text())["marks"] == remote[ids[3]]["marks"]
+        assert not (root / (ids[4]+".json")).exists()
+        for name in ("filters", "sources", "nonogram", "queue"):
+            screenshot(out, name)
+        print("Phase 4: persisted filters, source selection, Nonogram, large index, conditional metadata, queue and restore passed")
+    finally:
+        http.shutdown()
+        http.server_close()
+        thread.join(timeout=5)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -309,5 +483,6 @@ def main():
         for theme, style in ((1, "list"), (4, "grid")):
             one_theme(binary, artifacts / style, Path(temp) / style, theme, style)
         network_library(binary, artifacts / "network", Path(temp) / "network")
+        phase_four(binary, artifacts / "phase4", Path(temp) / "phase4")
 if __name__ == "__main__":
     main()

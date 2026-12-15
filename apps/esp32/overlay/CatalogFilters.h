@@ -1,0 +1,86 @@
+#pragma once
+#include "LibraryModel.h"
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+
+namespace klp {
+inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram";}
+inline const char* gameName(const std::string& game) {return game=="nonogram"?"Nonogram":"Fill-a-Pix";}
+inline bool validOrder(const std::string& value) {
+  return value=="newest" || value=="oldest" || value=="random" || value=="balanced";
+}
+enum class FilterField { Width, Height, Difficulty, Solvability, Source };
+inline constexpr std::array<const char*,5> filterNames={"widthFilter","heightFilter","difficultyFilter","solvabilityFilter","sourceFilter"};
+// Validate the same list/range syntax as KOReader, with the A4 device's size cap.
+inline std::string trim(std::string s) {
+  auto first=s.find_first_not_of(" \t");
+  if(first==std::string::npos) return {};
+  return s.substr(first,s.find_last_not_of(" \t")-first+1);
+}
+inline bool normalizeFilter(FilterField field,std::string input,std::string& result) {
+  if(input.size()>512) return false;
+  input=trim(input);result.clear();
+  if(input.empty()) return true;
+  auto number=[field](const std::string& token,int& out) {
+    auto t=trim(token);
+    if(t.empty() || t.find_first_not_of(field==FilterField::Difficulty?"0123456789.":"0123456789")!=std::string::npos) return false;
+    char* end=nullptr; double n=std::strtod(t.c_str(),&end);
+    const int scale=field==FilterField::Difficulty?4:1;
+    const int max=field==FilterField::Difficulty?20:field==FilterField::Solvability?6:maxGridSide;
+    if(*end || n<1 || n>static_cast<double>(max)/scale || n*scale!=static_cast<int>(n*scale)) return false;
+    out=static_cast<int>(n*scale);return true;
+  };
+  auto canonical=[field](int n) {
+    if(field!=FilterField::Difficulty) return std::to_string(n);
+    const char* fractions[]={"",".25",".5",".75"};
+    return std::to_string(n/4)+fractions[n%4];
+  };
+  size_t start=0;
+  while(start<=input.size()) {
+    auto end=input.find(',',start);
+    auto term=trim(input.substr(start,end==std::string::npos?end:end-start));
+    if(term.empty()) return false;
+    if(!result.empty()) result+=',';
+    if(field==FilterField::Source) {
+      if(term.size()>80 || term.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")!=std::string::npos) return false;
+      result+=term;
+    } else {
+      auto dash=term.find('-');int a=0,b=0;
+      if(!number(term.substr(0,dash),a)) return false;
+      b=a;
+      if(dash!=std::string::npos &&
+        (field==FilterField::Solvability || !number(term.substr(dash+1),b) || b<a)) return false;
+      result+=canonical(a);
+      if(a!=b) result+="-"+canonical(b);
+    }
+    if(end==std::string::npos) break;
+    start=end+1;
+  }
+  return result.size()<=512;
+}
+struct CatalogFilters {
+  std::array<std::string,5> values{};
+  std::string order="newest";
+  int queue=0;  // Opt in, never silently consume scarce SD/library capacity.
+  bool valid(const std::string& game) const {
+    if(!supportedGame(game) || !validOrder(order) || queue<0 || queue>20) return false;
+    if(game!="nonogram" && (!values[2].empty() || !values[3].empty())) return false;
+    for(size_t i=0;i<values.size();++i) {
+      std::string normalized;
+      if(!normalizeFilter(static_cast<FilterField>(i),values[i],normalized) || normalized!=values[i]) return false;
+    }
+    return true;
+  }
+  std::string value(size_t i) const {
+    if(i<2 && values[i].empty()) return "1-"+std::to_string(maxGridSide);
+    return values[i];
+  }
+};
+struct Preferences {
+  CatalogFilters fill,nonogram;
+  bool hideSolved=false;
+  CatalogFilters& forGame(const std::string& game) {return game=="nonogram"?nonogram:fill;}
+  const CatalogFilters& forGame(const std::string& game) const {return game=="nonogram"?nonogram:fill;}
+};
+}
