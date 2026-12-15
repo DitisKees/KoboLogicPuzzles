@@ -3437,6 +3437,63 @@ local function testGalaxiesRendering()
     full:free()
 end
 
+local function testGalaxiesVariantFilter()
+    local store = assert(Store.open(home .. "/galaxies-variant"))
+    local plugin = dofile(pluginRoot .. "/main.lua"):new{
+        ui = { menu = { registerToMainMenu = function() end } }, store = store,
+    }
+    assert(store:updateSettings({ target = 0, galaxiesTarget = 1 }))
+    local function fixture(symbol, picture)
+        return { id = "galaxies-" .. string.rep(symbol, 64), game = "galaxies", schemaVersion = 1,
+            title = picture and "Picture" or "Classic", width = 3, height = 2, solution = "xxx#x#x",
+            centers = {{ x = 1, y = 2, black = picture }, { x = 4, y = 2, black = false }},
+            metadata = { picture = picture, source = "janko", sourceName = "Janko", difficulty = "easy", solvability = "basic_logic" } }
+    end
+    local classic, picture = fixture("c", false), fixture("d", true)
+    assert(store:download(classic))
+    plugin:filterSettings("galaxies")
+    assert(UI:getTopmostVisibleWidget().buttons[1][1].text:find("Puzzle type", 1, true))
+    UI:getTopmostVisibleWidget().buttons[1][1].callback()
+    local checklist = UI:getTopmostVisibleWidget()
+    checklist.buttons[1][1].callback() -- Picture
+    checklist.buttons[3][3].callback() -- Save
+    assert(store.settings.filters.galaxies.variant == "picture")
+    store = assert(Store.open(store.root))
+    assert(store.settings.filters.galaxies.variant == "picture")
+    assert(Puzzle.catalogQuery("galaxies", store.settings.filters.galaxies) == "game=galaxies&variant=picture")
+    assert(not Puzzle.filters("tents", { variant = "picture" }).variant)
+    assert(not Puzzle.filters("galaxies", { variant = "invalid" }).variant)
+    local matches = Puzzle.filterMatcher("galaxies", store.settings.filters.galaxies)
+    assert(matches(picture) and not matches(classic))
+    assert(Puzzle.filterMatcher("galaxies", { variant = "classic" })(classic))
+    assert(not Puzzle.filterMatcher("galaxies", { variant = "classic" })(picture))
+    local both = Puzzle.filterMatcher("galaxies", { variant = "picture,classic" })
+    assert(both(classic) and both(picture))
+    local result, err = Sync.run(store, function(_, path)
+        assert(path == "/restore")
+        return {}
+    end, { galaxies = true, advancedFilters = true })
+    assert(result.added == 0 and err == Puzzle.galaxiesVariantFilterMessage)
+    local games = assert(API.capabilities(function()
+        return { apiVersion = 2, schemaVersion = 1, games = { "galaxies" }, advancedFilters = true, galaxiesVariantFilter = true }
+    end))
+    assert(games.galaxiesVariantFilter)
+    result, err = Sync.run(store, function(_, path, payload)
+        if path == "/restore" then return {} end
+        assert(path == "/offline-queue" and payload.variant == "picture")
+        assert(#payload.cachedUnstartedPuzzleIds == 0 and payload.excludedPuzzleIds[1] == classic.id)
+        return { puzzles = { classic }, remaining = 0 }
+    end, games)
+    assert(result.added == 0 and err:find("invalid puzzle", 1, true))
+    result, err = Sync.run(store, function(_, path, payload)
+        if path == "/restore" then return {} end
+        assert(path == "/offline-queue" and payload.variant == "picture" and payload.targetCount == 1)
+        return { puzzles = { picture }, remaining = 0 }
+    end, games)
+    assert(not err and result.added == 1 and result.shortfalls.galaxies == 0)
+    assert(store.records[classic.id] and store.records[picture.id], "Changing the filter must not delete existing puzzles")
+end
+
 local function testGalaxies()
     local BB = require("ffi/blitbuffer")
     local function id(symbol) return "galaxies-" .. string.rep(symbol, 64) end
@@ -3764,6 +3821,7 @@ testSlitherlinkWallComponents()
 testSlitherlinkUI()
 testNurikabe()
 testGalaxiesRendering()
+testGalaxiesVariantFilter()
 testGalaxies()
 testExtraCollections()
 testHomeUI()

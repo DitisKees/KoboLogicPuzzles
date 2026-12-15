@@ -30,6 +30,9 @@ Puzzle.hashiSolvabilityNames = { basic_logic = "Basic logic", advanced_logic = "
     bounded_lookahead = "Bounded lookahead", requires_search = "Requires search", unknown = "Solvability unknown" }
 Puzzle.nonogramSolvabilityNames = { "Trivial", "Line logic", "Moderate lookahead", "Deep lookahead", "Some guessing", "Much guessing" }
 Puzzle.advancedFilterMessage = "Update the home server to use ranges and multiple filter values."
+Puzzle.galaxiesVariantFilterMessage = "Update the home server to use the Galaxies puzzle type filter."
+Puzzle.galaxiesVariants = { "picture", "classic" }
+Puzzle.galaxiesVariantNames = { picture = "Picture (black and white)", classic = "Classic (single color)" }
 
 function Puzzle.localId(value)
     if type(value) ~= "string" then return end
@@ -164,7 +167,7 @@ function Puzzle.title(puzzle, language)
     return string.format("Hashi %s", puzzle.id:sub(-6))
 end
 
-local filterKeys = { "width", "height", "size", "difficulty", "solvability", "tiling", "source" }
+local filterKeys = { "width", "height", "size", "difficulty", "solvability", "tiling", "source", "variant" }
 local dimension = { min = 1, max = 100, step = 1 }
 local nurikabeDimension = { min = 1, max = 50, step = 1 }
 local galaxiesDimension = { min = 1, max = 250, step = 1 }
@@ -204,7 +207,7 @@ local filterDomains = {
     nurikabe = { width = nurikabeDimension, height = nurikabeDimension, difficulty = Puzzle.difficultyNames,
         solvability = nurikabeLogic, source = { valid = Slitherlink.validSource } },
     galaxies = { width = galaxiesDimension, height = galaxiesDimension, difficulty = Puzzle.difficultyNames,
-        solvability = Puzzle.hashiSolvabilityNames, source = { valid = Slitherlink.validSource } },
+        solvability = Puzzle.hashiSolvabilityNames, source = { valid = Slitherlink.validSource }, variant = Puzzle.galaxiesVariantNames },
     ["fill-a-pix"] = { width = fillDimension, height = fillDimension, source = { valid = Slitherlink.validSource } },
     slitherlink = { width = dimension, height = dimension, size = dimension, difficulty = Slitherlink.difficultyNames,
         tiling = Slitherlink.tilingNames, source = { valid = Slitherlink.validSource } },
@@ -293,6 +296,7 @@ function Puzzle.filterMatcher(game, filters)
     return function(puzzle)
         local metadata = type(puzzle.metadata) == "table" and puzzle.metadata or {}
         local difficulty, solvability = metadata.difficulty, metadata.solvability
+        local variant = metadata.picture == true and "picture" or metadata.picture == false and "classic" or nil
         if game == "nonogram" then difficulty, solvability = tonumber(difficulty), tonumber(solvability) end
         local sourceMatches = matches("source", metadata.source or (game == "nonogram" and "webpbn" or game == "hashi" and "bridges"))
         if not sourceMatches and (game == "link-a-pix" or Puzzle.isImportedGrid(game)) then
@@ -303,7 +307,7 @@ function Puzzle.filterMatcher(game, filters)
         return matches("width", puzzle.width) and matches("height", puzzle.height)
             and matches("size", puzzle.width) and matches("size", puzzle.height)
             and matches("difficulty", difficulty) and matches("solvability", solvability)
-            and matches("tiling", metadata.tiling)
+            and matches("tiling", metadata.tiling) and matches("variant", variant)
             and (game ~= "hashi" or not filters.size or puzzle.width == puzzle.height)
             and sourceMatches
     end

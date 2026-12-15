@@ -31,6 +31,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
     internal string[]? SlitherlinkDifficulties { get; init; }
     internal string[]? GalaxiesDifficulties { get; init; }
     internal string[]? GalaxiesSolvabilities { get; init; }
+    internal bool? GalaxiesPicture { get; init; }
     internal string[]? NurikabeDifficulties { get; init; }
     internal string[]? NurikabeSolvabilities { get; init; }
     internal string[]? PlacementDifficulties { get; init; }
@@ -59,11 +60,13 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
     public static PuzzleFilter? Parse(string? game, int? width, int? height, string? difficulty, string? solvability,
         string? widthFilter = null, string? heightFilter = null, string? difficultyFilter = null,
         string? solvabilityFilter = null, string? sizeFilter = null, string? tiling = null, string? tilingFilter = null,
-        string? source = null, string? sourceFilter = null, bool includeCollections = false)
+        string? source = null, string? sourceFilter = null, bool includeCollections = false,
+        string? variant = null, string? variantFilter = null)
     {
         if (!TryParseGame(game, out var kind))
             return null;
         if (kind != PuzzleGame.Slitherlink && (tiling is not null || tilingFilter is not null) ||
+            kind != PuzzleGame.Galaxies && (variant is not null || variantFilter is not null) ||
             !TryChoices(source, sourceFilter, value => ValidSource(kind, value), out var sources))
             return null;
         if (kind == PuzzleGame.FillAPix)
@@ -120,10 +123,14 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         {
             if (!TryChoices(difficulty, difficultyFilter, value => value is "easy" or "medium" or "hard" or "expert", out var levels) ||
                 !TryChoices(solvability, solvabilityFilter, value => value is "basic_logic" or "advanced_logic" or
-                    "bounded_lookahead" or "requires_search" or "unknown", out var logic))
+                    "bounded_lookahead" or "requires_search" or "unknown", out var logic) ||
+                !TryChoices(variant, variantFilter, value => value is "picture" or "classic", out var variants))
                 return null;
             return new PuzzleFilter(kind, widths, heights, null, null)
-            { GalaxiesDifficulties = levels, GalaxiesSolvabilities = logic, Sources = sources, SquareOnly = sizeFilter is not null };
+            {
+                GalaxiesDifficulties = levels, GalaxiesSolvabilities = logic, Sources = sources, SquareOnly = sizeFilter is not null,
+                GalaxiesPicture = variants is { Length: 1 } ? variants[0] == "picture" : null,
+            };
         }
 
         if (kind == PuzzleGame.LinkAPix)
@@ -321,6 +328,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         GalaxiesDefinition galaxies => Matches(galaxies.Width, galaxies.Height, null, null) &&
             (GalaxiesDifficulties is null || GalaxiesDifficulties.Contains(galaxies.Metadata.Difficulty)) &&
             (GalaxiesSolvabilities is null || GalaxiesSolvabilities.Contains(galaxies.Metadata.Solvability)) &&
+            (GalaxiesPicture is null || GalaxiesPicture == galaxies.Metadata.Picture) &&
             IncludesSource(galaxies.Metadata.Source),
         NurikabeDefinition nurikabe => Matches(nurikabe.Width, nurikabe.Height, null, null) &&
             (NurikabeDifficulties is null || NurikabeDifficulties.Contains(nurikabe.Metadata.Difficulty)) &&
