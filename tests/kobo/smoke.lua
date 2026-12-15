@@ -3475,7 +3475,7 @@ local function testGalaxiesVariantFilter()
     end, { galaxies = true, advancedFilters = true })
     assert(result.added == 0 and err == Puzzle.galaxiesVariantFilterMessage)
     local games = assert(API.capabilities(function()
-        return { apiVersion = 2, schemaVersion = 1, games = { "galaxies" }, advancedFilters = true, galaxiesVariantFilter = true }
+        return { apiVersion = 2, schemaVersion = 1, games = { "nonogram", "galaxies" }, advancedFilters = true, galaxiesVariantFilter = true }
     end))
     assert(games.galaxiesVariantFilter)
     result, err = Sync.run(store, function(_, path, payload)
