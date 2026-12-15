@@ -53,6 +53,11 @@ public static class Server
         services.AddSingleton(provider => new PuzzleStore(
             provider.GetRequiredService<IConfiguration>()["Storage:DatabasePath"] ?? "data/kobologicpuzzles.db"));
         services.AddSingleton(TimeProvider.System);
+        services.AddOptions<BackupOptions>().BindConfiguration("Backup")
+            .Validate(options => options.Valid(), "Invalid database backup configuration.").ValidateOnStart();
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<BackupOptions>>().Value);
+        services.AddSingleton<DatabaseBackups>();
+        services.AddHostedService<DatabaseBackupWorker>();
         services.AddSingleton<PuzzleLibrary>();
         services.AddSingleton<IPuzzleProvider, WebPbnPuzzleProvider>();
         services.AddSingleton<IPuzzleProvider, LocalHashiPuzzleProvider>();
@@ -240,6 +245,7 @@ public static class Server
         app.MapHealthChecks("/health");
         GameApi.MapEndpoints(app);
         DashboardApi.MapEndpoints(app);
+        DatabaseBackupApi.MapEndpoints(app);
     }
 
     internal static IResult BadRequest(string detail) => Results.Problem(detail, statusCode: StatusCodes.Status400BadRequest);

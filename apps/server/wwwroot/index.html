@@ -26,6 +26,7 @@
             <a href="#duplicates"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Duplicates</a>
             <a href="#history"><span class="nav-icon catalog-icon" aria-hidden="true"></span>History</a>
             <a href="#refreshes"><span class="nav-icon refresh-icon" aria-hidden="true"></span>Refreshes</a>
+            <a href="#backups"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Backups</a>
         </nav>
     </aside>
 
@@ -235,6 +236,19 @@
             <div class="refresh-list" id="refresh-content">
                 <p class="empty-state">Loading refresh activity…</p>
             </div>
+        </section>
+        <section class="panel" id="backups" aria-labelledby="backups-title" hidden>
+            <header class="panel-heading">
+                <div><h2 id="backups-title">Database backups</h2><p id="backup-schedule">Loading backup configuration…</p></div>
+                <div class="activity-filters"><button type="button" class="activity-button" id="backup-refresh">Refresh</button>
+                <button type="button" class="activity-button" id="backup-now" disabled>Backup now</button></div>
+            </header>
+            <p class="notice" role="status" id="backup-error" hidden></p>
+            <div class="activity-counters" id="backup-summary"></div>
+            <p class="activity-note" id="backup-status" role="status"></p>
+            <h3>Backup history</h3>
+            <p class="activity-note">Each retained file passed SQLite integrity verification when created. Restore offline using the deployment manual.</p>
+            <div class="duplicate-scroll" id="backup-files"></div>
         </section>
     </main>
 </body>

@@ -12,6 +12,14 @@ services:
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
       Storage__DatabasePath: "/data/kobologicpuzzles.db"
+      # Optional online database backups; see DATABASE-BACKUPS.md.
+      # Backup__Directory: "/backups"
+      # Backup__Enabled: "true"
+      # Backup__Schedule: "03:00"
+      # Backup__TimeZone: "Europe/Amsterdam"
+      # Backup__Retention__Daily: "7"
+      # Backup__Retention__Weekly: "4"
+      # Backup__Retention__Monthly: "3"
       CatalogRefresh__Enabled: "true" # Refresh on first startup and weekly thereafter.
       # Disable any publisher across all automatic/bundled workers; legacy settings and licensing still apply.
       # CatalogRefresh__Sources__krazydad: "false"
@@ -72,6 +80,11 @@ services:
       start_period: 20s
     volumes:
       - data:/data
+      # - type: bind
+      #   source: /absolute/path/to/dedicated/backup-directory
+      #   target: /backups
+      #   bind:
+      #     create_host_path: false
 
 volumes:
   data:

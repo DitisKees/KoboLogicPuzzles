@@ -82,11 +82,15 @@ public sealed class RemoteAccessTests
                 Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
             }
             foreach (var path in new[] { "/", "/index.html", "/dashboard", "/api/v2/dashboard", "/api/v2/hashi/status",
-                         "/api/v2/puzzle-team/status", "/health", "/api/v2/future" })
+                         "/api/v2/puzzle-team/status", "/api/v2/dashboard/backups", "/api/v2/dashboard/backups/files/test.db", "/health", "/api/v2/future" })
             {
                 using var denied = await client.GetAsync(path);
                 Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
             }
+            using var backupRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v2/dashboard/backups");
+            backupRequest.Headers.Add("X-Puzzle-Backup", "1");
+            using var deniedBackup = await client.SendAsync(backupRequest);
+            Assert.Equal(HttpStatusCode.NotFound, deniedBackup.StatusCode);
             using var wrongMethod = await client.PostAsync("/api/v2/capabilities", new StringContent("{}"));
             Assert.Equal(HttpStatusCode.NotFound, wrongMethod.StatusCode);
             var privateHealth = await app.GetTestServer().SendAsync(context =>

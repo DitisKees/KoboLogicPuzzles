@@ -264,3 +264,21 @@ test("catalog additions count local calendar periods and apply source filters", 
     assert.equal(run("activityTotal(filteredActivity())"), 2);
     assert.match(text(run('arrivalCounts("nonogram", "collection/webpbn")')), /\+4 today.*\+4 \/ 7d/);
 });
+
+test("backup dashboard distinguishes configured, running and verified snapshots", () => {
+    const { byId, run } = loadDashboard();
+    run('renderBackups({configured:false,enabled:false,files:[],running:false})');
+    assert.equal(byId("backup-now").disabled,true);
+    assert.match(byId("backup-schedule").textContent,/Not configured/);
+    run(`renderBackups({configured:true,enabled:true,schedule:"03:00",timeZone:"Europe/Amsterdam",directory:"/backups",running:true,
+        nextScheduled:"2026-12-16T02:00:00Z",files:[{name:"snapshot.db",createdAt:"2026-12-15T02:00:00Z",kind:"scheduled",sizeBytes:1048576}]})`);
+    assert.equal(byId("backup-now").disabled,true);
+    assert.match(text(byId("backup-summary")),/Running \/ queued/);
+    assert.match(text(byId("backup-files")),/Download/);
+    assert.doesNotMatch(text(byId("backup-summary")),/NaN/);
+    run('renderBackups({...backupData,running:false})');
+    assert.equal(byId("backup-now").disabled,false);
+    run('renderBackups({...backupData,error:"Destination unavailable"})');
+    assert.equal(byId("backup-now").disabled,true);
+    assert.equal(byId("backup-error").hidden,false);
+});
