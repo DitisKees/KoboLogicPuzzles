@@ -51,7 +51,7 @@ def one_theme(binary, out, sd, theme, style):
     if (width, height) != (552, 768):
         raise RuntimeError(f"Expected A4 portrait, got {width}x{height}")
     if not (0 <= hx < width and 0 <= hy < height):
-        raise RuntimeError("Puzzle menu hit point outside viewport")
+        raise RuntimeError(f"{style} puzzle target ({hx}, {hy}) outside {width}x{height} viewport")
     screenshot(out, "home")
 
     # Same geometry as BoardLayout::fit. On screen, avoid clue text/outer margins.

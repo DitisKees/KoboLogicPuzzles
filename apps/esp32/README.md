@@ -72,6 +72,10 @@ partition writes. OTA is stubbed by upstream and never flashes the host.
 The native build deliberately omits the physical VCOM panel calibration
 setting; the real A4 retains it. Partial refresh uses the simulator's full
 framebuffer redraw, rather than a physical panel-power transition.
+The native preparation also aligns the simulator's A4 display insets, tab bar
+and scale with the pinned hardware SDK; the original host profile's positional
+initializer placed the grid home tabs outside the display. On Windows, reading
+session timestamps use the CRT's thread-safe time conversion functions.
 
 ### Build the simulator from source
 

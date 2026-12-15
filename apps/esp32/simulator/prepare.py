@@ -2,10 +2,12 @@
 import argparse
 from pathlib import Path
 import re
+import shutil
 import subprocess
 
 PIN = "0cbacf8a59edf5a8927ff8d4792c9196c7ba635e"
 URL = "https://github.com/crosspoint-reader/crosspoint-simulator"
+BOARD_HOOK = "  pre:scripts/klp_simulator_board.py\n"
 
 def make_config(sample, msys2=None):
     # Reuse the upstream host-specific flags; keep only the base and A4 targets.
@@ -30,12 +32,14 @@ def make_config(sample, msys2=None):
         "; post:.pio/libdeps/$PIOENV/simulator/run_simulator_project.py",
         "post:.pio/libdeps/$PIOENV/simulator/run_simulator_project.py",
     )
+    # PlatformIO installs the pinned host library before running pre-scripts.
+    config = config.replace("extra_scripts =\n", "extra_scripts =\n" + BOARD_HOOK)
     if msys2 is not None:
         config = config.replace("C:/msys64", msys2.as_posix())
     return config
 
 def apply_native_compatibility(firmware):
-    """Adapt only physical display operations not implemented by the pinned SDL HAL."""
+    """Adapt the pinned native HAL and Windows runtime without modifying the hardware build."""
     guard = "#if FREEINK_DEVICE_EEGO_A4"
     native_guard = guard + " && !defined(SIMULATOR)"
     replacements = {
@@ -47,6 +51,15 @@ def apply_native_compatibility(firmware):
              native_guard + "\n  if (BoardConfig::isEegoA4()) {"),
             (guard + "\n      case SettingAction::CalibrateDisplay: {",
              native_guard + "\n      case SettingAction::CalibrateDisplay: {"),
+        ],
+        "src/sync/ReadingSessionLog.cpp": [
+            ("  localtime_r(&at, &local);\n  gmtime_r(&at, &utc);",
+             "#ifdef _WIN32\n"
+             "  if (localtime_s(&local, &at) != 0 || gmtime_s(&utc, &at) != 0) return 0;\n"
+             "#else\n"
+             "  localtime_r(&at, &local);\n"
+             "  gmtime_r(&at, &utc);\n"
+             "#endif"),
         ],
         "lib/GfxRenderer/GfxRenderer.cpp": [
             # The ESP HAL takes an extra panel-power flag. The pinned host HAL
@@ -97,9 +110,11 @@ def main():
     sample = (args.simulator / f"sample-platformio-{sample_name}.ini").read_text(encoding="utf-8")
     config = make_config(sample, args.msys2)
     dest = args.firmware / "platformio.local.ini"
-    if dest.exists() and dest.read_text(encoding="utf-8") != config:
+    if dest.exists() and dest.read_text(encoding="utf-8") not in (config, config.replace(BOARD_HOOK, "")):
         raise SystemExit(f"Refusing to overwrite an unrelated local config: {dest}")
     apply_native_compatibility(args.firmware)
+    shutil.copyfile(Path(__file__).with_name("board_compat.py"),
+                    args.firmware / "scripts/klp_simulator_board.py")
     dest.write_text(config, encoding="utf-8")
     print(f"Configured A4 simulator using {PIN} ({args.host})")
 
