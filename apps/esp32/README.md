@@ -3,12 +3,64 @@
 KoboLogicPuzzles for the ESP32-S3 EEGOREAD A4 is a reading-first extension of
 CrossPoint Reader 2.1.0, pinned to commit
 `67cd59b8ee37008f0d766fd36ee4be4cebf0fb50` (including its SDK submodules).
-No code is added to the existing KOReader plugin or server.
+The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the original 10×10 Fill-a-Pix demo. Version 0.2.0
-reworks the proof of concept into a small-screen version of the KOReader
-game interface:
+on cover-grid home) opens the offline puzzle library. Version 0.3.0 adds
+the Fill-a-Pix server catalog, downloads, and explicit revision-aware sync
+to the KOReader-inspired interface. The original 10×10 Heart demo is
+still available through **Play demo: Heart**, without a server or Wi-Fi.
+
+### Connect to a puzzle server
+
+1. Open Logic Puzzles > Settings. Enter the server's base URL (scheme,
+   host, optional port, no API path), e.g. `http://192.168.1.4:8080` for
+   a trusted LAN client listener (8081 is normally the private management
+   listener in Token mode), or `https://puzzles.example.net`.
+2. In remote Token mode, set the device token (64 hexadecimal digits).
+   Tokens are accepted only with HTTPS. On the physical A4, copy the PEM
+   root CA certificate for your reverse proxy to
+   `/.crosspoint/klp/server-ca.pem` on the SD card before connecting.
+   Obtain the root from a trusted source; the firmware verifies the
+   server with the pinned SDK's CA/hostname validation and refuses
+   redirects. The native simulator uses host curl and its trust store
+   instead. Never configure a public HTTP server.
+3. **Browse** lists five catalog puzzles at a time (up to 50×50,
+   rectangular and square). Tap the order control for newest, oldest,
+   random or balanced, and Next for the matching server cursor. English
+   translated titles are used when present and matched to the original.
+4. Tap a puzzle to download its definition, optional solution, and
+   newest saved progress. The server must answer both requests before
+   adding a new board. Equivalent layouts using the same progress key
+   are stored once per server. The library holds up to 40 downloads.
+5. Play offline. Choose **Sync progress** on a downloaded puzzle's
+   detail page to upload pending marks or pull changed server progress.
+   An upload includes the starting revision; it is cleared from the
+   pending queue only after an accepted receipt is atomically saved.
+   A failed request leaves the previous file intact. If both clients
+   changed a board, both copies are retained, and the next detail
+   screen offers **Keep local copy** or **Use server copy** with
+   confirmation; if the server changes again before resolution, choose
+   again. No automatic overwrite or background sync. A source/layout
+   mismatch is reported instead of applying an incompatible response.
+6. Remove a download only after resolving pending changes. Removal
+   never deletes the server backup. Changing the server URL clears the
+   old token; downloaded boards remain playable, but progress will only
+   sync to the original URL.
+
+The settings are stored on the SD card (`server.json`, including the
+optional token in plaintext). Treat the SD card and its backups as
+credentials. The simulator can also be preconfigured by writing
+`fs_/.crosspoint/klp/server.json` with
+`{"version":1,"origin":"http://192.168.1.4:8080","token":""}`.
+A current API v2 server is required. This first library milestone uses
+manual individual download and sync, not bulk auto-top-up or automatic
+restoration of every server board. It supports Fill-a-Pix only, with
+no metadata refresh of older downloads yet. HTTP requests have bounded
+response size and timeouts; Wi-Fi is used only when requested and the
+reader's existing Wi-Fi connection UI is reused on hardware.
+
+### Playing a puzzle
 
 - **Fill / Cross / Clear / Cycle**: identical mark modes to the KOReader
   board; tap a cell or drag along a row or column. Repeating a fill/cross
@@ -24,11 +76,11 @@ game interface:
   solution.
 - **Checkpoint**: save or replace a local checkpoint, or restore it as an
   undoable move.
-- **Home**: return to CrossPoint without losing progress. The reader's
+- **Library**: return to the offline library without losing progress. The reader's
   standard Home key and edge light controls remain available.
 
 Every committed change is saved through the existing temporary-file/replace
-mechanism. The original `/.crosspoint/klp/heart-v1.state` encoding is unchanged,
+mechanism. Downloaded boards save their definition, marks, revision and pending/conflict flags in a single per-ID JSON record. Viewport and checkpoint are independent local files. The original `/.crosspoint/klp/heart-v1.state` encoding is unchanged,
 so 0.1.0 progress remains readable. Separate `heart-v1.view` and
 `heart-v1.checkpoint` files store viewport and checkpoint; undo/redo history
 is bounded in memory and resets when the board is reopened. A drag interrupted
@@ -42,8 +94,7 @@ stroke input, toolbar geometry, and viewport calculations from Fill-a-Pix
 clue rules and display/storage integration. Future grid-based games can
 reuse these components, while edge/graph games will need their own rules
 and renderers. The A4 client uses single-touch input; multi-touch zoom and
-auto-scrolling while drawing at the edge are not supported yet. This
-milestone is still a local demo, not a catalog, library, or sync client.
+auto-scrolling while drawing at the edge are not supported yet. The history budget is shared across runtime-sized boards: larger puzzles have fewer undo snapshots (up to 100 for the demo).
 
 ## Build and test
 
@@ -95,9 +146,9 @@ the cover-grid home. Use mouse clicks and drags as touch input; Up/Down,
 P, H and S model the page buttons, power, screen key, and sleep.
 
 The simulator runs on the desktop's network through CrossPoint's host HTTP
-shims (host `curl`); the future puzzle client can use the same server API
-without changing the real-device request code. The current puzzle demo is
-local only, not a catalog or sync client. The host simulator cannot validate
+shims (host `curl`); both native and device clients use the same API.
+The demo remains local; downloaded puzzles use the existing server API.
+The host simulator cannot validate
 ESP32 memory use, panel ghosting/waveforms, battery consumption or actual OTA
 partition writes. OTA is stubbed by upstream and never flashes the host.
 The native build deliberately omits the physical VCOM panel calibration
@@ -135,7 +186,7 @@ rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
 homes, marking, clearing, undo/redo and saved progress. The extended list-mode
 sequence also checks cycle, drag-as-one-move, error location, clue inspection,
 checkpoint restore, confirmed restart, zoom, panning, overview navigation, and
-restored viewport. Each test has its own virtual SD card; logs and screenshots
+restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Each test has its own virtual SD card; logs and screenshots
 are retained even on failure. Run locally after building (under Xvfb on
 headless Linux):
 
@@ -178,7 +229,7 @@ versioned release tag.
 
 - Validate reading EPUBs, touch, sleep/wake, saving, Wi-Fi, first USB flash,
   OTA, interrupted downloads and recovery on the actual A4.
-- Implement a device-oriented library and server connection using the existing
-  KoboLogicPuzzles catalog API, with offline downloads and progress sync.
+- Expand server library functionality: further filters, bulk/offline queue top-up,
+  whole-library sync and restoring other server progress, and metadata refresh.
 - Add other puzzle types with small-screen touch layouts, zoom/pan, and
   e-ink-aware rendering. Keep reading the default use case.

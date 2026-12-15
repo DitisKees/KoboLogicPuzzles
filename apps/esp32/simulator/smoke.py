@@ -6,6 +6,9 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from urllib.parse import urlparse, parse_qs
 
 HOME = r"KLP_SIM_HOME (list|grid) (\d+) (\d+) (\d+) (\d+)"
 def marks(first_two):
@@ -81,7 +84,7 @@ def one_theme(binary, out, sd, theme, style):
     def view(zoom, ox, oy, cols, rows, size):
         return f"KLP_SIM_VIEW {zoom} {ox} {oy} {cols} {rows} {size} "
 
-    open_puzzle = f"0:WAIT:KLP_SIM_HOME {style};500:TAP:{hx},{hy}"
+    open_puzzle = f"0:WAIT:KLP_SIM_HOME {style};500:TAP:{hx},{hy};500:WAIT:KLP_SIM_LIBRARY 0 0 0 0;500:TAP:{width//2},142"
     script = [open_puzzle, f"500:WAIT:{view(0,0,0,10,10,cell)}", "350:SHOT:empty.bmp"]
     def action(point, expected, duration=None):
         suffix = "" if duration is None else f",{duration}"
@@ -144,7 +147,7 @@ def one_theme(binary, out, sd, theme, style):
         expected_view=view(1,10-cols,10-rows,cols,rows,zoom_cell)
     else:
         expected_view=view(0,0,0,10,10,cell)
-    script.extend([f"750:TAP:{button(0,0)}",f"750:WAIT:KLP_SIM_HOME {style}","650:QUIT"])
+    script.extend([f"750:TAP:{button(0,0)}",f"750:WAIT:KLP_SIM_LIBRARY 0 0 0 0","500:TAP:109,50",f"750:WAIT:KLP_SIM_HOME {style}","650:QUIT"])
     run(binary,sd,out,";".join(script),"mark")
     for name in ("empty","marked") + (("dragged","error","clue","zoomed","panned","overview") if style=="list" else ()):
         screenshot(out,name)
@@ -166,6 +169,136 @@ def one_theme(binary, out, sd, theme, style):
         raise RuntimeError("Saved state changed across a read-only restart")
     print(f"{style}: Home, marking, history, back and saved view passed")
 
+def network_library(binary, out, sd):
+    """Use a real loopback HTTP server, not a simulator-only client or fake SD writes."""
+    out.mkdir(parents=True)
+    (sd / ".crosspoint/klp").mkdir(parents=True)
+    (sd / ".crosspoint/settings.json").write_text(json.dumps({"uiTheme": 1, "pluginsEnabled": 0}))
+    ident = "fill-a-pix-janko-1"
+    key = "fill-a-pix:" + "a" * 64
+    definition = {"id": ident, "game": "fill-a-pix", "schemaVersion": 1, "progressKey": key,
+                  "title": "Original", "titleTranslations": {"original": "Original", "values": {"en": "Small heart"}},
+                  "width": 4, "height": 3, "clues": [1, 1, 0, None, 1, 1, 0, 0, 0, 0, 0, 0],
+                  "solution": "#...........", "metadata": {"source": "janko", "sourceName": "Janko"}}
+    state = {"progress": None, "revision": 0, "fail_upload": False}
+    errors = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+        def reply(self, body, status=200):
+            raw = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        def do_GET(self):
+            path = urlparse(self.path)
+            if path.path == "/api/v2/puzzles":
+                q = parse_qs(path.query)
+                if q.get("game") != ["fill-a-pix"] or q.get("widthFilter") != ["1-50"] or q.get("order") != ["newest"]:
+                    errors.append("Unexpected catalog filters")
+                    return self.reply({}, 400)
+                summary = {k: v for k, v in definition.items() if k not in ("clues", "solution")}
+                return self.reply({"puzzles": [dict(summary, status="unstarted")], "nextBeforeId": None})
+            if path.path == "/api/v2/puzzles/" + ident:
+                return self.reply(definition)
+            self.reply({}, 404)
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            board = request["boards"][0]
+            if board["puzzleId"] != ident:
+                errors.append("Wrong puzzle ID")
+                return self.reply({}, 400)
+            if self.path == "/api/v2/progress/read":
+                row = {"puzzleId": ident, "progressKey": key}
+                if state["progress"] is not None:
+                    row["progress"] = state["progress"]
+                return self.reply({"boards": [row]})
+            if self.path != "/api/v2/progress":
+                return self.reply({}, 404)
+            if state["fail_upload"]:
+                return self.reply({}, 503)
+            old = state["progress"]
+            if old and old["marks"] == board["marks"] and old["completed"] == board["completed"]:
+                status, rev = "unchanged", old["revision"]
+            elif board.get("baseRevision") != (old["revision"] if old else None):
+                status, rev = "conflict", old["revision"] if old else None
+            else:
+                state["revision"] += 1
+                rev = format(state["revision"], "032x")
+                state["progress"] = {"puzzleId": ident, "schemaVersion": 1, "marks": board["marks"],
+                                     "completed": board["completed"], "revision": rev}
+                status = "saved"
+            return self.reply({"savedCount": int(status != "conflict"), "boards": [
+                {"puzzleId": ident, "progressKey": key, "revision": rev, "status": status}]})
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    try:
+        (sd / ".crosspoint/klp/server.json").write_text(json.dumps(
+            {"version": 1, "origin": f"http://127.0.0.1:{http.server_port}", "token": ""}))
+        log = run(binary, sd, out, "0:WAIT:KLP_SIM_HOME list;350:QUIT", "home")
+        match = re.search(HOME, log)
+        if not match:
+            raise RuntimeError("Missing simulator home")
+        hx, hy = map(int, match.groups()[1:3])
+        start = f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}"
+        save = sd / ".crosspoint/klp" / (ident + ".json")
+        def play():
+            # 4x3, fit clamped to 64px. Centre of first cell = 180, 298.
+            return "500:TAP:276,261;500:WAIT:KLP_SIM_VIEW 0 0 0 4 3 64"
+        def sequence(name, actions):
+            run(binary, sd, out, ";".join([start] + actions + ["600:QUIT"]), name)
+            if errors:
+                raise RuntimeError(str(errors))
+        sequence("download", [
+            "500:WAIT:KLP_SIM_LIBRARY 0 0 0 0", "500:TAP:276,50",
+            "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0", "350:SHOT:catalog.bmp",
+            "500:TAP:276,209", "750:WAIT:KLP_SIM_LIBRARY 2 1 1 0",
+            play(), "500:SHOT:downloaded.bmp", "500:TAP:180,298",
+            "500:WAIT:KLP_SIM_BOARD 10 1 0",
+            "500:TAP:109,50", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
+        ])
+        board = json.loads(save.read_text())
+        if board["marks"] != "#..........." or not board["dirty"] or not board["completed"] or board["title"] != "Small heart":
+            raise RuntimeError(f"Incorrect offline save: {board}")
+        state["fail_upload"] = True
+        select = ["500:WAIT:KLP_SIM_LIBRARY 0 1 0 0", "500:TAP:276,209",
+                  "500:WAIT:KLP_SIM_LIBRARY 2 1 0 0"]
+        sequence("failed-sync", select + ["500:TAP:276,326", "900:WAIT:KLP_SIM_NET Request failed"])
+        if not json.loads(save.read_text())["dirty"] or state["progress"] is not None:
+            raise RuntimeError("Failed upload lost pending marks")
+        state["fail_upload"] = False
+        sequence("sync", select + ["500:TAP:276,326", "900:WAIT:KLP_SIM_DETAIL 0 0 1"])
+        if json.loads(save.read_text())["dirty"] or state["progress"]["marks"] != "#...........":
+            raise RuntimeError("Sync acknowledgement not persisted")
+        # A second device has edited the same layout. The A4 then changes locally,
+        # uploads against its old base, and must preserve both copies.
+        state["revision"] += 1
+        state["progress"].update(marks="....#.......", completed=False, revision=format(state["revision"], "032x"))
+        sequence("conflict", select + [play(), "500:TAP:180,298", "500:WAIT:KLP_SIM_BOARD 00 0 0",
+            "500:TAP:109,50", "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0", "500:TAP:276,209",
+            "500:WAIT:KLP_SIM_DETAIL 1 0 0", "500:TAP:276,326", "900:WAIT:KLP_SIM_DETAIL 1 1 0",
+            "350:SHOT:conflict.bmp"])
+        board = json.loads(save.read_text())
+        if board["marks"] != "."*12 or not board["conflict"] or state["progress"]["marks"] != "....#.......":
+            raise RuntimeError("Conflict overwrote progress")
+        sequence("resolve", select + ["500:TAP:276,391", "500:WAIT:KLP_SIM_LIBRARY 4 1 0 0",
+            "500:TAP:276,326", "900:WAIT:KLP_SIM_DETAIL 0 0 0"])
+        board = json.loads(save.read_text())
+        if board["dirty"] or board["conflict"] or board["marks"] != state["progress"]["marks"]:
+            raise RuntimeError("Explicit server resolution failed")
+        for name in ("catalog", "downloaded", "conflict"):
+            screenshot(out, name)
+        print("Network download, offline save, failed upload, revision conflict and resolution passed")
+    finally:
+        http.shutdown()
+        http.server_close()
+        thread.join(timeout=5)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -175,5 +308,6 @@ def main():
     with tempfile.TemporaryDirectory(prefix="klp-sim-sd-") as temp:
         for theme, style in ((1, "list"), (4, "grid")):
             one_theme(binary, artifacts / style, Path(temp) / style, theme, style)
+        network_library(binary, artifacts / "network", Path(temp) / "network")
 if __name__ == "__main__":
     main()
