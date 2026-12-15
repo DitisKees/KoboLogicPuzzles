@@ -1,0 +1,111 @@
+name: ESP32 A4 firmware
+on:
+  pull_request:
+    paths:
+      - 'apps/esp32/**'
+      - '.github/workflows/esp32-firmware.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish firmware to the dedicated ESP32 OTA channel (main only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esp32-firmware-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Host tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic apps/esp32/tests/test.cpp -o /tmp/klp-esp32-tests
+          /tmp/klp-esp32-tests
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: crosspoint-reader/crosspoint-reader
+          ref: 67cd59b8ee37008f0d766fd36ee4be4cebf0fb50
+          path: crosspoint-upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Apply pinned extension
+        run: python apps/esp32/prepare.py crosspoint-upstream
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Install upstream toolchain
+        run: |
+          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
+          uv pip install --system -U "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2" \
+            "rich-click>=1.8.6" "zopfli>=0.2.2" "intelhex>=2.3.0" "rich>=14.0.0" "urllib3<2" \
+            "cryptography>=45.0.3" "certifi>=2025.8.3" "ecdsa>=0.19.1" "bitstring>=4.3.1" \
+            "reedsolo>=1.5.3,<1.8" "esp-idf-size>=2.0.0" "esp-coredump>=1.14.0"
+      - name: Build A4 firmware
+        working-directory: crosspoint-upstream
+        run: |
+          pio pkg install -e eego_a4-gh_release
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+          pio run -e eego_a4-gh_release -j1
+          python scripts/build_release_license.py --env eego_a4-gh_release --output dist/LICENSE
+      - name: Package firmware and verify partition fit
+        run: |
+          mapfile -t boot_apps < <(find ~/.platformio/packages -path '*/tools/partitions/boot_app0.bin' -type f)
+          test "${#boot_apps[@]}" -eq 1
+          python apps/esp32/package.py crosspoint-upstream esp32-dist --boot-app "${boot_apps[0]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: esp32-eego-a4
+          path: esp32-dist/
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: esp32-eego-a4
+          path: esp32-dist
+      - name: Publish versioned firmware, then advance OTA feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(cat apps/esp32/VERSION)"
+          tag="esp32-v$version"
+          # Refuse to overwrite immutable firmware releases or move the feed backwards.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Version already released; increment VERSION first"
+            exit 1
+          fi
+          if gh release view esp32-ota > /dev/null 2>&1; then
+            mkdir -p current-feed
+            gh release download esp32-ota -p manifest-eego_a4.txt -D current-feed
+            python -c 'from pathlib import Path; import sys; v=lambda s: tuple(map(int,s.split("."))); assert v(sys.argv[1]) > v(Path("current-feed/manifest-eego_a4.txt").read_text().splitlines()[1]), "Version must increase"' "$version"
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false \
+            --title "EEGOREAD A4 firmware $version" --notes "Experimental KoboLogicPuzzles extension of CrossPoint for EEGOREAD A4." \
+            esp32-dist/kobologicpuzzles-*-eego_a4.bin esp32-dist/kobologicpuzzles-*-eego_a4-usb.zip esp32-dist/LICENSE
+          if ! gh release view esp32-ota > /dev/null 2>&1; then
+            gh release create esp32-ota --target "$GITHUB_SHA" --latest=false \
+              --title "EEGOREAD A4 OTA channel" --notes "Machine-readable update manifest. Firmware is in the versioned ESP32 releases."
+          fi
+          gh release upload esp32-ota esp32-dist/manifest-eego_a4.txt --clobber
