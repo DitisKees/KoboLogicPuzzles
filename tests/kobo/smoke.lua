@@ -3787,7 +3787,22 @@ do
     assert(Placement.validPuzzle(tents))
     assert(GridGame.clueLabel(tents.rowClues[2], 1, 1, false, 0, PlacementGame.blankEmptyClues) == "0")
     tents.rowClues[2] = {}
-    assert(not Placement.validPuzzle(tents), "Tents currently requires all totals")
+    tents.columnClues[2] = {}
+    assert(Placement.validPuzzle(tents), "Tents allows missing row and column totals")
+    assert(GridGame.clueLabel(tents.rowClues[2], 1, 1, false, 0, PlacementGame.blankEmptyClues) == nil)
+    assert(GridGame.clueLabel(tents.columnClues[2], 1, 1, false, 0, PlacementGame.blankEmptyClues) == nil)
+    assert(Placement:new(tents, "#.xx"):isComplete())
+    assert(not Placement:new(tents, "x.x#"):isComplete(), "Printed positive clues still count")
+    local noTotals = { game = "tents", title = "No totals", width = 5, height = 1, givens = "..t..",
+        rowClues = {{}}, columnClues = {{}, {}, {}, {}, {}} }
+    assert(Placement.validPuzzle(noTotals))
+    assert(Placement:new(noTotals, "x#.xx"):isComplete())
+    assert(not Placement:new(noTotals, "x#.#x"):isComplete(), "Two tents cannot share one tree")
+    assert(not Placement:new(noTotals, "xx.xx"):isComplete(), "Every tree needs a tent")
+    noTotals.columnClues[2] = {0}
+    assert(not Placement:new(noTotals, "x#.xx"):isComplete(), "A printed zero is not omitted")
+    noTotals.rowClues[1] = {2}
+    assert(not Placement.validPuzzle(noTotals), "Known totals must fit the number of trees")
     assert(Placement.validPuzzle(partial))
     assert(Placement:new(partial, "#xxx"):isComplete())
     assert(not Placement:new(partial, "##xx"):isComplete())

@@ -259,8 +259,8 @@ internal static class PuzzLinkCollection
     private static PersonalPuzzle ReadTents(PersonalPuzzle entry, string data)
     {
         var totals = ReadNumbers(data, entry.Width + entry.Height + 1, out var offset);
-        if (totals[..^1].Any(value => !value.HasValue) || totals[^1].HasValue)
-            throw new InvalidDataException("Tents requires all row and column totals.");
+        if (totals[^1].HasValue)
+            throw new InvalidDataException("The Tents corner must be blank.");
         var givens = new string('.', entry.Width * entry.Height).ToCharArray();
         var cell = 0;
         foreach (var symbol in data.AsSpan(offset))
@@ -280,8 +280,8 @@ internal static class PuzzLinkCollection
             throw new InvalidDataException("Tree data does not cover the board.");
         return entry with
         {
-            ColumnTotals = totals[..entry.Width].Select(value => value!.Value).ToArray(),
-            RowTotals = totals[entry.Width..^1].Select(value => value!.Value).ToArray(),
+            ColumnTotals = totals[..entry.Width].Select(value => value ?? -1).ToArray(),
+            RowTotals = totals[entry.Width..^1].Select(value => value ?? -1).ToArray(),
             Givens = new string(givens),
         };
     }

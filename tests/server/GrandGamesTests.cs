@@ -72,6 +72,11 @@ public sealed class GrandGamesTests
         Assert.Equal([1, 0], tents.Rows);
         Assert.Equal([0, 1, 0], tents.Columns);
 
+        var partialTents = GrandGamesFormats.Placement(new(3, "tents", 3, 2, ".t.....010."), PuzzleGame.Tents);
+        Assert.Equal([-1, 0], partialTents.Rows);
+        Assert.Equal([1, 0, -1], partialTents.Columns);
+        Assert.True(partialTents.IsSolved("#.xxxx"));
+
         var ships = GrandGamesFormats.Placement(new(4, "ships", 10, 10,
             "abcdefg...2" + string.Concat(Enumerable.Repeat("..........2", 9)) + "2222222222"),
             PuzzleGame.Battleships);

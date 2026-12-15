@@ -8,7 +8,7 @@ local function integer(n, min, max)
     return type(n) == "number" and n >= min and n <= max and n == math.floor(n)
 end
 
-local function total(lines, n, max, optional)
+local function total(lines, n, max)
     if type(lines) ~= "table" or #lines ~= n then return end
     local sum, capacity = 0, 0
     for i = 1, n do
@@ -16,7 +16,7 @@ local function total(lines, n, max, optional)
         if type(clue) ~= "table" then return end
         if #clue == 1 and integer(clue[1], 0, max) then
             sum = sum + clue[1]
-        elseif optional and #clue == 0 then
+        elseif #clue == 0 then
             capacity = capacity + max
         else
             return
@@ -29,13 +29,13 @@ function Placement.validPuzzle(puzzle)
     local width, height = puzzle.width, puzzle.height
     if not integer(width, 1, 50) or not integer(height, 1, 50) or type(puzzle.title) ~= "string"
         or type(puzzle.givens) ~= "string" or #puzzle.givens ~= width * height then return false end
-    local optional = puzzle.game == "battleships"
-    local rowMin, rowMax = total(puzzle.rowClues, height, width, optional)
-    local columnMin, columnMax = total(puzzle.columnClues, width, height, optional)
+    local rowMin, rowMax = total(puzzle.rowClues, height, width)
+    local columnMin, columnMax = total(puzzle.columnClues, width, height)
     if not rowMin or not columnMin then return false end
     if puzzle.game == "tents" then
         local _, trees = puzzle.givens:gsub("t", "")
-        return trees > 0 and trees == rowMin and trees == columnMin and not puzzle.givens:find("[^.#xt]")
+        return trees > 0 and trees >= rowMin and trees <= rowMax and trees >= columnMin and trees <= columnMax
+            and not puzzle.givens:find("[^.#xt]")
     end
     local fleet = puzzle.fleet
     if puzzle.game ~= "battleships" or puzzle.givens:find("[^.#xonsemw]") or type(fleet) ~= "table"
@@ -59,6 +59,7 @@ end
 
 local function matching(puzzle, cells)
     local owners, seen = {}, {}
+    local trees, tents = 0, 0
     local function match(tree, stamp)
         local n, e, s, w = sides(tree, puzzle.width, puzzle.height)
         local function claim(cell)
@@ -71,9 +72,13 @@ local function matching(puzzle, cells)
         return claim(n) or claim(e) or claim(s) or claim(w)
     end
     for tree = 1, #cells do
-        if puzzle.givens:sub(tree, tree) == "t" and not match(tree, tree) then return false end
+        if cells[tree] == "#" then tents = tents + 1 end
+        if puzzle.givens:sub(tree, tree) == "t" then
+            trees = trees + 1
+            if not match(tree, tree) then return false end
+        end
     end
-    return true
+    return tents == trees
 end
 
 local function fleetState(puzzle, cells, complete, warnings)

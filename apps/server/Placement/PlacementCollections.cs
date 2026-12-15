@@ -144,10 +144,18 @@ internal sealed partial class PlacementCollections(PuzzleStore store, IConfigura
             });
         }
 
-        var rows = Numbers(Section("rlabels"));
-        var columns = Numbers(Section("clabels"));
-        if (rows.Length == 0 && columns.Length == 0 && solution is not null && (problem is null || !tents))
+        var rowLabels = Section("rlabels");
+        var columnLabels = Section("clabels");
+        int[] rows, columns;
+        // Preserve the established solution-only format, which derives the printed totals
+        // from the published answer when no label sections exist.
+        if (rowLabels is null && columnLabels is null && solution is not null && (problem is null || !tents))
             (rows, columns) = PlacementBoard.Totals(width, height, solution);
+        else
+        {
+            rows = Labels(rowLabels, height);
+            columns = Labels(columnLabels, width);
+        }
         var board = new PlacementBoard(game, width, height, rows, columns, givens, tents ? [] : Numbers(Field("ships")));
         if (!tents && answer is not null && !new PlacementBoard(game, width, height, rows, columns,
             new string(answer.Select(c => c is '.' or '-' ? 'x' : c).ToArray()), board.Fleet).IsSolved(solution!))
@@ -172,6 +180,9 @@ internal sealed partial class PlacementCollections(PuzzleStore store, IConfigura
     private static char Invalid(char value) => throw new InvalidDataException($"Unknown Janko grid symbol '{value}'.");
     private static string Map(string grid, Func<char, char> convert) => new(grid.Select(convert).ToArray());
     private static string[] Words(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+    private static int[] Labels(string? text, int length) => text is null
+        ? Enumerable.Repeat(-1, length).ToArray()
+        : Words(text).Select(value => value is "-" or "." or "-1" ? -1 : PlacementGenerator.ParseNumber(value)).ToArray();
     private static int[] Numbers(string? text) => text is null ? [] : Words(text).Select(PlacementGenerator.ParseNumber).ToArray();
 
     [GeneratedRegex(@"\A[0-9]{3,5}\.a\.htm\z")]

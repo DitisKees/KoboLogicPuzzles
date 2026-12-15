@@ -15,6 +15,7 @@ internal sealed class PlacementSolver
     private readonly int searchLimit;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly (int[] Cells, int Count)[] lines;
+    private readonly int rowLineCount;
     private readonly (int[] Cells, int Count, bool Exact)[] treeGroups;
     private readonly int[][] conflicts;
     private readonly Ship[] ships;
@@ -38,12 +39,17 @@ internal sealed class PlacementSolver
             .Concat(board.Columns.Select((count, col) => (Enumerable.Range(0, board.Height).Select(row => row * board.Width + col).ToArray(), count)))
             .Where(line => line.count >= 0)
             .ToArray();
+        rowLineCount = board.Rows.Count(count => count >= 0);
         var tents = board.Game == PuzzleGame.Tents;
         if (!tents && lines.Length < board.Width + board.Height)
             lines = [.. lines, (Enumerable.Range(0, board.Area).ToArray(), board.FleetSegments)];
         conflicts = tents ? board.Adjacent : board.Adjacent.Select((cells, i) =>
             cells.Except(board.Sides[i]).ToArray()).ToArray();
         treeGroups = tents ? TreeGroups() : [];
+        // Missing totals do not relax the one-tent-per-tree rule. Keep the
+        // whole-board count out of line packing, which only handles actual lines.
+        if (tents && lines.Length < board.Width + board.Height)
+            treeGroups = [.. treeGroups, (Enumerable.Range(0, board.Area).ToArray(), board.Trees.Length, true)];
         ships = tents ? [] : ShipPlacements().ToArray();
     }
 
@@ -133,7 +139,7 @@ internal sealed class PlacementSolver
                 for (var i = 0; i < lines.Length; i++)
                 {
                     var (cells, count) = lines[i];
-                    if (!PackTents(state, cells, count, i < board.Height, ref changed))
+                    if (!PackTents(state, cells, count, i < rowLineCount, ref changed))
                         return false;
                 }
             }

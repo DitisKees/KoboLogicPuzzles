@@ -72,11 +72,11 @@ Local packs are JSON arrays. For a Nonogram, supply its dimensions and the print
 ]
 ```
 
-For other games, use `islands` for Hashi, a flat nullable `clues` grid for Slitherlink and Nurikabe, or `centers` for Galaxies. Tents and Battleships take `rowTotals`, `columnTotals`, and a row-major `givens` string. Battleships also takes `fleet`, and an omitted line total is `-1`. Link-a-Pix takes `linkClues` with optional `paths`. GrayCell Fill-a-Pix takes a numeric source ID, `clues`, and a row-major `solution` using `#` and `.`.
+For other games, use `islands` for Hashi, a flat nullable `clues` grid for Slitherlink and Nurikabe, or `centers` for Galaxies. Tents and Battleships take `rowTotals`, `columnTotals`, and a row-major `givens` string. In both games an omitted line total is `-1`; zero is an explicit clue. Battleships also takes `fleet`. Link-a-Pix takes `linkClues` with optional `paths`. GrayCell Fill-a-Pix takes a numeric source ID, `clues`, and a row-major `solution` using `#` and `.`.
 
 Shikaku and Shakashaka also use a flat `clues` array. Use `null` for a playable cell without a clue and `-1` for an unnumbered black Shakashaka cell. Shikaku also accepts `0` for an empty cell.
 
-The CLI reports added boards, existing boards, skipped boards, and inconclusive proofs. The imported catalog is available under the Kobo **Source** filter. Use the updated Kobo plugin for GrayCell Fill-a-Pix and Battleships with omitted totals.
+The CLI reports added boards, existing boards, skipped boards, and inconclusive proofs. The imported catalog is available under the Kobo **Source** filter. Use the updated Kobo plugin for GrayCell Fill-a-Pix and Tents or Battleships with omitted totals.
 
 ## Snapshot provenance
 
