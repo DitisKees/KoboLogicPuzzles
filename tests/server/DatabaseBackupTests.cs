@@ -73,6 +73,35 @@ public sealed class DatabaseBackupTests
         Assert.Null(service.Download("last-backup.json"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublishedBackupPermissionsRespectSharedGroupOption(bool shared)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var db = new TestDatabase();
+        using var destination = new Destination();
+        var service = Service(db.Path, new() { Directory = destination.Path, GroupWritable = shared });
+        var privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        var sharedMode = privateMode | UnixFileMode.GroupRead | UnixFileMode.GroupWrite;
+        var partial = Path.Combine(destination.Path, ".permission-probe.partial");
+        DatabaseBackups.CopyOnline(db.Path, partial, CancellationToken.None);
+        Assert.Equal(privateMode, File.GetUnixFileMode(partial));
+        File.Delete(partial);
+
+        Assert.True(await service.RunAsync("scheduled", null, CancellationToken.None));
+        var file = Assert.Single(service.Status().Files);
+        var path = Path.Combine(destination.Path, file.Name);
+        Assert.Equal(shared ? sharedMode : privateMode, File.GetUnixFileMode(path));
+        DatabaseBackups.Verify(path);
+        if (shared)
+        {
+            Assert.Equal(sharedMode, File.GetUnixFileMode(Path.Combine(destination.Path, "last-backup.json")));
+            Assert.Equal(sharedMode, File.GetUnixFileMode(Path.Combine(destination.Path, "last-scheduled-backup.json")));
+        }
+        Assert.Empty(Directory.GetFiles(destination.Path, "*.partial"));
+    }
+
     [Fact]
     public async Task CancelledOrUnavailableBackupDoesNotRotatePreviousFiles()
     {

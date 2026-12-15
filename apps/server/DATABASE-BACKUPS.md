@@ -34,6 +34,7 @@ Recreate the service to apply the configuration. Backups themselves need no furt
 |---|---|---|
 | `Backup__Directory` | Unset | Existing dedicated directory with marker; enables manual backups |
 | `Backup__Enabled` | false | Enable automatic daily backups |
+| `Backup__GroupWritable` | false | Publish verified backups and backup status files with Unix mode 0660; requires a trusted shared group and appropriate directory permissions |
 | `Backup__Schedule` | 03:00 | Daily time in 24-hour HH:mm format |
 | `Backup__TimeZone` | UTC | IANA/OS zone ID. For the Netherlands use Europe/Amsterdam |
 | `Backup__TimeoutMinutes` | 30 | Maximum copy duration, also checked before publication; final integrity scan may take longer |
@@ -42,6 +43,25 @@ Recreate the service to apply the configuration. Backups themselves need no furt
 | `Backup__Retention__Monthly` | 3 | Number of distinct months retained (zero disables this tier) |
 
 The schedule catches up on the latest missed daily slot when the server starts, not every missed day. If an attempt fails, the dashboard reports it; retry manually or wait for the next daily slot. During a DST gap the next valid minute is used, and during an ambiguous hour standard time is used. Retention uses the configured local time zone: keep the newest completed backup in each of the most recent configured distinct daily, weekly and monthly buckets (union of all tiers, not necessarily their sum). Manual and CLI backups participate in retention; copy a file elsewhere if you want to keep it permanently. Only files with the application's generated backup naming convention are rotated, and only after a new verified snapshot succeeds. Never store other server instances' backups in this directory.
+
+## Share backups with a trusted host user (Linux / OMV)
+
+By default the database snapshots are private (mode 0600). If a regular host user or backup service needs read/write access, use a dedicated shared group rather than making the directory world-writable. The members of this group can read, alter, or delete backups, so add only trusted accounts. Copy snapshots before inspecting or modifying them; don't edit the retained originals.
+
+1. Create a dedicated group (for example `sudo groupadd -f kobo-backups`) and add the intended host user (`sudo usermod -aG kobo-backups YOUR_USER`). Log out and back in for the new group membership to take effect. Get its numeric GID with `getent group kobo-backups`.
+2. On the host, set the dedicated backup directory's owner to the container's actual UID (see above), its group to `kobo-backups`, and its mode to `2770` (setgid so new files inherit the shared group). Ensure the host user can traverse parent directories. The target marker must still exist. On rootless or user-namespace-remapped Docker, account for the mapped IDs.
+3. Add the numeric host group ID under the existing Compose server service, and enable group-writable publication:
+
+```yaml
+services:
+  server:
+    group_add:
+      - "YOUR_BACKUP_GROUP_GID"
+    environment:
+      Backup__GroupWritable: "true"
+```
+
+Merge the settings with the existing service and recreate it. Completed database snapshots and status JSON files now have owner/group read-write permission (0660); partial database files remain private during the copy and verification. Existing completed files are not changed automatically. To grant access to existing files, change their group to the shared group and set mode 0660 on completed database and status files only, while no backup is running. The marker may also be assigned the same group and mode. Never change ownership or permissions of the live database for this purpose.
 
 ## Use the dashboard
 
