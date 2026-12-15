@@ -39,7 +39,7 @@ function GalaxiesGame:paintGraph(graph, x, y, scale, _, full)
     local fills=Render.fills(self.board,self.palette)
     Render.paint(graph,self.board,x,y,scale,shade,mode,not full and self.graphClip,self.palette,fills)
     self.graphClip,self.drawnShade,self.drawnFills=nil,shade,fills
-    return picturePreview or self.overview and self.edgeScale == self.fit
+    return picturePreview or self.overview and self.edgeScale <= self.fit
 end
 
 function GalaxiesGame:refreshStroke(changes)

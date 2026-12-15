@@ -832,6 +832,9 @@ function Game:onButton(action)
     elseif action == "minus" or action == "plus" then
         local zoom = self.zoom + (action == "plus" and 1 or -1)
         if zoom >= Viewport.minZoom and zoom <= Viewport.maxZoom then
+            -- Overview always fits the entire board. Return to the playable
+            -- grid so a zoom change is immediately visible.
+            self.overview = false
             self.zoom = zoom
             self:resize()
             self:scheduleAutosave()

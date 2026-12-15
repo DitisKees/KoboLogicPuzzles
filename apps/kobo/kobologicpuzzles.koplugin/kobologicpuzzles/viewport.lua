@@ -88,6 +88,13 @@ function Viewport:new(width, height, puzzle, zoom, clueLimit, showGridNumbers, l
     }, self)
 end
 
+-- Graph boards start at least fit-to-screen at the default zoom, but every
+-- zoom step must scale that fitted board as well as the normal cell size.
+function Viewport:graphScale(fit, edgeSize)
+    local defaultCell = math.max(1, math.floor(cellSizes[Viewport.defaultZoom] * self.scale))
+    return math.max(fit * (self.cell / defaultCell), self.cell / edgeSize)
+end
+
 function Viewport:origin(row, column)
     return clamp(row, 1, self.puzzle.height - self.rows + 1),
         clamp(column, 1, self.puzzle.width - self.columns + 1)
