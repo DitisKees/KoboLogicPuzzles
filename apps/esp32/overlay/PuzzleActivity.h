@@ -1,19 +1,45 @@
 #pragma once
 #include "activities/Activity.h"
 #include "FillAPix.h"
+#include "PuzzleUi.h"
 
 namespace klp {
 class PuzzleActivity final : public Activity {
+  enum class Dialog { None, Clue, Check, Checkpoint, Restart, Notice };
   FillAPix puzzle;
-  FillAPix::Mark brush = FillAPix::Black;
-  bool saveFailed = false;
-  bool fullRefresh = true;
-  int edits = 0;
-  bool save();
+  GridViewport viewport;
+  InputMode mode = InputMode::Fill;
+  TouchMotion motion;
+  Cell selected{};
+  int checkTarget = -1;
+  bool overview = false;
+  Dialog dialog = Dialog::None;
+  std::string notice;
+  FillAPix::Board checkpoint{};
+  bool hasCheckpoint = false;
+  bool progressDirty = false, viewDirty = false, saveFailed = false;
+  bool fullRefresh = true, previewPending = false;
+  unsigned edits = 0;
+  unsigned long lastPreview = 0;
+  bool saveProgress();
+  bool saveView();
+  void flush();
+  void finishMotion(const PuzzleLayout& layout);
+  void changed(bool committed);
+  void followChange(const PuzzleLayout& layout, const FillAPix::Board& before);
+  bool buttonEnabled(Action action) const;
+  void onAction(Action action, const PuzzleLayout& layout);
+  void onTap(Point p, const PuzzleLayout& layout);
+  void onDialogTap(Point p);
+  void renderGrid(const GridView& view);
+  void renderOverview(const GridView& view, const GridView& detail);
+  void renderDialog();
  public:
   PuzzleActivity(GfxRenderer& renderer, MappedInputManager& input)
      : Activity("Logic Puzzles", renderer, input) {}
   void onEnter() override;
+  void onExit() override;
+  void prepareForSleep() override;
   void loop() override;
   void render(RenderLock&&) override;
 };

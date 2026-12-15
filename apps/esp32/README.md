@@ -5,14 +5,45 @@ CrossPoint Reader 2.1.0, pinned to commit
 `67cd59b8ee37008f0d766fd36ee4be4cebf0fb50` (including its SDK submodules).
 No code is added to the existing KOReader plugin or server.
 
-This first milestone retains the standard CrossPoint reader and adds a
-**Logic Puzzles** home menu entry (grid icon on cover-grid home). It opens an
-original 10×10 Fill-a-Pix demo. Select Black, White (corner dot), or Erase,
-tap cells, and use Undo to revert the previous change. A second tap with
-the same brush clears the cell. Progress is written via a temporary file
-and CrossPoint's replacement helper to `/.crosspoint/klp/heart-v1.state`
-on the SD card. The solved check uses all clues, including zero, and requires
-every cell to be marked. Back returns to the reader home.
+The reader remains the main application. **Logic Puzzles** (the grid icon
+on cover-grid home) opens the original 10×10 Fill-a-Pix demo. Version 0.2.0
+reworks the proof of concept into a small-screen version of the KOReader
+game interface:
+
+- **Fill / Cross / Clear / Cycle**: identical mark modes to the KOReader
+  board; tap a cell or drag along a row or column. Repeating a fill/cross
+  clears the starting mark; the whole drag is one undoable move.
+- **Pan / − / +**: drag in Pan mode to move the viewport at the current
+  zoom. Zooming really changes cell size and clamps the visible region.
+- **Undo / Redo / Restart**: up to 100 moves on the demo, including whole
+  strokes, checkpoint restores and confirmed restarts.
+- **Overview / Grid**: see the whole picture and tap to jump to a region.
+- **Clue** (or hold a cell): inspect the 3×3 clue and its current counts.
+  Satisfied clues disappear on marked cells; conflicting clues have
+  contrasting frames. Check can locate an incorrect mark against the demo
+  solution.
+- **Checkpoint**: save or replace a local checkpoint, or restore it as an
+  undoable move.
+- **Home**: return to CrossPoint without losing progress. The reader's
+  standard Home key and edge light controls remain available.
+
+Every committed change is saved through the existing temporary-file/replace
+mechanism. The original `/.crosspoint/klp/heart-v1.state` encoding is unchanged,
+so 0.1.0 progress remains readable. Separate `heart-v1.view` and
+`heart-v1.checkpoint` files store viewport and checkpoint; undo/redo history
+is bounded in memory and resets when the board is reopened. A drag interrupted
+by going Home or sleeping commits its current marks. Slow e-ink rendering is
+limited to changed drag previews with a final refresh at release, and panning
+updates at release. The board completes when every numerical clue matches;
+explicitly crossing all white cells is optional, as in the KOReader plugin.
+
+The reusable `GridMarks.h` and `PuzzleUi.h` components separate grid history,
+stroke input, toolbar geometry, and viewport calculations from Fill-a-Pix
+clue rules and display/storage integration. Future grid-based games can
+reuse these components, while edge/graph games will need their own rules
+and renderers. The A4 client uses single-touch input; multi-touch zoom and
+auto-scrolling while drawing at the edge are not supported yet. This
+milestone is still a local demo, not a catalog, library, or sync client.
 
 ## Build and test
 
@@ -99,12 +130,14 @@ firmware. A second target `simulator_eego_a4_no_frontlight` models the
 lightless A4 variant. The simulator config is generated from the pinned host
 sample; preparation refuses to replace an unrelated platformio.local.ini.
 
-CI drives the native app through real scripted taps rather than replacing
-the UI with a mock. It tests both Lyra list and cover-grid homes, marks black
-and white cells, erases, undoes, returns home, restarts, and checks the
-persisted SD state and restored rendered marks. Each test has its own virtual
-SD card; logs and screenshots are retained even on failure. Run locally
-after building (under Xvfb on headless Linux):
+CI drives the native app through real scripted taps, long presses and swipes
+rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
+homes, marking, clearing, undo/redo and saved progress. The extended list-mode
+sequence also checks cycle, drag-as-one-move, error location, clue inspection,
+checkpoint restore, confirmed restart, zoom, panning, overview navigation, and
+restored viewport. Each test has its own virtual SD card; logs and screenshots
+are retained even on failure. Run locally after building (under Xvfb on
+headless Linux):
 
 ```sh
 python apps/esp32/simulator/smoke.py crosspoint-upstream/.pio/build/simulator_eego_a4/program simulator-qa
