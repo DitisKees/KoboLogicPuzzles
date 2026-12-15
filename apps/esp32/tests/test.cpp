@@ -3,35 +3,126 @@
 #include <cassert>
 #include <iostream>
 
-int main() {
-  klp::FillAPix p;
-  assert(p.clue(0,0)==1);
-  assert(p.clue(9,9)==0);
+#include "../overlay/PuzzleUi.h"
+
+void testGrid() {
+  using namespace klp;
+  FillAPix p;
+  assert(p.clue(0,0)==1 && p.clue(9,9)==0);
   assert(!p.solved());
-  assert(!p.set(-1,0,klp::FillAPix::Black));
-  assert(p.set(0,0,klp::FillAPix::Black));
-  assert(!p.set(0,0,klp::FillAPix::Black));
-  assert(p.undo() && p.marks[0]==klp::FillAPix::Unknown && !p.undo());
-  for(int y=0;y<p.side;++y) for(int x=0;x<p.side;++x)
-    p.set(x,y,p.picture[y][x]=='#'?klp::FillAPix::Black:klp::FillAPix::White);
-  assert(p.solved());
-  auto saved=p.serialize();
-  klp::FillAPix restored;
-  assert(restored.restore(saved) && restored.solved());
-  assert(!restored.restore(saved.substr(0,saved.size()-1)));
-  saved.back()='9';
-  assert(!restored.restore(saved) && restored.solved());
-  assert(p.set(0,0,klp::FillAPix::Black) && !p.solved());
+  assert(p.clueState(9,9)==FillAPix::ClueState::Matched);
+  assert(!p.set(-1,0,Mark::Black));
+  assert(p.beginStroke({0,0},InputMode::Fill));
+  assert(p.extendStroke({3,1})); // horizontal axis locks at the first movement
+  assert(p.extendStroke({5,4}));
+  assert(p.finishStroke());
+  for(int x=0;x<6;++x) assert(p.at({x,0})==Mark::Black);
+  assert(p.at({3,1})==Mark::Unknown);
+  assert(p.check().errors>0 && p.check().conflicts>0);
+  assert(p.undo() && p.at({0,0})==Mark::Unknown && p.at({5,0})==Mark::Unknown);
+  assert(p.redo() && p.at({5,0})==Mark::Black);
+  assert(p.beginStroke({0,0},InputMode::Fill)); // matching first cell erases whole stroke
+  assert(p.extendStroke({2,0}) && p.finishStroke());
+  assert(p.at({2,0})==Mark::Unknown && p.at({3,0})==Mark::Black);
+  assert(p.undo() && p.canRedo());
+  p.beginStroke({0,0},InputMode::Cross);
+  p.cancelStroke();
+  assert(p.at({0,0})==Mark::Black && p.canRedo());
+  p.beginStroke({0,0},InputMode::Cycle);
+  assert(p.finishStroke() && p.at({0,0})==Mark::White && !p.canRedo());
+  p.beginStroke({0,0},InputMode::Cycle);
+  assert(p.finishStroke() && p.at({0,0})==Mark::Unknown);
+  p.beginStroke({0,0},InputMode::Cycle);
+  assert(p.finishStroke() && p.at({0,0})==Mark::Black);
+  assert(!p.beginStroke({0,0},InputMode::Pan) && !p.strokeActive());
+  const auto checkpoint=p.marks;
+  assert(p.replace(FillAPix::Board{}) && p.replace(checkpoint));
+  assert(p.undo() && p.marks==FillAPix::Board{} && p.redo() && p.marks==checkpoint);
+
+  FillAPix solution;
+  for(int y=0;y<solution.height;++y) for(int x=0;x<solution.width;++x)
+    if(solution.picture[y][x]=='#') solution.set(x,y,Mark::Black);
+  assert(solution.solved()); // KOReader does not require filling every white square
+  assert(solution.check().remaining==0 && solution.check().errors==0);
+  for(int y=0;y<solution.height;++y) for(int x=0;x<solution.width;++x)
+    if(solution.picture[y][x]!='#') solution.set(x,y,Mark::White);
+  assert(solution.solved() && solution.clueState(9,9)==FillAPix::ClueState::Satisfied);
+  const auto saved=solution.serialize();
+  FillAPix restored;
+  assert(restored.restore(saved) && restored.solved() && !restored.canUndo());
+  assert(!restored.restore(saved.substr(0,saved.size()-1)) && restored.solved());
+  auto invalid=saved; invalid.back()='9';
+  assert(!restored.restore(invalid) && restored.solved());
+  assert(restored.set(0,0,Mark::Black) && !restored.solved());
+  assert(restored.check().firstError==0 && restored.check().errors==1);
+
+  // History is bounded and branching after undo discards only redo states.
+  GridMarks<2,2> ring;
+  for (int i=0;i<200;++i) assert(ring.set(0,0,i%2?Mark::White:Mark::Black));
+  int undone=0;
+  while (ring.undo()) ++undone;
+  assert(undone==100);
+  int redone=0;
+  while (ring.redo()) ++redone;
+  assert(redone==100 && ring.at({0,0})==Mark::White);
+  assert(ring.undo() && ring.set(1,1,Mark::Black) && !ring.canRedo());
+}
+void testView() {
+  using namespace klp;
   for(auto dimensions : {std::pair<int,int>{552,768},{768,552}}) {
-    auto b=klp::BoardLayout::fit(dimensions.first,dimensions.second);
-    int x,y;
-    assert(b.cell>0 && b.top+b.cell*10<dimensions.second-146);
-    for(int row=0;row<10;++row) for(int col=0;col<10;++col)
-      assert(b.hit(b.left+col*b.cell+b.cell/2,b.top+row*b.cell+b.cell/2,x,y)&&x==col&&y==row);
-    assert(!b.hit(b.left-1,b.top,x,y));
-    assert(!b.hit(b.left+10*b.cell,b.top,x,y));
-    assert(!b.hit(b.left,b.top+10*b.cell,x,y));
+    const auto layout=PuzzleLayout::make(dimensions.first,dimensions.second);
+    for(const auto& button:layout.buttons) {
+      assert(button.box.w>44 && button.box.h>=44);
+      assert(layout.hit(button.box.center())==button.action);
+      assert(!layout.board.contains(button.box.center()));
+    }
+    GridViewport viewport;
+    int previous=0;
+    for(int z=GridViewport::minZoom;z<=GridViewport::maxZoom;++z) {
+      viewport.zoom=z;
+      const auto v=viewport.view(layout.board,10,10);
+      assert(v.cell>previous && v.bounds.x>=layout.board.x && v.bounds.y>=layout.board.y);
+      assert(v.bounds.x+v.bounds.w<layout.board.x+layout.board.w);
+      assert(v.bounds.y+v.bounds.h<layout.board.y+layout.board.h);
+      Cell c;
+      for(int y=0;y<v.rows;++y) for(int x=0;x<v.columns;++x) {
+        assert(v.hit(v.cellRect({x,y}).center(),c) && c.x==x && c.y==y);
+      }
+      assert(!v.hit({v.bounds.x-1,v.bounds.y},c));
+      assert(v.hit({v.bounds.x-100,v.bounds.y+v.bounds.h+100},c,true) && c.y==v.rows-1);
+      previous=v.cell;
+    }
+    const auto zoomed=viewport.view(layout.board,10,10);
+    assert(viewport.panTo(0,0,{300,300},{0,0},layout.board,10,10));
+    auto v=viewport.view(layout.board,10,10);
+    assert((v.firstX>0)==(v.columns<10) && (v.firstY>0)==(v.rows<10));
+    viewport.reveal(layout.board,10,10,{9,9});
+    v=viewport.view(layout.board,10,10);
+    assert(v.contains({9,9}) && v.columns==zoomed.columns);
+    const auto full=viewport.view(layout.board,10,10,true);
+    assert(full.columns==10 && full.rows==10 && full.firstX==0 && full.firstY==0);
+    viewport.reveal(layout.board,10,10,{0,0});
+    assert(viewport.firstX==0 && viewport.firstY==0);
+    assert(!viewport.changeZoom(1,layout.board,10,10));
+    assert(viewport.changeZoom(-1,layout.board,10,10));
+    TouchMotion touch;
+    touch.begin({10,10},{0,0},viewport.view(layout.board,10,10));
+    assert(!touch.move({14,14}) && !touch.dragging);
+    assert(touch.move({35,10}) && touch.dragging);
+    touch.reset(); assert(!touch.active);
   }
+  GridViewport large;
+  const auto layout=PuzzleLayout::make(552,768);
+  auto detail=large.view(layout.board,50,45);
+  assert(detail.cell>=26 && detail.columns<50 && detail.rows<45);
+  large.reveal(layout.board,50,45,{49,44});
+  assert(large.view(layout.board,50,45).contains({49,44}));
+  const auto full=large.view(layout.board,50,45,true);
+  assert(full.columns==50 && full.rows==45);
+}
+int main() {
+  testGrid();
+  testView();
   std::string digest(64,'a');
   std::string valid="KLP-ESP32-1\n0.1.1\neego_a4\n5350400\n"+digest+"\n";
   klp::Manifest m;
