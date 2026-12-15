@@ -7,6 +7,7 @@ Kobo Logic Puzzles plays Nonogram, Hashi, Fill-a-Pix, Slitherlink, Nurikabe, Pic
 | Path | Purpose |
 | --- | --- |
 | [`apps/kobo/`](apps/kobo/README.md) | KOReader plugin, with [installation and play instructions](apps/kobo/README.md). |
+| [`apps/esp32/`](apps/esp32/README.md) | Experimental reading-first EEGOREAD A4 firmware based on CrossPoint, with its own build and OTA channel. |
 | [`apps/server/`](apps/server/) | ASP.NET Core app targeting .NET 11. It handles puzzle imports, generation, the catalog, and progress in SQLite. |
 | [`apps/server/Hashi/`](apps/server/Hashi/README.md) | Hashi generator, C# validation and rating, and feasibility results. |
 | [`apps/server/Collections/`](apps/server/Collections/README.md) | Extra collections, import settings, and attribution. |
