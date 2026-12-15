@@ -40,6 +40,72 @@ The preparation script is intentionally fail-closed when the upstream revision
 or patch contexts differ. Upgrades to CrossPoint require a reviewed pin/overlay
 update, not an automatic merge of upstream source.
 
+## Test without an EEGOREAD A4
+
+The **ESP32 A4 firmware** workflow also builds the same reader and puzzle
+overlay as a native desktop application using the CrossPoint Simulator
+pinned to `0cbacf8a59edf5a8927ff8d4792c9196c7ba635e`. No physical device or
+firmware flashing is involved.
+
+From PR or manually dispatched workflow runs, download one of these artifacts:
+
+| Artifact | Target | Launch |
+| --- | --- | --- |
+| `a4-simulator-linux-x64` | Ubuntu 24.04-compatible 64-bit Linux | Extract the tar.gz, install `libsdl2-2.0-0 libssl3t64 curl`, run `./start-a4.sh` |
+| `a4-simulator-windows-x64` | Windows 10/11 x64 | Extract the zip and open `Start-A4.cmd` (includes needed MSYS2 DLLs) |
+| `a4-simulator-qa-linux` / `a4-simulator-qa-windows` | QA evidence | BMP screenshots and logs from automated gameplay |
+
+Extract the complete archive to a writable folder. Place unprotected EPUBs
+in the included `fs_/books/` directory. That folder and the rest of `fs_`
+act as the virtual SD card, including puzzle progress and reading settings.
+Keep a backup, and copy the folder to a new simulator build to retain your
+progress. Click Logic Puzzles in the list home, or the grid-shaped icon in
+the cover-grid home. Use mouse clicks and drags as touch input; Up/Down,
+P, H and S model the page buttons, power, screen key, and sleep.
+
+The simulator runs on the desktop's network through CrossPoint's host HTTP
+shims (host `curl`); the future puzzle client can use the same server API
+without changing the real-device request code. The current puzzle demo is
+local only, not a catalog or sync client. The host simulator cannot validate
+ESP32 memory use, panel ghosting/waveforms, battery consumption or actual OTA
+partition writes. OTA is stubbed by upstream and never flashes the host.
+
+### Build the simulator from source
+
+Prepare the pinned firmware checkout as above, and then from the repository root:
+
+```sh
+git clone https://github.com/crosspoint-reader/crosspoint-simulator.git simulator-upstream
+git -C simulator-upstream checkout 0cbacf8a59edf5a8927ff8d4792c9196c7ba635e
+# Linux/WSL:
+sudo apt install libsdl2-dev libssl-dev curl
+python apps/esp32/simulator/prepare.py crosspoint-upstream simulator-upstream --host linux
+cd crosspoint-upstream
+pio run -e simulator_eego_a4 -t run_simulator
+```
+
+On Windows use UCRT64 MSYS2 GCC, SDL2, OpenSSL and pkgconf as configured in
+CI, put the UCRT64 bin directory first in PATH, set PYTHONUTF8=1 and run the
+preparation command with `--host windows --msys2 C:/msys64` (adjust for the
+actual MSYS2 installation). Use the same pinned PlatformIO core as the
+firmware. A second target `simulator_eego_a4_no_frontlight` models the
+lightless A4 variant. The simulator config is generated from the pinned host
+sample; preparation refuses to replace an unrelated platformio.local.ini.
+
+CI drives the native app through real scripted taps rather than replacing
+the UI with a mock. It tests both Lyra list and cover-grid homes, marks black
+and white cells, erases, undoes, returns home, restarts, and checks the
+persisted SD state and restored rendered marks. Each test has its own virtual
+SD card; logs and screenshots are retained even on failure. Run locally
+after building (under Xvfb on headless Linux):
+
+```sh
+python apps/esp32/simulator/smoke.py crosspoint-upstream/.pio/build/simulator_eego_a4/program simulator-qa
+```
+
+Use `program.exe` on Windows. The desktop builds are Actions artifacts,
+independent of the manual hardware firmware publishing gate.
+
 ## Installation and updates
 
 **Do not install on another device.** First installation is via USB, using the

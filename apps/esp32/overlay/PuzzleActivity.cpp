@@ -40,8 +40,8 @@ void PuzzleActivity::loop() {
     if (layout.hit(px,py,x,y)) {
       const auto current = puzzle.marks[y*FillAPix::side+x];
       changed = puzzle.set(x,y,current==brush ? FillAPix::Unknown : brush);
-    } else if(py>=h-112 && py<h-48 && px>=0 && px<w) {
-      switch (px*4/w) {
+    } else if(py>=h-112 && py<h-48 && px>=BoardLayout::sideMargin && px<w-BoardLayout::sideMargin) {
+      switch ((px-BoardLayout::sideMargin)*4/(w-2*BoardLayout::sideMargin)) {
         case 0: brush=FillAPix::Black; break;
         case 1: brush=FillAPix::White; break;
         case 2: brush=FillAPix::Unknown; break;
@@ -59,8 +59,8 @@ void PuzzleActivity::render(RenderLock&&) {
   const int w=renderer.getScreenWidth(), h=renderer.getScreenHeight();
   const auto b=BoardLayout::fit(w,h);
   renderer.clearScreen();
-  renderer.drawText(UI_10_FONT_ID,12,16,"Back");
-  renderer.drawCenteredText(UI_10_FONT_ID,16,"Fill-a-Pix",true,EpdFontFamily::BOLD);
+  renderer.drawText(UI_10_FONT_ID,BoardLayout::sideMargin,28,"Back");
+  renderer.drawCenteredText(UI_10_FONT_ID,28,"Fill-a-Pix",true,EpdFontFamily::BOLD);
   for(int y=0;y<FillAPix::side;++y) for(int x=0;x<FillAPix::side;++x) {
     const int left=b.left+x*b.cell, top=b.top+y*b.cell;
     auto mark=puzzle.marks[y*FillAPix::side+x];
@@ -83,7 +83,8 @@ void PuzzleActivity::render(RenderLock&&) {
   const char* labels[]={"Black","White","Erase","Undo"};
   const FillAPix::Mark modes[]={FillAPix::Black,FillAPix::White,FillAPix::Unknown};
   for(int i=0;i<4;++i) {
-    const int left=i*w/4+4, width=(i+1)*w/4-i*w/4-8;
+    const int available=w-2*BoardLayout::sideMargin;
+    const int left=BoardLayout::sideMargin+i*available/4+4, width=(i+1)*available/4-i*available/4-8;
     const bool active=i<3 && brush==modes[i];
     if(active) renderer.fillRect(left,h-112,width,64);
     else renderer.drawRect(left,h-112,width,64);
@@ -91,6 +92,12 @@ void PuzzleActivity::render(RenderLock&&) {
                       h-112+(64-renderer.getLineHeight(UI_10_FONT_ID))/2,labels[i],!active);
   }
   renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
+#ifdef SIMULATOR
+  unsigned marked = 0;
+  for (const auto mark : puzzle.marks) if (mark != FillAPix::Unknown) ++marked;
+  LOG_INF("KLP", "KLP_SIM_BOARD %u%u %u", static_cast<unsigned>(puzzle.marks[0]),
+          static_cast<unsigned>(puzzle.marks[1]), marked);
+#endif
   fullRefresh=false;
 }
 }

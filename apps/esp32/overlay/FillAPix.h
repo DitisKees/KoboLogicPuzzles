@@ -69,10 +69,11 @@ class FillAPix {
   }
 };
 struct BoardLayout {
+  static constexpr int sideMargin = 32;  // clear the A4 panel insets
   int left, top, cell;
   static BoardLayout fit(int width, int height) {
     const int available = height-230;
-    const int usable = width-24 < available ? width-24 : available;
+    const int usable = width-2*sideMargin < available ? width-2*sideMargin : available;
     const int cell = usable/FillAPix::side;
     return {(width-cell*FillAPix::side)/2, 72, cell};
   }

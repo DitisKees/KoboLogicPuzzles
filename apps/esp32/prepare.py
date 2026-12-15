@@ -34,13 +34,27 @@ def apply_overlay(root):
     replace(root,p,"      case HomeMenuItem::SETTINGS_MENU:","      case HomeMenuItem::LOGIC_PUZZLES:\n        activityManager.replaceActivity(std::make_unique<klp::PuzzleActivity>(renderer, mappedInput));\n        break;\n      case HomeMenuItem::SETTINGS_MENU:")
     replace(root,p,'tr(STR_SETTINGS_TITLE)};','"Logic Puzzles", tr(STR_SETTINGS_TITLE)};')
     replace(root,p,"{Folder, Library, Transfer, Settings}","{Folder, Library, Transfer, Plugins, Settings}")
+    # The native QA harness discovers the actual menu hit target; no change to hardware input.
+    replace(root,p,"  GUI.drawButtonMenu(\n",'''#ifdef SIMULATOR
+  const int puzzleRow = static_cast<int>(menuItems.size()) - 2;
+  LOG_INF("KLP", "KLP_SIM_HOME list %d %d %d %d", pageWidth / 2,
+          metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset +
+              puzzleRow * (GUI.getMenuRowHeight(renderer) + metrics.menuSpacing) + GUI.getMenuRowHeight(renderer) / 2,
+          pageWidth, pageHeight);
+#endif
+  GUI.drawButtonMenu(\n''')
     p = "src/components/CoverGridHomeUi.h"
     replace(root,p,"std::array<freeink::ui::TabItem, 5>","std::array<freeink::ui::TabItem, 6>")
     p = "src/components/CoverGridHomeUi.cpp"
+    replace(root,p,"#include <I18n.h>","#include <I18n.h>\n#include <Logging.h>")
     replace(root,p,"TransferIcon, Settings2Icon","TransferIcon, nullptr, Settings2Icon")
     replace(root,p,"for (int i = 0; i < 5; ++i)","for (int i = 0; i < 6; ++i)")
     replace(root,p,"    const uint8_t* bitmap = icon == 2",'''    if (icon == 4) {
       const auto x = iconRect.x, y = iconRect.y, w = iconRect.width;
+#ifdef SIMULATOR
+      LOG_INF("KLP", "KLP_SIM_HOME grid %d %d %d %d", x+w/2, y+w/2,
+              self.renderer.getScreenWidth(), self.renderer.getScreenHeight());
+#endif
       self.renderer.drawRect(x+3,y+3,w-6,w-6);
       self.renderer.drawLine(x+w/2,y+3,x+w/2,y+w-4);
       self.renderer.drawLine(x+3,y+w/2,x+w-4,y+w/2);
