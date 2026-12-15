@@ -65,6 +65,7 @@ internal static class GameApi
                 ApiVersion = 2,
                 SchemaVersion = 1,
                 AdvancedFilters = true,
+                GalaxiesVariantFilter = true,
                 ExtraCollections = true,
                 ProgressSync = true,
                 CatalogOrdering = true,
@@ -90,10 +91,10 @@ internal static class GameApi
         api.MapGet("/puzzles", (GameCatalog catalog, string? game, int? width, int? height, string? difficulty, string? solvability,
             string? widthFilter, string? heightFilter, string? difficultyFilter, string? solvabilityFilter, string? sizeFilter,
             string? beforeId, string? tiling, string? tilingFilter, string? source, string? sourceFilter, int limit = 50, bool includeCollections = false,
-            bool unsolvedFirst = false, bool beforeSolved = false, string? order = null, string? orderCursor = null) =>
+            bool unsolvedFirst = false, bool beforeSolved = false, string? order = null, string? orderCursor = null, string? variant = null, string? variantFilter = null) =>
         {
             var filter = PuzzleFilter.Parse(game, width, height, difficulty, solvability,
-                widthFilter, heightFilter, difficultyFilter, solvabilityFilter, sizeFilter, tiling, tilingFilter, source, sourceFilter, includeCollections);
+                widthFilter, heightFilter, difficultyFilter, solvabilityFilter, sizeFilter, tiling, tilingFilter, source, sourceFilter, includeCollections, variant, variantFilter);
             if (filter is null || limit is < 1 or > 100)
                 return Server.BadRequest("Supply a supported game, valid filters, and a limit of 1–100.");
             PuzzleId? before = null;

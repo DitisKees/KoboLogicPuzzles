@@ -118,6 +118,80 @@ public sealed class GalaxiesTests
     }
 
     [Fact]
+    public async Task VariantFilterAppliesAcrossCatalogPagesAndQueueCache()
+    {
+        using var database = new TestDatabase();
+        using var source = TestData.Source(_ => throw new InvalidOperationException("Unexpected upstream request."));
+        await using var app = ApiTests.CreateApp(database, source);
+        var collection = app.Services.GetServices<IHostedService>().OfType<GalaxiesCollections>().Single();
+        var publisher = TestSource with { Source = "janko", Name = "Janko" };
+        var pictureIds = new HashSet<string>();
+        var classicIds = new HashSet<string>();
+        // Same layout and source, but different center colors. Do not equate picture with publisher.
+        foreach (var (left, right) in new[] { (true, false), (false, true), (false, false), (true, true) })
+        {
+            var board = new GalaxiesBoard(3, 2, [new(1, 2, left), new(4, 2, right)]);
+            var picture = left != right;
+            var id = PuzzleId.FromGalaxies(board.ContentHash()).Value;
+            Assert.True(collection.VerifyAndStore(board, publisher with { Picture = picture }, id, id,
+                "1", null, "xxx#x#x", default));
+            (picture ? pictureIds : classicIds).Add(id);
+        }
+
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        var capabilities = await http.GetFromJsonAsync<JsonElement>("/api/v2/capabilities");
+        Assert.True(capabilities.GetProperty("galaxiesVariantFilter").GetBoolean());
+        const string catalog = "/api/v2/puzzles?game=galaxies&source=janko&width=3&height=2";
+        var all = await http.GetFromJsonAsync<GameCatalogPage>(catalog);
+        Assert.Equal(4, all!.Puzzles.Count);
+        var classics = await http.GetFromJsonAsync<GameCatalogPage>(catalog + "&variant=classic");
+        Assert.True(classicIds.SetEquals(classics!.Puzzles.Select(p => p.Id)));
+        var both = await http.GetFromJsonAsync<GameCatalogPage>(catalog + "&variantFilter=picture,classic");
+        Assert.Equal(4, both!.Puzzles.Count);
+        foreach (var order in new[] { "newest", "oldest", "random", "balanced" })
+        {
+            var path = catalog + $"&variant=picture&limit=1&order={order}";
+            var first = (await http.GetFromJsonAsync<GameCatalogPage>(path))!;
+            Assert.NotNull(first.NextBeforeId);
+            Assert.NotNull(first.NextOrderCursor);
+            var second = (await http.GetFromJsonAsync<GameCatalogPage>(
+                path + $"&beforeId={first.NextBeforeId}&orderCursor={first.NextOrderCursor}"))!;
+            Assert.True(pictureIds.SetEquals(new[] { Assert.Single(first.Puzzles).Id, Assert.Single(second.Puzzles).Id }));
+            Assert.Null(second.NextBeforeId);
+        }
+
+        async Task<GameOfflineQueueResponse> Queue(string variant, string cached)
+        {
+            using var reply = await http.PostAsJsonAsync("/api/v2/offline-queue", new
+            {
+                game = "galaxies", targetCount = 2, source = "janko", width = 3, height = 2,
+                variant, cachedUnstartedPuzzleIds = new[] { cached },
+            });
+            reply.EnsureSuccessStatusCode();
+            return (await reply.Content.ReadFromJsonAsync<GameOfflineQueueResponse>())!;
+        }
+        var pictures = await Queue("picture", classicIds.First());
+        Assert.True(pictureIds.SetEquals(pictures.Puzzles.Select(p => p.Id)));
+        Assert.Equal(0, pictures.Remaining);
+        var cachedPicture = pictureIds.First();
+        var topUp = await Queue("picture", cachedPicture);
+        Assert.Equal(pictureIds.Single(id => id != cachedPicture), Assert.Single(topUp.Puzzles).Id);
+        Assert.Equal(0, topUp.Remaining);
+        Assert.True(classicIds.SetEquals((await Queue("classic", cachedPicture)).Puzzles.Select(p => p.Id)));
+
+        using var wrongGame = await http.GetAsync("/api/v2/puzzles?game=nonogram&variant=picture");
+        Assert.Equal(HttpStatusCode.BadRequest, wrongGame.StatusCode);
+        using var wrongVariant = await http.GetAsync(catalog + "&variant=invalid");
+        Assert.Equal(HttpStatusCode.BadRequest, wrongVariant.StatusCode);
+        using var conflicting = await http.PostAsJsonAsync("/api/v2/offline-queue", new
+        {
+            game = "galaxies", targetCount = 1, variant = "picture", variantFilter = "classic",
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, conflicting.StatusCode);
+    }
+
+    [Fact]
     public async Task StartupImportCatalogQueueAndRestoreHandleLargePictureBoards()
     {
         using var database = new TestDatabase();

@@ -111,6 +111,8 @@ Completed paths fill in the picture. A **1** paints itself. Use **Overview** to 
 
 ## Picture Galaxies
 
+Use **Game settings → Catalog and queue filters → Puzzle type** (or **Filters** in the server catalog) to choose Picture (black and white), Classic (single color), or Any. Picture puzzles have both black and white centers and reveal an image when solved. This filter applies to catalog browsing and future queue downloads; existing local puzzles remain playable. Update the server to use it.
+
 Open **Region partitioning → Galaxies**. Tap an internal edge or drag along grid lines in **Wall** mode to draw boundaries. **Open** marks an edge you intend to leave open. **Clear** erases edge marks. Each region must contain one whole center and match itself when turned 180°. Closed regions with solid centers shade in. Use **Pan** or two fingers to move, **−** and **+** to zoom, and **Overview** to jump across large boards. Once solved, Overview displays the finished picture. **Check** reports disagreements with the saved solution without revealing where they are.
 
 Closed white regions appear without outlines in **Overview**. Library progress shows the percentage of cells in valid closed regions, including regions with either color of center.

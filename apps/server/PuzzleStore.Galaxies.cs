@@ -84,6 +84,7 @@ public sealed partial class PuzzleStore
                 AND ($difficulty IS NULL OR p.difficulty IN (SELECT value FROM json_each($difficulty)))
                 AND ($solvability IS NULL OR p.solvability IN (SELECT value FROM json_each($solvability)))
                 AND ($source IS NULL OR p.source IN (SELECT value FROM json_each($source)))
+                AND ($picture IS NULL OR p.picture = $picture)
             """;
         command.Parameters.AddWithValue("$before", (object?)before?.Value ?? DBNull.Value);
         command.Parameters.AddWithValue("$unstarted", unstartedOnly);
@@ -94,6 +95,7 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$difficulty", FilterValues(filter.GalaxiesDifficulties));
         command.Parameters.AddWithValue("$solvability", FilterValues(filter.GalaxiesSolvabilities));
         command.Parameters.AddWithValue("$source", FilterValues(filter.Sources));
+        command.Parameters.AddWithValue("$picture", (object?)filter.GalaxiesPicture ?? DBNull.Value);
         command.Parameters.AddWithValue("$limit", limit);
         ApplyCatalogOrdering(command, filter, "p.catalog_rank DESC, p.id DESC");
         using var reader = command.ExecuteReader();

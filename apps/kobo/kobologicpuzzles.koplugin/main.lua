@@ -405,6 +405,7 @@ function LogicPuzzles:filterOptions(game, key)
         if key == "difficulty" then return Slitherlink.difficulties, Slitherlink.difficultyNames end
         if key == "tiling" then return Slitherlink.tilings, Slitherlink.tilingNames end
     end
+    if game == "galaxies" and key == "variant" then return Puzzle.galaxiesVariants, Puzzle.galaxiesVariantNames end
     if key == "source" then
         labels = {}
         if Puzzle.isImportedGrid(game) and game ~= "akari" and not Puzzle.isLogicGrid(game) then labels["puzzle-team"] = "Puzzle Team" end
@@ -489,10 +490,11 @@ function LogicPuzzles:filterSettings(game, onChange)
     local keys = game == "hashi" and { "size", "difficulty", "solvability", "source", "width", "height" }
         or game == "fill-a-pix" and { "width", "height", "source" }
         or game == "slitherlink" and { "tiling", "source", "width", "height", "difficulty" }
-        or (game == "nurikabe" or game == "galaxies" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game)) and { "source", "width", "height", "difficulty", "solvability" }
+        or game == "galaxies" and { "variant", "source", "width", "height", "difficulty", "solvability" }
+        or (game == "nurikabe" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game)) and { "source", "width", "height", "difficulty", "solvability" }
         or { "width", "difficulty", "height", "solvability", "source" }
     local titles = { size = "Grid size", width = "Width", height = "Height", difficulty = "Difficulty", solvability = "Solvability",
-        tiling = "Tiling", source = "Source" }
+        tiling = "Tiling", source = "Source", variant = "Puzzle type" }
     if game == "slitherlink" then titles.width, titles.height = "Nominal width", "Nominal height" end
     local choices = {}
     for _, key in ipairs(keys) do
@@ -914,6 +916,9 @@ function LogicPuzzles:browse(beforeId, beforeSolved, orderCursor)
         local order = Puzzle.order(filters)
         if order ~= "newest" and not games.catalogOrdering then
             return notice("Update the home server to use the selected puzzle order.")
+        end
+        if game == "galaxies" and filters.variant and not games.galaxiesVariantFilter then
+            return notice(Puzzle.galaxiesVariantFilterMessage)
         end
         local query, advanced = Puzzle.catalogQuery(game, filters)
         if games.catalogOrdering then query = query .. "&order=" .. order end

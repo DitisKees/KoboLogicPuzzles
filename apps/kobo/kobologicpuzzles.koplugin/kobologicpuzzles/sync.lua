@@ -222,6 +222,9 @@ local function topUp(store, request, game, result, games, metadataSession)
     if order ~= "newest" and not games.catalogOrdering then
         return nil, "Update the home server to use the selected puzzle order."
     end
+    if game == "galaxies" and filters.variant and not games.galaxiesVariantFilter then
+        return nil, Puzzle.galaxiesVariantFilterMessage
+    end
     local parameters, advanced = Puzzle.filterParameters(filters)
     if advanced and not games.advancedFilters then return nil, Puzzle.advancedFilterMessage end
 
