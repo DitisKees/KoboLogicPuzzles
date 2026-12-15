@@ -21,6 +21,7 @@ public sealed class PuzzleTeamTests
     [InlineData("nurikabe-daily", 2, 1, "1a")]
     [InlineData("galaxies-daily", 2, 1, "b")]
     [InlineData("tents-daily", 2, 1, "_a,0,1,1")]
+    [InlineData("tents-daily", 2, 1, "_a,-1,-1,-1")]
     [InlineData("battleships-daily", 6, 6, "2,2,2,0,2,2,5,0,3,0,2,0;624064f64b1i1b1f")]
     public async Task VerifiedPublisherBoardsAppearInCatalogAndOfflineQueue(string key, int width, int height, string task)
     {

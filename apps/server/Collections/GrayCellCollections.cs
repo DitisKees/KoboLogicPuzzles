@@ -123,8 +123,6 @@ internal static partial class GrayCellCollections
             if (point.Y >= grid.Y + grid.Height * grid.Dy && point.X >= grid.X && point.X < grid.X + grid.Width * grid.Dx)
                 columns[(point.X - grid.X) / grid.Dx] = value;
         }
-        if (rows.Any(value => value is null) || columns.Any(value => value is null))
-            throw new InvalidDataException("GrayCell placement totals are incomplete.");
         var givens = new string('.', grid.Area).ToCharArray();
         var fleet = Array.Empty<int>();
         string? solution = null;
@@ -164,7 +162,7 @@ internal static partial class GrayCellCollections
             solution = new string(Enumerable.Range(0, grid.Area).Select(cell => occupied.Contains(cell) ? '#' : 'x').ToArray());
         }
         return entry with { Givens = new string(givens), Fleet = fleet, Solution = solution,
-            RowTotals = rows.Select(value => value!.Value).ToArray(), ColumnTotals = columns.Select(value => value!.Value).ToArray() };
+            RowTotals = rows.Select(value => value ?? -1).ToArray(), ColumnTotals = columns.Select(value => value ?? -1).ToArray() };
     }
 
     private static HashSet<int> ShipMarks(Drawing drawing, Grid grid) =>

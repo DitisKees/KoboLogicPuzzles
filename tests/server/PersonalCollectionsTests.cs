@@ -87,6 +87,34 @@ public sealed class PersonalCollectionsTests
     }
 
     [Fact]
+    public async Task PuzzLinkTentsWithOmittedTotalsAreImportedAndRoundTrip()
+    {
+        const string editor = "https://puzz.link/p?tents/3/2/1g0g0gi4";
+        using var database = new TestDatabase();
+        using var source = TestData.Source(_ => throw new InvalidOperationException("Unexpected upstream request."));
+        await using var app = ApiTests.CreateApp(database, source);
+        var publisher = PersonalSource.All.Single(source => source.Slug == "logic-masters-de");
+        var entry = new PersonalPuzzle("tents", "partial-totals", "https://logic-masters.de/Raetselportal/",
+            "Partial totals", "Author", 3, 2, PuzzleUrl: editor);
+        var decoded = PuzzLinkCollection.Decode(entry, PuzzleGame.Tents);
+        Assert.Equal([-1, 0], decoded.RowTotals);
+        Assert.Equal([1, -1, 0], decoded.ColumnTotals);
+        Assert.Equal(".t....", decoded.Givens);
+        Assert.True(await app.Services.GetRequiredService<PersonalCollectionImporter>().ImportAsync(publisher, entry, default));
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        using var reply = await http.PostAsJsonAsync("/api/v2/offline-queue", new { game = "tents", source = publisher.Slug, targetCount = 1 });
+        reply.EnsureSuccessStatusCode();
+        var queue = (await reply.Content.ReadFromJsonAsync<GameOfflineQueueResponse>())!;
+        var puzzle = Assert.IsType<Placement.TentsDefinition>(Assert.Single(queue.Puzzles));
+        Assert.Empty(puzzle.RowClues[0]);
+        Assert.Equal([0], puzzle.RowClues[1]);
+        Assert.Empty(puzzle.ColumnClues[1]);
+        Assert.Equal("#.xxxx", puzzle.Solution);
+        Assert.True(puzzle.ToBoard().IsSolved(puzzle.Solution!));
+    }
+
+    [Fact]
     public async Task GermanPageUsesPublisherBodyAndKeepsBothAuthors()
     {
         const string editor = "https://puzz.link/p?nonogram/7/2/111g1h13l";

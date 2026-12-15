@@ -229,9 +229,9 @@ function Game:paintButtons(bb, frame, full)
     end
 end
 
-function Game.clueLabel(clues, index, slots, ellipsis, shift)
+function Game.clueLabel(clues, index, slots, ellipsis, shift, blankEmpty)
     shift = shift or 0
-    if #clues == 0 then return index == slots and "0" or nil end
+    if #clues == 0 then return not blankEmpty and index == slots and "0" or nil end
     if index == 1 and ellipsis and #clues > slots + shift and (shift == 0 or slots > 2) then return "…" end
     if shift > 0 and index == slots and (slots > 2 or #clues <= shift) then return "…" end
     local clue = #clues + index - slots - shift
@@ -239,8 +239,8 @@ function Game.clueLabel(clues, index, slots, ellipsis, shift)
     return value and tostring(value), clue
 end
 
-local function paintClue(bb, face, region, clues, slot, slots, ellipsis, status, shift, palette)
-    local label, clue = Game.clueLabel(clues, slot, slots, ellipsis, shift)
+local function paintClue(bb, face, region, clues, slot, slots, ellipsis, status, shift, palette, blankEmpty)
+    local label, clue = Game.clueLabel(clues, slot, slots, ellipsis, shift, blankEmpty)
     if label then
         local done = status.complete or status[clue]
         if done and palette.regionColors then
@@ -300,7 +300,7 @@ function Game:paintRowClues(bb, row, y)
     else strip:fill(row==self.selectedRow and BB.COLOR_GRAY_D or BB.COLOR_WHITE) end
     for slot = 1, l.leftSlots do
         paintClue(strip, self.rowClueFace, rectangle((slot - 1) * l.step, 0, l.step, l.cell),
-            board.puzzle.rowClues[row], slot, l.leftSlots, l.leftEllipsis, status, l.leftShift, self.palette)
+            board.puzzle.rowClues[row], slot, l.leftSlots, l.leftEllipsis, status, l.leftShift, self.palette, self.blankEmptyClues)
     end
     if status.impossible then Drawing.rect(strip, strip:getWidth() - 4, 2, 3, l.cell - 4, self.palette.conflict) end
     bb:blitFrom(strip, l.pad, y)
@@ -315,7 +315,7 @@ function Game:paintColumnClues(bb, column, x)
     else strip:fill(column==self.selectedColumn and BB.COLOR_GRAY_D or BB.COLOR_WHITE) end
     for slot = 1, l.topSlots do
         paintClue(strip, self.columnClueFace, rectangle(0, (slot - 1) * l.step, l.cell, l.step),
-            board.puzzle.columnClues[column], slot, l.topSlots, l.topEllipsis, status, l.topShift, self.palette)
+            board.puzzle.columnClues[column], slot, l.topSlots, l.topEllipsis, status, l.topShift, self.palette, self.blankEmptyClues)
     end
     if status.impossible then Drawing.rect(strip, 2, strip:getHeight() - 4, l.cell - 4, 3, self.palette.conflict) end
     bb:blitFrom(strip, x, l.headerY)

@@ -79,6 +79,8 @@ end
 local PlacementGame = FillAPixGame:extend{
     defaultMode = "cycle",
     clueSample = "00",
+    -- An empty placement clue means no specified total, not zero.
+    blankEmptyClues = true,
     checkSolution = Game.checkSolution,
 }
 
@@ -232,7 +234,7 @@ function PlacementGame:showClues(row, col)
         lines[#lines + 1] = ("Column %d · %d"):format(col, board.puzzle.columnClues[col][1])
     end
     if self.tents then
-        lines[#lines + 1] = "Pair each tree with its own tent by a shared side. Tents cannot touch, even diagonally. Match the row and column totals."
+        lines[#lines + 1] = "Pair each tree with its own tent by a shared side. Tents cannot touch, even diagonally. Match any given row and column totals."
         UIManager:show(InfoMessage:new{ text = table.concat(lines, "\n\n") })
         return
     end

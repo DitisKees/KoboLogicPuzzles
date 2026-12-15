@@ -344,6 +344,7 @@ internal static class GrandGamesFormats
 
     private static int ReadTotal(char value) => value switch
     {
+        '.' => -1,
         >= '0' and <= '9' => value - '0',
         // The number-puzzles player uses single hexadecimal digits for large totals.
         >= 'a' and <= 'f' => value - 'a' + 10,

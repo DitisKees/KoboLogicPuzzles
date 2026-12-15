@@ -129,7 +129,8 @@ function GalaxiesGame:extendWall(position)
     local changes = {}
     for step = 0, samples do
         local edge = self:edgeAt(from.x + dx * step / samples, from.y + dy * step / samples, direction)
-        if edge and not motion.seen[edge] and self.board.state[edge] ~= motion.mark then
+        if edge and not motion.seen[edge] and self.board.state[edge] ~= motion.mark
+            and self.board:canMark(edge, motion.mark) then
             local change = { edge = edge, before = self.board.state[edge], after = motion.mark }
             motion.seen[edge] = true
             motion.changes[#motion.changes + 1] = change

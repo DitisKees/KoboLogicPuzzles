@@ -79,6 +79,22 @@ function Galaxies:edgeCells(index)
     return a, a + 1
 end
 
+-- A center on an edge (or at a grid intersection) belongs to every
+-- incident cell. An edge between two core cells of that same center
+-- cannot ever be a galaxy boundary. A center inside a cell blocks no edge.
+function Galaxies:canMark(edge, mark)
+    if not self.state[edge] then return false end
+    if mark ~= "#" then return true end
+    local a, b = self:edgeCells(edge)
+    local owner = self.core[a]
+    return owner == nil or owner ~= self.core[b]
+end
+
+function Galaxies:setMark(edge, mark)
+    if not self:canMark(edge, mark) then return end
+    return EdgeHistory.setMark(self, edge, mark)
+end
+
 function Galaxies:regions()
     if self.shade then return self.shade,self.closedOwners end
     local width, n = self.width, self.width * self.height

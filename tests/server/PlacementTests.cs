@@ -38,6 +38,42 @@ public sealed class PlacementTests
     }
 
     [Fact]
+    public void TentsCanOmitTotalsWithoutRelaxingItsRules()
+    {
+        var board = new PlacementBoard(PuzzleGame.Tents, 3, 2, [-1, 0], [1, -1, 0], ".t....", []);
+        var proof = Solve(board);
+        Assert.Equal(1, proof.Count);
+        Assert.Equal("#.xxxx", proof.Solution);
+        Assert.True(board.IsSolved(proof.Solution!));
+        Assert.False(board.IsSolved("x.#xxx")); // Printed zero and positive clues still matter.
+        Assert.False(board.IsSolved("x.xxxx"));
+
+        var noTotals = new PlacementBoard(PuzzleGame.Tents, 5, 1, [-1], [-1, -1, -1, -1, -1], "..t..", []);
+        Assert.True(noTotals.IsSolved("x#.xx"));
+        Assert.False(noTotals.IsSolved("x#.#x")); // Non-touching tents, but both belong to the same tree.
+        Assert.False(noTotals.IsSolved("xx.xx"));
+        Assert.Equal(2, Solve(noTotals).Count);
+        Assert.Equal(1, Solve(new PlacementBoard(PuzzleGame.Tents, 2, 1, [-1], [-1, -1], "t.", [])).Count);
+        Assert.Throws<InvalidDataException>(() => new PlacementBoard(PuzzleGame.Tents, 3, 2, [2, -1], [1, -1, 0], ".t....", []));
+        Assert.Throws<InvalidDataException>(() => new PlacementBoard(PuzzleGame.Tents, 3, 2, [-1, 0], [0, 0, 0], ".t....", []));
+        Assert.Throws<InvalidDataException>(() => new PlacementBoard(PuzzleGame.Tents, 3, 2, [-2, 0], [1, -1, 0], ".t....", []));
+    }
+
+    [Fact]
+    public void JankoTentsPreservesOmittedAndExplicitZeroTotals()
+    {
+        var url = new Uri("https://www.janko.at/Raetsel/Zeltlager/901.a.htm");
+        var explicitTotals = JankoTents.Replace("[solution]", "[rlabels]\n2 - 2\n[clabels]\n. 0 2\n[solution]");
+        var entry = Assert.IsType<PlacementImport>(PlacementCollections.ParseJanko(PuzzleGame.Tents, explicitTotals, url));
+        Assert.Equal([2, -1, 2], entry.Board.Rows);
+        Assert.Equal([-1, 0, 2], entry.Board.Columns);
+        Assert.Equal(1, Solve(entry.Board).Count);
+        var legacy = Assert.IsType<PlacementImport>(PlacementCollections.ParseJanko(PuzzleGame.Tents, JankoTents, url));
+        Assert.Equal([2, 0, 2], legacy.Board.Rows);
+        Assert.NotEqual(legacy.Board.Hash(), entry.Board.Hash());
+    }
+
+    [Fact]
     public void BattleshipsChecksFleetSegmentsAndEveryContactRule()
     {
         var board = Battleships();
@@ -86,10 +122,15 @@ public sealed class PlacementTests
                     givens[order[0]] = attempt % 2 == 0 ? 'o' : 'x';
                 var (rows, columns) = PlacementBoard.Totals(width, height, new(generator));
                 int[] fleet = game == PuzzleGame.Tents ? [] : attempt % 2 == 0 || count == 1 ? [count] : [count - 2, 1];
-                if (game == PuzzleGame.Battleships && attempt % 3 == 0)
+                if (attempt % 3 == 0)
                 {
                     rows[random.Next(height)] = -1;
                     columns[random.Next(width)] = -1;
+                    if (attempt % 9 == 0)
+                    {
+                        Array.Fill(rows, -1);
+                        Array.Fill(columns, -1);
+                    }
                 }
                 var board = new PlacementBoard(game, width, height, rows, columns, new(givens), fleet);
                 var marks = new char[area];
@@ -145,7 +186,7 @@ public sealed class PlacementTests
         var collections = app.Services.GetRequiredService<PlacementCollections>();
         foreach (var (game, html, path, partial) in new[]
         {
-            (PuzzleGame.Tents, JankoTents, "Zeltlager", "#........"),
+            (PuzzleGame.Tents, JankoTents.Replace("[solution]", "[rlabels]\n2 - 2\n[clabels]\n. 0 2\n[solution]"), "Zeltlager", "#........"),
             (PuzzleGame.Battleships, JankoShips, "Battleships", "#.x......"),
         })
         {
@@ -167,11 +208,18 @@ public sealed class PlacementTests
             Assert.True(summaryMetadata.GetProperty("unique").GetBoolean());
             var definition = await http.GetFromJsonAsync<JsonElement>($"/api/v2/puzzles/{summary.Id}");
             Assert.False(definition.TryGetProperty("solution", out _));
+            if (game == PuzzleGame.Tents)
+            {
+                Assert.Equal(0, definition.GetProperty("rowClues")[1].GetArrayLength());
+                Assert.Equal(0, definition.GetProperty("columnClues")[0].GetArrayLength());
+                Assert.Equal(0, definition.GetProperty("columnClues")[1][0].GetInt32());
+            }
 
             using var reply = await http.PostAsJsonAsync("/api/v2/offline-queue", new { game = slug, targetCount = 1, source = "janko" });
             reply.EnsureSuccessStatusCode();
             var queued = Assert.IsAssignableFrom<PlacementDefinition>(Assert.Single((await reply.Content.ReadFromJsonAsync<GameOfflineQueueResponse>())!.Puzzles));
             Assert.Equal(entry.Solution, queued.Solution);
+            Assert.Equal(entry.Board.Hash(), queued.ToBoard().Hash());
             Assert.True(queued.ToBoard().ValidMarks(partial));
             using var cachedReply = await http.PostAsJsonAsync("/api/v2/offline-queue",
                 new { game = slug, targetCount = 1, source = "janko", cachedUnstartedPuzzleIds = new[] { queued.Id } });
