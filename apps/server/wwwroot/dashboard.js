@@ -387,6 +387,21 @@ function catalogSources(catalog, gameFilter = "") {
     return [...groups.values()];
 }
 
+// Group each source/game entry so its arrival buttons can flow independently
+// of the name and solved/total value instead of shrinking the name column.
+function catalogBreakdownRow(name, solved, total, game, source) {
+    const row = element("div", "source-row");
+    row.append(element("dt", "", name),
+        element("dd", "source-count", `${number.format(solved)}/${number.format(total)}`));
+    const additions = arrivalCounts(game, source);
+    if (additions) {
+        const arrivals = element("dd", "source-arrivals");
+        arrivals.append(additions);
+        row.append(arrivals);
+    }
+    return row;
+}
+
 function renderCatalogSources(catalog) {
     const groups = catalogSources(catalog);
     groups.sort((a, b) => (state.catalogSort === "total" ? b.total - a.total : 0)
@@ -411,10 +426,7 @@ function renderCatalogSources(catalog) {
         summary.append(columns);
         const breakdown = element("dl", "sources catalog-source-breakdown");
         for (const row of [...source.games.values()].sort((a, b) => gameName(a.game).localeCompare(gameName(b.game)))) {
-            const value = element("dd", "", `${number.format(row.solved)}/${number.format(row.total)}`);
-            const additions = arrivalCounts(row.game, source.key);
-            if (additions) value.append(additions);
-            breakdown.append(element("dt", "", gameName(row.game)), value);
+            breakdown.append(catalogBreakdownRow(gameName(row.game), row.solved, row.total, row.game, source.key));
         }
         const additions = arrivalCounts("", source.key);
         if (additions) columns.append(additions);
@@ -447,11 +459,8 @@ function renderCatalog(catalog, linkAPix, importedGrids, contentKeyCounts) {
         if (sources.length > 0) {
             const breakdown = element("dl", "sources");
             for (const source of sources) {
-                const name = sourceName(source);
-                const value = element("dd", "", `${number.format(source.solved)}/${number.format(source.total)}`);
-                const additions = arrivalCounts(id, source.sourceKind + "/" + catalogPublisher(source.source, source.sourceKind));
-                if (additions) value.append(additions);
-                breakdown.append(element("dt", "", name), value);
+                breakdown.append(catalogBreakdownRow(sourceName(source), source.solved, source.total, id,
+                    source.sourceKind + "/" + catalogPublisher(source.source, source.sourceKind)));
             }
             card.append(breakdown);
         }

@@ -48,7 +48,7 @@ jobs:
         run: dotnet test KoboLogicPuzzles.slnx --configuration Release
 
       - name: Test the dashboard
-        run: node --test tests/server/dashboard.test.cjs
+        run: node --test tests/server/dashboard.test.cjs tests/server/dashboard.layout.test.cjs
 
       - name: Build the server image
         shell: bash
