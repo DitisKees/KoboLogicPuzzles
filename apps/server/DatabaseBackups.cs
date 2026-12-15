@@ -9,6 +9,7 @@ namespace KoboLogicPuzzles.Server;
 internal sealed class BackupOptions
 {
     public bool Enabled { get; set; }
+    public bool GroupWritable { get; set; }
     public string? Directory { get; set; }
     public string Schedule { get; set; } = "03:00";
     public string TimeZone { get; set; } = "UTC";
@@ -129,7 +130,7 @@ internal sealed class DatabaseBackups(BackupOptions options, IConfiguration conf
         return File.Exists(file) ? JsonSerializer.Deserialize<DatabaseBackupRun>(File.ReadAllText(file), Json) : null;
     }
 
-    private static void SaveRun(string path, string name, DatabaseBackupRun run)
+    private void SaveRun(string path, string name, DatabaseBackupRun run)
     {
         var temp = Path.Combine(path, "." + Guid.NewGuid().ToString("N") + ".json.tmp");
         try
@@ -139,9 +140,20 @@ internal sealed class DatabaseBackups(BackupOptions options, IConfiguration conf
                 JsonSerializer.Serialize(stream, run, Json);
                 stream.Flush(flushToDisk: true);
             }
+            ApplySharedPermissions(temp);
             File.Move(temp, Path.Combine(path, name), overwrite: true);
         }
         finally { File.Delete(temp); }
+    }
+
+    // The operator controls the group through the destination's setgid directory.
+    // Keep partial databases private until verified; publish group-writable files
+    // only when explicitly requested. Do not rely on the process umask.
+    private void ApplySharedPermissions(string path)
+    {
+        if (options.GroupWritable && !OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                UnixFileMode.GroupRead | UnixFileMode.GroupWrite);
     }
 
     private void Record(string? path, DatabaseBackupRun run)
@@ -246,6 +258,7 @@ internal sealed class DatabaseBackups(BackupOptions options, IConfiguration conf
                 file.Flush(flushToDisk: true);
             if (File.Exists(temp + "-wal") || File.Exists(temp + "-shm") || File.Exists(temp + "-journal"))
                 throw new IOException("Backup is not a standalone database.");
+            ApplySharedPermissions(temp);
             File.Move(temp, Path.Combine(path, basename));
             temp = null;
 

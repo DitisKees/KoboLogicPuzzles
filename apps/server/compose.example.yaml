@@ -15,6 +15,7 @@ services:
       # Optional online database backups; see DATABASE-BACKUPS.md.
       # Backup__Directory: "/backups"
       # Backup__Enabled: "true"
+      # Backup__GroupWritable: "false" # Opt-in: use a trusted shared group and setgid destination.
       # Backup__Schedule: "03:00"
       # Backup__TimeZone: "Europe/Amsterdam"
       # Backup__Retention__Daily: "7"
