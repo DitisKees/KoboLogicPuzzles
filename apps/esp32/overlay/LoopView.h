@@ -43,6 +43,7 @@ struct LoopViewport {
   static constexpr int maxZoom=7;
   double width=1,height=1,edgeSize=1,cx=0,cy=0;
   int zoom=0;
+  LoopViewport(double w,double h,double step):width(w),height(h),edgeSize(step),cx(w/2),cy(h/2) {}
   explicit LoopViewport(const LoopGraph& g) {
     std::vector<double> lengths;lengths.reserve(g.edges.size());
     for(auto p:g.vertices){width=std::max(width,static_cast<double>(p.x));height=std::max(height,static_cast<double>(p.y));}

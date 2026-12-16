@@ -2,6 +2,7 @@
 #include "GridMarks.h"
 #include "Hashi.h"
 #include "Loop.h"
+#include "Galaxies.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -102,9 +103,11 @@ struct FillDefinition {
   std::vector<Runs> rowClues{},columnClues{};
   std::string originalTitle{},metadataFingerprint{};
   int difficultyQuarter=0,solvability=0;
-  std::string hashiDifficulty{},hashiSolvability{};
+  std::string namedDifficulty{},namedSolvability{};
   LoopGraph loop{};
   std::string loopTiling{},loopDifficulty{};
+  GalaxyGraph galaxy{};
+  bool galaxies() const {return game=="galaxies";}
   bool slitherlink() const {return game=="slitherlink";}
   bool hashi() const {return game=="hashi";}
   HashiGraph hashiGraph() const {HashiGraph g;g.build(width,height,clues);return g;}
@@ -112,6 +115,7 @@ struct FillDefinition {
   bool valid() const {
     if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
     if(solvability<0 || solvability>6) return false;
+    if(galaxies()) return validDimensions(width,height) && galaxy.width==width && galaxy.height==height && galaxy.valid() && (solution.empty() || galaxy.validSolution(solution));
     if(slitherlink()) return validDimensions(width,height) && validLoopTiling(loopTiling) && loop.valid() && (solution.empty() || loop.validSolution(solution));
     if(hashi()) {
       HashiGraph g;return rowClues.empty() && columnClues.empty() && g.build(width,height,clues) && g.validSolution(solution);

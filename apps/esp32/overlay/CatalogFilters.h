@@ -5,9 +5,9 @@
 #include <cstdlib>
 
 namespace klp {
-inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram" || game=="hashi" || game=="slitherlink";}
-inline const char* gameName(const std::string& game) {return game=="slitherlink"?"Slitherlink":game=="hashi"?"Hashi":game=="nonogram"?"Nonogram":"Fill-a-Pix";}
-inline constexpr std::array<const char*,4> games={"fill-a-pix","nonogram","hashi","slitherlink"};
+inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram" || game=="hashi" || game=="slitherlink" || game=="galaxies";}
+inline const char* gameName(const std::string& game) {return game=="galaxies"?"Galaxies":game=="slitherlink"?"Slitherlink":game=="hashi"?"Hashi":game=="nonogram"?"Nonogram":"Fill-a-Pix";}
+inline constexpr std::array<const char*,5> games={"fill-a-pix","nonogram","hashi","slitherlink","galaxies"};
 inline bool validOrder(const std::string& value) {
   return value=="newest" || value=="oldest" || value=="random" || value=="balanced";
 }
@@ -62,7 +62,7 @@ inline bool normalizeFilter(FilterField field,std::string input,std::string& res
   return result.size()<=512;
 }
 inline bool normalizeGameFilter(const std::string& game,FilterField field,std::string input,std::string& result) {
-  if((game!="hashi" && game!="slitherlink") || (field!=FilterField::Difficulty && field!=FilterField::Solvability))
+  if((game!="hashi" && game!="slitherlink" && game!="galaxies") || (field!=FilterField::Difficulty && field!=FilterField::Solvability))
     return normalizeFilter(field,input,result);
   if(input.size()>512) return false;
   input=trim(input);result.clear();
@@ -87,9 +87,11 @@ inline bool normalizeGameFilter(const std::string& game,FilterField field,std::s
 struct CatalogFilters {
   std::array<std::string,5> values{};
   std::string order="newest";
+  std::string variant; // Galaxies: empty, picture, or classic.
   int queue=0;  // Opt in, never silently consume scarce SD/library capacity.
   bool valid(const std::string& game) const {
     if(!supportedGame(game) || !validOrder(order) || queue<0 || queue>20) return false;
+    if(!variant.empty() && (game!="galaxies" || (variant!="picture" && variant!="classic"))) return false;
     if(game=="fill-a-pix" && (!values[2].empty() || !values[3].empty())) return false;
     for(size_t i=0;i<values.size();++i) {
       std::string normalized;
@@ -103,9 +105,9 @@ struct CatalogFilters {
   }
 };
 struct Preferences {
-  CatalogFilters fill,nonogram,hashi,slitherlink;
+  CatalogFilters fill,nonogram,hashi,slitherlink,galaxies;
   bool hideSolved=false;
-  CatalogFilters& forGame(const std::string& game) {return game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
-  const CatalogFilters& forGame(const std::string& game) const {return game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
+  CatalogFilters& forGame(const std::string& game) {return game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
+  const CatalogFilters& forGame(const std::string& game) const {return game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
 };
 }

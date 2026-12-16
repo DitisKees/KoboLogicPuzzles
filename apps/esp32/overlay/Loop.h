@@ -154,16 +154,16 @@ struct LoopGraph {
     *this=std::move(g);return true;
   }
 };
-class LoopBoard {
+template<class Graph> class EdgeBoard {
   std::vector<std::string> history;
   size_t cursor=0,capacity=2;
  public:
-  const LoopGraph& graph;
+  const Graph& graph;
   std::string marks;
-  LoopGraph::State state;
-  explicit LoopBoard(const LoopGraph& g,std::string initial):graph(g),marks(std::move(initial)) {
+  typename Graph::State state;
+  explicit EdgeBoard(const Graph& g,std::string initial):graph(g),marks(std::move(initial)) {
     if(!graph.validMarks(marks)) marks=graph.blank();
-    capacity=std::max<size_t>(2,std::min<size_t>(101,18000/std::max<size_t>(1,graph.edges.size())));
+    capacity=std::max<size_t>(2,std::min<size_t>(101,18000/std::max<size_t>(1,marks.size())));
     history.push_back(marks);state=graph.analyze(marks);
   }
   bool canUndo() const{return cursor>0;}
@@ -181,4 +181,5 @@ class LoopBoard {
     return -1;
   }
 };
+using LoopBoard=EdgeBoard<LoopGraph>;
 }

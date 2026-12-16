@@ -7,6 +7,7 @@
 
 #include "../overlay/PuzzleUi.h"
 #include "../overlay/LoopView.h"
+#include "../overlay/GalaxiesView.h"
 
 void testGrid() {
   using namespace klp;
@@ -396,7 +397,47 @@ void testLargeLoop() {
   assert(zoom.clip(a,b)&&b.x<region.x+region.w&&b.y<region.y+region.h);
   auto p=zoom.screen({0,5});assert(zoom.hit(g,{static_cast<int>(std::lround(p.x)),static_cast<int>(std::lround(p.y))},6)==0);
 }
+void testGalaxies() {
+  using namespace klp;
+  GalaxyGraph g{3,2,{{2,1,true},{5,2,false},{2,3,false}},true};
+  assert(g.valid()&&g.edgeCount()==7&&g.horizontal(1,1)==1&&g.vertical(0,1)==3&&g.vertical(1,2)==6);
+  auto core=g.coreOwners();
+  assert(!g.canMark(2,'#',core)&&!g.canMark(3,'#',core)&&!g.canMark(5,'#',core));
+  assert(g.canMark(2,'x',core)&&g.canMark(4,'#',core));
+  assert(!g.analyze(".......").complete);
+  auto s=g.analyze("##xx#.#");
+  assert(s.complete&&s.closedCells==6&&s.color[0]==2&&s.color[1]==2&&s.color[2]==1);
+  assert(g.validSolution("##xx#x#")&&!g.validSolution("##xx#.#"));
+  assert(g.validMarks("..#....")&&!g.validMarks("..#....",true)); // legacy sync can carry blocked walls
+  assert(g.analyze("..#....").blockedWalls==1);
+  assert(!g.analyze("##xx..#").complete);
+  EdgeBoard<GalaxyGraph> board(g,"#......");
+  assert(board.replace("##xx#.#")&&board.state.complete&&board.undo()&&!board.state.complete&&board.redo());
+  auto checkpoint=board.marks;assert(board.replace(g.blank())&&board.replace(checkpoint)&&board.state.complete);
+  GalaxyGraph restored;assert(restored.restore(3,2,true,g.compact())&&restored.validSolution("##xx#x#"));
+  assert(!restored.restore(3,2,true,g.compact()+"x"));
+  GalaxyGraph invalid=g;invalid.centers.push_back({3,3,false});assert(!invalid.valid()); // overlapping center
+  GalaxyGraph corner{2,2,{{2,2,false}},false};assert(corner.valid()&&corner.validSolution("xxxx"));
+  for(int i=0;i<4;++i)assert(!corner.canMark(i,'#',corner.coreOwners()));
+  GalaxyGraph single{1,2,{{1,2,false}},false};assert(single.valid()&&single.validSolution("x"));
+  GalaxyGraph two{1,1,{{1,1,true}},false};assert(two.valid()&&two.validSolution(""));
+  GalaxyGraph big;big.width=big.height=50;big.picture=true;
+  for(int y=0;y<50;++y)for(int x=0;x<50;++x)big.centers.push_back({2*x+1,2*y+1,(x+y)%2==0});
+  assert(big.valid()&&big.edgeCount()==4900&&big.validSolution(std::string(4900,'#')));
+  assert(restored.restore(50,50,true,big.compact())&&restored.valid());
+  LoopViewport view(6,4,2);Rect r{8,56,536,627};auto v=view.view(r);
+  auto p=v.screen({3,2});
+  assert(galaxyHit(g,v,{static_cast<int>(std::lround(p.x)),static_cast<int>(std::lround(p.y))})==1);
+  p=v.screen({2,2});assert(galaxyHit(g,v,{static_cast<int>(std::lround(p.x)),static_cast<int>(std::lround(p.y))})<0);
+  FillDefinition d;d.width=3;d.height=2;d.game="galaxies";d.galaxy=g;d.id=d.key="galaxies-"+std::string(64,'a');d.solution="##xx#x#";
+  assert(d.valid()&&identityMatches(d.id,d.key,d.game)&&blankMarks(d)==".......");
+  SavedBoard saved{d,"http://localhost",g.blank(),"","",false,false,false};
+  assert(saved.valid()&&applyPull(saved,{"##xx#.#",std::string(32,'a'),true,true})&&saved.completed);
+  CatalogFilters f;f.variant="picture";f.values[2]="hard,expert";f.values[3]="basic_logic,advanced_logic";
+  assert(f.valid("galaxies")&&!f.valid("hashi"));f.variant="bad";assert(!f.valid("galaxies"));
+}
 int main() {
+  testGalaxies();
   testLargeLoop();
   testLibrary();
   testHashi();
@@ -425,5 +466,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, save/restore, geometry, OTA manifest tests passed\n";
 }

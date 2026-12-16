@@ -826,6 +826,120 @@ def phase_six(binary, out, sd):
         http.shutdown();http.server_close()
     print("Slitherlink: triangular geometry, touch/drag/undo, exclusions, trace, overview, sync, queue and restore passed")
 
+def phase_seven(binary, out, sd):
+    """Galaxies picture filter, center safety, region shading and cross-device sync."""
+    out.mkdir(parents=True)
+    root=sd/".crosspoint/klp";root.mkdir(parents=True)
+    (sd/".crosspoint/settings.json").write_text(json.dumps({"uiTheme":1,"pluginsEnabled":0}))
+    ids=["galaxies-"+f"{i:064x}" for i in range(1,4)]
+    keys={ident:ident for ident in ids}
+    def definition(ident):
+        return {"id":ident,"progressKey":keys[ident],"game":"galaxies","schemaVersion":1,"title":"Galaxy picture",
+                "width":3,"height":2,"centers":[{"x":2,"y":1,"black":True},{"x":5,"y":2,"black":False},{"x":2,"y":3,"black":False}],
+                "solution":"##xx#x#","metadata":{"picture":True,"source":"pictures","sourceName":"Pictures","difficulty":"hard","solvability":"basic_logic"}}
+    def progress(ident,marks,revision,completed=False):
+        return {"puzzleId":ident,"schemaVersion":1,"marks":marks,"completed":completed,"revision":f"{revision:032x}"}
+    remote={ids[0]:progress(ids[0],"#......",1),ids[2]:progress(ids[2],"..x....",2)}
+    counts={"upload":0,"queue":0};errors=[];variants=[]
+    filters={"widthFilter":"3","heightFilter":"2","difficultyFilter":"hard","solvabilityFilter":"basic_logic","sourceFilter":"pictures","order":"oldest"}
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*_): pass
+        def respond(self,obj,status=200):
+            raw=json.dumps(obj).encode();self.send_response(status);self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(raw)));self.end_headers();self.wfile.write(raw)
+        def do_GET(self):
+            path=urlparse(self.path)
+            if path.path=="/api/v2/puzzles":
+                q=parse_qs(path.query)
+                if q.get("game")!=["galaxies"]:return self.respond({"puzzles":[],"nextBeforeId":None})
+                expected={k:[v] for k,v in filters.items()}
+                variants.append(q.get("variant",[""])[0])
+                if any(q.get(k)!=v for k,v in expected.items()) or "tilingFilter" in q:errors.append(f"Galaxy filters: {q}")
+                return self.respond({"puzzles":[dict(definition(ids[0]),status="started")],"nextBeforeId":None})
+            if path.path=="/api/v2/progress":
+                return self.respond({"boards":[{"puzzleId":i,"progressKey":keys[i],"revision":p["revision"]} for i,p in remote.items()]})
+            if path.path.startswith("/api/v2/puzzles/"):return self.respond(definition(path.path.rsplit("/",1)[1]))
+            return self.respond({},404)
+        def do_POST(self):
+            data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path=="/api/v2/puzzles/metadata":
+                return self.respond({"records":{i:{"status":"changed","fingerprint":"c"*64,"metadata":{"difficulty":"expert","solvability":"advanced_logic"}} for i in data["versions"]}})
+            if self.path=="/api/v2/offline-queue":
+                counts["queue"]+=1
+                if any(data.get(k)!=v for k,v in dict(filters,game="galaxies",variant="picture").items()):errors.append(f"Galaxy queue filters: {data}")
+                if ids[0] not in data["excludedPuzzleIds"]:errors.append("Started galaxy not excluded")
+                return self.respond({"puzzles":[definition(ids[1])],"remaining":0})
+            b=data["boards"][0];ident=b["puzzleId"]
+            if self.path=="/api/v2/progress/read":
+                return self.respond({"boards":[{"puzzleId":ident,"progressKey":keys[ident],"progress":remote.get(ident)}]})
+            if self.path=="/api/v2/progress":
+                counts["upload"]+=1
+                if b["marks"]!="##xx#.#" or b["baseRevision"]!=remote[ident]["revision"] or not b["completed"]:errors.append(f"Galaxy upload: {b}")
+                remote[ident]=progress(ident,b["marks"],3,True)
+                return self.respond({"boards":[{"puzzleId":ident,"progressKey":keys[ident],"revision":remote[ident]["revision"],"status":"saved"}]})
+            return self.respond({},404)
+    http=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+    Thread(target=http.serve_forever,daemon=True).start()
+    try:
+        (root/"server.json").write_text(json.dumps({"version":1,"origin":f"http://127.0.0.1:{http.server_port}","token":""}))
+        (root/"preferences.json").write_text(json.dumps({"version":1,"hideSolved":False,
+            "fill-a-pix":{"order":"newest","queue":0},"nonogram":{"order":"newest","queue":0},"hashi":{"order":"newest","queue":0},
+            "slitherlink":{"order":"newest","queue":0},"galaxies":dict(filters,queue=1)}))
+        log=run(binary,sd,out,"0:WAIT:KLP_SIM_HOME list;350:QUIT","home")
+        hx,hy=map(int,re.search(HOME,log).groups()[1:3])
+        start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}"]
+        def sequence(name,actions):
+            run(binary,sd,out,";".join(start+actions+["600:QUIT"]),name)
+            assert not errors,errors
+        sequence("play",[
+            "500:WAIT:KLP_SIM_LIBRARY 0 0 0 0","500:TAP:276,50","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0",
+            "500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0","500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0",
+            "500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0","500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 1 0",
+            "500:TAP:400,142","500:WAIT:KLP_SIM_LIBRARY 5 0 1 0",
+            "500:TAP:276,142","500:WAIT:KLP_SIM_LIBRARY 5 0 0 0","350:SHOT:picture-filter.bmp",
+            "500:TAP:445,718","750:WAIT:KLP_SIM_LIBRARY 1 0 1 0",
+            "500:TAP:276,209","750:WAIT:KLP_SIM_LIBRARY 2 1 1 0",
+            "500:TAP:276,261",r"500:WAIT:KLP_SIM_GALAXY #\.\.\.\.\.\. 0 0","350:SHOT:started.bmp",
+            "500:TAP:276,369",r"500:WAIT:KLP_SIM_GALAXY ##\.\.\.\.\. 0 0",
+            "500:TAP:189,282",r"500:WAIT:KLP_SIM_GALAXY ##\.\.\.\.\. 0 0","350:SHOT:blocked-center.bmp",
+            "500:TAP:108,736","500:WAIT:KLP_SIM_GALAXY_UI 1 -1 0 0",
+            "500:TAP:451,369",r"500:WAIT:KLP_SIM_GALAXY ##x\.\.\.\. 0 0",
+            "500:TAP:189,282",r"500:WAIT:KLP_SIM_GALAXY ##xx\.\.\. 0 0",
+            "500:TAP:377,736",r"500:WAIT:KLP_SIM_GALAXY ##x\.\.\.\. 0 0",
+            "500:TAP:189,282",r"500:WAIT:KLP_SIM_GALAXY ##xx\.\.\. 0 0",
+            "500:TAP:41,736","500:WAIT:KLP_SIM_GALAXY_UI 0 -1 0 0",
+            "500:SWIPE:363,282,363,456,750",r"1400:WAIT:KLP_SIM_GALAXY ##xx#\.# 6 1","350:SHOT:completed.bmp",
+            "500:TAP:242,736","500:WAIT:KLP_SIM_GALAXY_UI 3 -1 0 0",
+            "500:TAP:101,282","500:WAIT:KLP_SIM_GALAXY_UI 3 0 0 0","350:SHOT:region.bmp",
+            "500:TAP:512,736","500:WAIT:KLP_SIM_GALAXY_UI 3 0 1 0",
+            "500:TAP:400,30","500:WAIT:KLP_SIM_GALAXY_UI 3 0 1 1","350:SHOT:picture.bmp",
+            "500:TAP:276,369","500:WAIT:KLP_SIM_GALAXY_UI 3 0 1 0",
+            "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
+        ])
+        for name in ("picture-filter","started","blocked-center","completed","region","picture"):screenshot(out,name)
+        assert variants==["","picture"],variants
+        saved=root/(ids[0]+".json")
+        assert json.loads(saved.read_text())["marks"]=="##xx#.#"
+        assert json.loads(saved.read_text())["completed"]
+        assert json.loads((root/"preferences.json").read_text())["galaxies"]["variant"]=="picture"
+        sequence("sync",[
+            "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,209","500:WAIT:KLP_SIM_LIBRARY 2 1 0 0",
+            "500:TAP:276,326","750:WAIT:KLP_SIM_LIBRARY 2 1 0 0","500:TAP:85,50",
+            "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,718","750:WAIT:KLP_SIM_LIBRARY 0 2 0 0",
+        ])
+        assert counts=={"upload":1,"queue":1},counts
+        record=json.loads(saved.read_text())
+        assert not record["dirty"] and record["revision"]==f"{3:032x}" and record["namedDifficulty"]=="expert"
+        assert json.loads((root/(ids[1]+".json")).read_text())["marks"]=="......."
+        sequence("restore",[
+            "500:WAIT:KLP_SIM_LIBRARY 0 2 0 0","500:TAP:445,50","500:WAIT:KLP_SIM_LIBRARY 3 2 0 0",
+            "500:TAP:276,391","750:WAIT:KLP_SIM_LIBRARY 3 3 0 0",
+        ])
+        assert json.loads((root/(ids[2]+".json")).read_text())["marks"]=="..x...."
+    finally:
+        http.shutdown();http.server_close()
+    print("Galaxies: picture filter, center wall prevention, region completion, touch, picture overview, sync, queue and restore passed")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -841,5 +955,6 @@ def main():
         mixed_nonogram(binary, artifacts / "mixed", Path(temp) / "mixed")
         phase_five(binary, artifacts / "phase5", Path(temp) / "phase5")
         phase_six(binary, artifacts / "phase6", Path(temp) / "phase6")
+        phase_seven(binary, artifacts / "phase7", Path(temp) / "phase7")
 if __name__ == "__main__":
     main()
