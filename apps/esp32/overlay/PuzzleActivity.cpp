@@ -23,6 +23,8 @@ const char* label(Action action, bool overview) {
     case Action::Plus: return "+";
     case Action::Clue: return "Clue";
     case Action::Check: return "Check";
+    case Action::Tools: return "Tools";
+    case Action::Fit: return "Fit grid";
     default: return "";
   }
 }
@@ -45,19 +47,23 @@ void text(const GfxRenderer& g, Rect r, const char* value, bool black=true,
 }
 // The smallest zoom can be smaller than the reader's smallest font. Keep
 // single-digit clues readable instead of silently dropping them.
-void clueDigit(const GfxRenderer& g, Rect r, int digit, bool black) {
-  const char value[]={static_cast<char>('0'+digit),0};
+void clueDigit(const GfxRenderer& g, Rect r, int value, bool black) {
+  const auto number=std::to_string(value);
   const int font=r.w>=30 ? UI_10_FONT_ID : SMALL_FONT_ID;
-  if (g.getLineHeight(font)<=r.h-4 && g.getTextWidth(font,value)<=r.w-4) {
-    text(g,r,value,black,font);
+  if (g.getLineHeight(font)<=r.h-2 && g.getTextWidth(font,number.c_str())<=r.w-2) {
+    text(g,r,number.c_str(),black,font);
     return;
   }
   constexpr uint16_t patterns[]={0x7b6f,0x2492,0x73e7,0x73cf,0x5bc9,0x79cf,0x79ef,0x7249,0x7bef,0x7bcf};
-  const int scale=std::max(1,std::min((r.w-4)/3,(r.h-4)/5));
-  const int left=r.x+(r.w-3*scale)/2, top=r.y+(r.h-5*scale)/2;
-  for (int y=0;y<5;++y) for (int x=0;x<3;++x)
-    if (patterns[digit] & (1u<<(14-y*3-x)))
-      g.fillRect(left+x*scale,top+y*scale,scale,scale,black);
+  const int digits=static_cast<int>(number.size()), units=4*digits-1;
+  const int scale=std::max(1,std::min((r.w-2)/units,(r.h-2)/5));
+  const int left=r.x+(r.w-units*scale)/2, top=r.y+(r.h-5*scale)/2;
+  for (int i=0;i<digits;++i) for (int y=0;y<5;++y) for (int x=0;x<3;++x)
+    if (patterns[number[i]-'0'] & (1u<<(14-y*3-x)))
+      g.fillRect(left+(i*4+x)*scale,top+y*scale,scale,scale,black);
+}
+void ellipsis(const GfxRenderer& g,Rect r) {
+  for (int x=-3;x<=3;x+=3) g.fillRect(r.center().x+x,r.center().y,2,2);
 }
 void button(const GfxRenderer& g, Rect r, const char* value, bool active=false, bool enabled=true) {
   if (active) g.fillRect(r.x,r.y,r.w,r.h);
@@ -124,17 +130,19 @@ void PuzzleActivity::onEnter() {
   if (Storage.readFileToString("KLP",basePath+".checkpoint",puzzle.cells+16,data))
     hasCheckpoint=puzzle.parse(data,checkpoint);
   data.clear();
+  bool restoredView=false;
   if (Storage.readFileToString("KLP",basePath+".view",64,data)) {
     int z,x,y;
     char extra;
     if (std::sscanf(data.c_str(),"KLP-VIEW-1\n%3d %3d %3d %c",&z,&x,&y,&extra)==3 &&
         z>=GridViewport::minZoom && z<=GridViewport::maxZoom &&
         puzzle.inBounds(x,y)) {
-      viewport.zoom=z; viewport.firstX=x; viewport.firstY=y;
+      viewport.zoom=z; viewport.firstX=x; viewport.firstY=y; restoredView=true;
     }
   }
-  viewport.clamp(boardArea(PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight())),
-                 puzzle.width,puzzle.height);
+  const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  if (!restoredView) viewport.zoom=fitZoom(layout,true);
+  viewport.clamp(boardArea(layout),puzzle.width,puzzle.height);
   requestUpdate();
 }
 void PuzzleActivity::onExit() {
@@ -188,6 +196,27 @@ bool PuzzleActivity::buttonEnabled(Action action) const {
   if (action==Action::Plus) return viewport.zoom<GridViewport::maxZoom;
   return true;
 }
+int PuzzleActivity::fitZoom(const PuzzleLayout& layout,bool preferReadable) const {
+  for (int z=0;z>=GridViewport::minZoom;--z) {
+    auto candidate=viewport;candidate.zoom=z;
+    const auto area=puzzle.definition.nonogram()?gutters(layout,z).grid(layout.board):layout.board;
+    const auto v=candidate.view(area,puzzle.width,puzzle.height);
+    if (v.columns==puzzle.width && v.rows==puzzle.height) return z;
+  }
+  // For a large board that cannot fit even at minimum detail zoom, start
+  // at normal readable zoom. Explicit Fit instead shows maximum detail area.
+  return preferReadable?0:GridViewport::minZoom;
+}
+void PuzzleActivity::setZoom(int next,const PuzzleLayout& layout) {
+  const auto before=viewport.view(boardArea(layout),puzzle.width,puzzle.height);
+  if (next!=viewport.zoom) {
+    const auto area=puzzle.definition.nonogram()?gutters(layout,next).grid(layout.board):layout.board;
+    viewport.zoomTo(next,before,area,puzzle.width,puzzle.height,selected);
+    viewDirty=true;
+  }
+  overview=false;
+  flush();
+}
 void PuzzleActivity::onAction(Action action,const PuzzleLayout& layout) {
   if (!buttonEnabled(action)) return;
   switch (action) {
@@ -201,10 +230,10 @@ void PuzzleActivity::onAction(Action action,const PuzzleLayout& layout) {
     case Action::Clue: dialog=Dialog::Clue; break;
     case Action::Check: dialog=Dialog::Check; break;
     case Action::Overview: overview=!overview; break;
+    case Action::Tools: dialog=Dialog::Tools; break;
+    case Action::Fit: setZoom(fitZoom(layout,false),layout); break;
     case Action::Minus: case Action::Plus:
-      overview=false;
-      viewDirty=viewport.changeZoom(action==Action::Plus?1:-1,boardArea(layout),puzzle.width,puzzle.height) || viewDirty;
-      flush();
+      setZoom(viewport.zoom+(action==Action::Plus?1:-1),layout);
       break;
     case Action::Undo: case Action::Redo: {
       const auto before=puzzle.marks;
@@ -224,9 +253,9 @@ void PuzzleActivity::onTap(Point p,const PuzzleLayout& layout) {
   if (!v.hit(p,cell)) {
     if(puzzle.definition.nonogram() && !overview) {
       // The visible clue gutters remain attached to their visible grid lines.
-      if(p.x>=layout.board.x && p.x<v.bounds.x && p.y>=v.bounds.y && p.y<v.bounds.y+v.bounds.h) {
+      if(p.x>=v.bounds.x-gutters(layout,viewport.zoom).left && p.x<v.bounds.x && p.y>=v.bounds.y && p.y<v.bounds.y+v.bounds.h) {
         selected={v.firstX,v.firstY+(p.y-v.bounds.y)/v.cell};dialog=Dialog::Clue;
-      } else if(p.y>=layout.board.y && p.y<v.bounds.y && p.x>=v.bounds.x && p.x<v.bounds.x+v.bounds.w) {
+      } else if(p.y>=v.bounds.y-gutters(layout,viewport.zoom).top && p.y<v.bounds.y && p.x>=v.bounds.x && p.x<v.bounds.x+v.bounds.w) {
         selected={v.firstX+(p.x-v.bounds.x)/v.cell,v.firstY};dialog=Dialog::Clue;
       }
     }
@@ -244,6 +273,16 @@ void PuzzleActivity::onTap(Point p,const PuzzleLayout& layout) {
   }
 }
 void PuzzleActivity::onDialogTap(Point p) {
+  if (dialog==Dialog::Tools) {
+    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+    if (m.close.contains(p)) dialog=Dialog::None;
+    for (const auto& b:m.buttons) if (b.box.contains(p) && buttonEnabled(b.action)) {
+      dialog=Dialog::None;
+      onAction(b.action,PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight()));
+      break;
+    }
+    return;
+  }
   const auto m=ModalLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
   int which=-1;
   for (int i=0;i<3;++i) if(m.buttons[i].contains(p)) which=i;
@@ -364,61 +403,52 @@ void PuzzleActivity::loop() {
   if (close) finish();
   else if (redraw) requestUpdate();
 }
+NonogramGutters PuzzleActivity::gutters(const PuzzleLayout& layout,int zoom) const {
+  return NonogramGutters::make(layout.board,zoom,puzzle.definition.rowClues,puzzle.definition.columnClues);
+}
 Rect PuzzleActivity::boardArea(const PuzzleLayout& layout,bool inOverview) const {
-  auto area=layout.board;
-  if(inOverview || !puzzle.definition.nonogram()) return area;
-  size_t longestRow=1,longestCol=1;
-  for(const auto& runs:puzzle.definition.rowClues) longestRow=std::max(longestRow,runs.size());
-  for(const auto& runs:puzzle.definition.columnClues) longestCol=std::max(longestCol,runs.size());
-  const int left=std::min(area.w/3,static_cast<int>(longestRow)*25+8);
-  const int top=std::min(area.h/3,static_cast<int>(longestCol)*20+8);
-  area.x+=left;area.w-=left;area.y+=top;area.h-=top;
-  return area;
+  return inOverview || !puzzle.definition.nonogram()?layout.board:gutters(layout,viewport.zoom).grid(layout.board);
 }
 void PuzzleActivity::renderNonogramClues(const GridView& v,const PuzzleLayout& layout) {
-  const auto area=boardArea(layout);
-  // Align last clues with the grid and show an ellipsis for overflow.
-  const int leftSlots=std::max(1,(area.x-layout.board.x-5)/25);
-  const int topSlots=std::max(1,(area.y-layout.board.y-5)/20);
-  auto draw=[&](Rect r,int value) {
-    auto number=std::to_string(value);
-    if(renderer.getTextWidth(SMALL_FONT_ID,number.c_str())<=r.w-2 &&
-       renderer.getLineHeight(SMALL_FONT_ID)<=r.h) text(renderer,r,number.c_str(),true,SMALL_FONT_ID);
-    else if(value<10) clueDigit(renderer,r,value,true);
-    else {
-      auto a=r,b=r;a.w=r.w/2;b.x+=a.w;b.w-=a.w;
-      clueDigit(renderer,a,value/10,true);clueDigit(renderer,b,value%10,true);
-    }
-  };
+  const auto g=gutters(layout,viewport.zoom);
+  // Clues retain their order and alignment while panning. A clipped list
+  // has an ellipsis and tapping any gutter opens the complete clue list.
   for(int y=v.firstY;y<v.firstY+v.rows;++y) {
     const auto cell=v.cellRect({v.firstX,y});
     const auto& runs=puzzle.definition.rowClues[y];
-    int count=static_cast<int>(runs.size());
-    const bool overflow=count>leftSlots;
-    int shown=std::min(count,leftSlots-(overflow?1:0));
-    if(runs.empty()) draw({v.bounds.x-25,cell.y,25,v.cell},0);
-    for(int i=0;i<shown;++i) draw({v.bounds.x-(shown-i)*25,cell.y,25,v.cell},runs[count-shown+i]);
-    if(overflow) text(renderer,{v.bounds.x-(shown+1)*25,cell.y,25,v.cell},"...",true,SMALL_FONT_ID);
+    const auto window=NonogramGutters::window(runs,g.left-3,g.pitch,[&](int n){return g.rowWidth(n);});
+    int x=v.bounds.x-3-window.used;
+    if(runs.empty()) clueDigit(renderer,{v.bounds.x-3-g.rowWidth(0),cell.y,g.rowWidth(0),v.cell},0,true);
+    if(window.overflow) {ellipsis(renderer,{x,cell.y,g.pitch,v.cell});x+=g.pitch;}
+    for(int i=window.first;i<static_cast<int>(runs.size());++i) {
+      const int w=g.rowWidth(runs[i]);
+      clueDigit(renderer,{x,cell.y,w,v.cell},runs[i],true);x+=w;
+    }
+    if (y%5==0) renderer.fillRect(v.bounds.x-g.left,cell.y,g.left,1);
+    else renderer.fillRectDither(v.bounds.x-g.left,cell.y,g.left,1,Color::LightGray);
     const auto state=puzzle.lineState(true,y);
     if(state==FillAPix::ClueState::Conflict)
-      renderer.drawRect(v.bounds.x-leftSlots*25,cell.y,leftSlots*25,v.cell,2);
+      renderer.drawRect(v.bounds.x-g.left,cell.y,g.left,v.cell,1);
     else if(state==FillAPix::ClueState::Satisfied)
-      renderer.fillRectDither(v.bounds.x-leftSlots*25,cell.y+v.cell-2,leftSlots*25,1,Color::LightGray);
+      renderer.fillRectDither(v.bounds.x-g.left,cell.y+v.cell-2,g.left,1,Color::LightGray);
   }
   for(int x=v.firstX;x<v.firstX+v.columns;++x) {
     const auto cell=v.cellRect({x,v.firstY});
     const auto& runs=puzzle.definition.columnClues[x];
-    int count=static_cast<int>(runs.size());
-    const bool overflow=count>topSlots;
-    int shown=std::min(count,topSlots-(overflow?1:0));
-    if(runs.empty()) draw({cell.x,v.bounds.y-20,v.cell,20},0);
-    for(int i=0;i<shown;++i) draw({cell.x,v.bounds.y-(shown-i)*20,v.cell,20},runs[count-shown+i]);
-    if(overflow) text(renderer,{cell.x,v.bounds.y-(shown+1)*20,v.cell,20},"...",true,SMALL_FONT_ID);
+    const auto window=NonogramGutters::window(runs,g.top-3,g.pitch,[&](int){return g.pitch;});
+    int y=v.bounds.y-3-window.used;
+    if(runs.empty()) clueDigit(renderer,{cell.x,v.bounds.y-3-g.pitch,v.cell,g.pitch},0,true);
+    if(window.overflow) {ellipsis(renderer,{cell.x,y,v.cell,g.pitch});y+=g.pitch;}
+    for(int i=window.first;i<static_cast<int>(runs.size());++i) {
+      clueDigit(renderer,{cell.x,y,v.cell,g.pitch},runs[i],true);y+=g.pitch;
+    }
+    if (x%5==0) renderer.fillRect(cell.x,v.bounds.y-g.top,1,g.top);
+    else renderer.fillRectDither(cell.x,v.bounds.y-g.top,1,g.top,Color::LightGray);
     const auto state=puzzle.lineState(false,x);
     if(state==FillAPix::ClueState::Conflict)
-      renderer.drawRect(cell.x,v.bounds.y-topSlots*20,v.cell,topSlots*20,2);
+      renderer.drawRect(cell.x,v.bounds.y-g.top,v.cell,g.top,1);
     else if(state==FillAPix::ClueState::Satisfied)
-      renderer.fillRectDither(cell.x+v.cell-2,v.bounds.y-topSlots*20,1,topSlots*20,Color::LightGray);
+      renderer.fillRectDither(cell.x+v.cell-2,v.bounds.y-g.top,1,g.top,Color::LightGray);
   }
 }
 void PuzzleActivity::renderGrid(const GridView& v) {
@@ -471,6 +501,18 @@ void PuzzleActivity::renderOverview(const GridView& v,const GridView& detail) {
   }
 }
 void PuzzleActivity::renderDialog() {
+  if (dialog==Dialog::Tools) {
+    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+    renderer.fillRect(m.box.x,m.box.y,m.box.w,m.box.h,false);
+    renderer.drawRect(m.box.x,m.box.y,m.box.w,m.box.h,2);
+    text(renderer,{m.box.x+12,m.box.y+4,m.box.w-24,30},"Puzzle tools",true,UI_10_FONT_ID,true);
+    for (const auto& b:m.buttons) button(renderer,b.box,label(b.action,overview),false,buttonEnabled(b.action));
+    button(renderer,m.close,"Close");
+#ifdef SIMULATOR
+    LOG_INF("KLP","KLP_SIM_TOOLS");
+#endif
+    return;
+  }
   const auto m=ModalLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
   renderer.fillRect(m.box.x,m.box.y,m.box.w,m.box.h,false);
   renderer.drawRect(m.box.x,m.box.y,m.box.w,m.box.h,2,true);
@@ -554,14 +596,15 @@ void PuzzleActivity::render(RenderLock&&) {
   const auto detail=viewport.view(boardArea(layout),puzzle.width,puzzle.height);
   const auto view=viewport.view(boardArea(layout,overview),puzzle.width,puzzle.height,overview);
   renderer.clearScreen();
-  std::string title=std::string(gameName(puzzle.definition.game))+" - "+puzzle.definition.title;
-  if(puzzle.solved()) title+=" - Solved";
-  while(title.size()>10 && renderer.getTextWidth(SMALL_FONT_ID,title.c_str())>layout.title.w-12) {
+  std::string title=puzzle.definition.title.empty()?gameName(puzzle.definition.game):puzzle.definition.title;
+  const bool truncated=renderer.getTextWidth(SMALL_FONT_ID,title.c_str())>layout.title.w-4;
+  while(!title.empty() && renderer.getTextWidth(SMALL_FONT_ID,(title+(truncated?"...":"")).c_str())>layout.title.w-4) {
     size_t n=title.size()-1;
     while(n>0 && (static_cast<unsigned char>(title[n])&0xc0)==0x80) --n;
     title.resize(n);
   }
-  text(renderer,layout.title,title.c_str(),true,UI_12_FONT_ID,true);
+  if(truncated) title+="...";
+  text(renderer,layout.title,title.c_str(),true,SMALL_FONT_ID);
   if (overview) renderOverview(view,detail);
   else {renderGrid(view);if(puzzle.definition.nonogram()) renderNonogramClues(view,layout);}
   char status[96];

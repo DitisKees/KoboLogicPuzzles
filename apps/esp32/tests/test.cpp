@@ -113,10 +113,34 @@ void testView() {
     assert(touch.move({35,10}) && touch.dragging);
     touch.reset(); assert(!touch.active);
   }
+  // The compact toolbar leaves 35% more board area on the A4.
+  const auto compact=PuzzleLayout::make(552,768);
+  assert(compact.board.w==536 && compact.board.h==627);
+  for (const auto& b:ToolsLayout::make(552,768).buttons)
+    assert(b.box.w>=44 && b.box.h>=44);
+  std::vector<std::vector<int>> runs(30,{1,2,1,1,1,1,1,1});
+  auto gutters=NonogramGutters::make(compact.board,-2,runs,runs);
+  assert(gutters.left==99 && gutters.top==99);
+  GridViewport dense;
+  dense.zoom=-2;
+  auto small=dense.view(gutters.grid(compact.board),30,30);
+  assert(small.cell==12 && small.columns==30 && small.rows==30);
+  auto window=NonogramGutters::window(runs[0],gutters.left-3,gutters.pitch,[&](int n){return gutters.rowWidth(n);});
+  assert(!window.overflow && window.first==0 && window.used==96);
+  std::vector<int> many(25,1);
+  window=NonogramGutters::window(many,100,gutters.pitch,[&](int n){return gutters.rowWidth(n);});
+  assert(window.overflow && window.first==18 && window.used==96);
+  std::vector<int> wide={12,1,10};
+  window=NonogramGutters::window(wide,48,12,[&](int n){return gutters.rowWidth(n);});
+  assert(!window.overflow && window.used==48);
+  dense.reveal(compact.board,50,50,{40,40});
+  const auto old=dense.view(compact.board,50,50);
+  dense.zoomTo(2,old,compact.board,50,50,{40,40});
+  assert(dense.view(compact.board,50,50).contains({40,40}));
   GridViewport large;
   const auto layout=PuzzleLayout::make(552,768);
   auto detail=large.view(layout.board,50,45);
-  assert(detail.cell>=26 && detail.columns<50 && detail.rows<45);
+  assert(detail.cell>=20 && detail.columns<50 && detail.rows<45);
   large.reveal(layout.board,50,45,{49,44});
   assert(large.view(layout.board,50,45).contains({49,44}));
   const auto full=large.view(layout.board,50,45,true);

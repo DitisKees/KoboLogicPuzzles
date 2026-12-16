@@ -55,22 +55,28 @@ def one_theme(binary, out, sd, theme, style):
 
     # Match the shared PuzzleLayout geometry, then require the actual view
     # logged by the firmware to agree. All actions hit the rendered controls.
-    margin, gap, bh = 28, 5, 44
-    bottom = height-margin-2*bh-gap
-    area_x, area_y = margin, margin+bh+gap+30+gap
+    margin, gap, bh = 8, 4, 48
+    bottom = height-margin-bh
+    area_x, area_y = margin, margin+44+gap
     area_w = width-2*margin
-    area_h = bottom-29-(margin+bh+gap)-30-2*gap
-    cell = min((area_w-2)//10,(area_h-2)//10)
+    area_h = bottom-25-gap-area_y
+    cell = min((area_w-2)//10,(area_h-2)//10,64)
     left = area_x+(area_w-10*cell)//2
     top = area_y+(area_h-10*cell)//2
     x, y = left+cell//2, top+cell//2
 
     def button(row, index):
-        n = 3 if row == 0 else 6
+        # Map previous test actions to the compact toolbar or the Tools menu.
+        mapping = {
+            (0,0): "52,30", (0,1): "tool:3", (0,2): f"{width-8-72-4-44},30",
+            (1,5): "tool:4", (2,1): "tool:0", (2,4): "tool:2", (2,5): "tool:1",
+        }
+        if (row,index) in mapping:
+            return mapping[row,index]
+        slot = index if row == 1 else {0:5,2:6,3:7}[index]
         span = area_w+gap
-        a, b = index*span//n, (index+1)*span//n-gap
-        yy = margin if row == 0 else bottom+(row-1)*(bh+gap)
-        return f"{margin+(a+b)//2},{yy+bh//2}"
+        a, b = slot*span//8, (slot+1)*span//8-gap
+        return f"{margin+(a+b)//2},{bottom+bh//2}"
 
     modal_w, modal_h = min(width-64,440), min(height-64,320)
     modal_y = (height-modal_h)//2
@@ -87,6 +93,14 @@ def one_theme(binary, out, sd, theme, style):
     open_puzzle = f"0:WAIT:KLP_SIM_HOME {style};500:TAP:{hx},{hy};500:WAIT:KLP_SIM_LIBRARY 0 0 0 0;500:TAP:{width//2},142"
     script = [open_puzzle, f"500:WAIT:{view(0,0,0,10,10,cell)}", "350:SHOT:empty.bmp"]
     def action(point, expected, duration=None):
+        if point.startswith("tool:"):
+            index=int(point.split(":")[1])
+            tool_w=min(width-24,440)
+            tool_x=(width-tool_w)//2
+            bw=(tool_w-32)//2
+            tool_y=(height-252)//2
+            script.extend([f"500:TAP:{width-8-36},30","500:WAIT:KLP_SIM_TOOLS"])
+            point=f"{tool_x+12+(index%2)*(bw+8)+bw//2},{tool_y+60+(index//2)*50}"
         suffix = "" if duration is None else f",{duration}"
         script.extend([f"500:TAP:{point}{suffix}", f"{max(500,(duration or 0)+200)}:WAIT:{expected}"])
     def swipe(x1,y1,x2,y2,expected):
@@ -131,8 +145,8 @@ def one_theme(binary, out, sd, theme, style):
         action(dialog(1),board("12",2))
 
         zoom_cell=cell*125//100
-        cols=(area_w-2)//zoom_cell
-        rows=(area_h-2)//zoom_cell
+        cols=min(10,(area_w-2)//zoom_cell)
+        rows=min(10,(area_h-2)//zoom_cell)
         action(button(2,3),view(1,0,0,cols,rows,zoom_cell))
         action(button(2,2),view(0,0,0,10,10,cell))
         action(button(2,3),view(1,0,0,cols,rows,zoom_cell))
@@ -258,9 +272,9 @@ def network_library(binary, out, sd):
             "500:WAIT:KLP_SIM_LIBRARY 0 0 0 0", "500:TAP:276,50",
             "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0", "350:SHOT:catalog.bmp",
             "500:TAP:276,209", "750:WAIT:KLP_SIM_LIBRARY 2 1 1 0",
-            play(), "500:SHOT:downloaded.bmp", "500:TAP:180,298",
+            play(), "500:SHOT:downloaded.bmp", "500:TAP:180,305",
             "500:WAIT:KLP_SIM_BOARD 10 1 0",
-            "500:TAP:109,50", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
+            "500:TAP:52,30", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
         ])
         board = json.loads(save.read_text())
         if board["marks"] != "#..........." or not board["dirty"] or not board["completed"] or board["title"] != "Small heart":
@@ -279,8 +293,8 @@ def network_library(binary, out, sd):
         # uploads against its old base, and must preserve both copies.
         state["revision"] += 1
         state["progress"].update(marks="....#.......", completed=False, revision=format(state["revision"], "032x"))
-        sequence("conflict", select + [play(), "500:TAP:180,298", "500:WAIT:KLP_SIM_BOARD 00 0 0",
-            "500:TAP:109,50", "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0", "500:TAP:276,209",
+        sequence("conflict", select + [play(), "500:TAP:180,305", "500:WAIT:KLP_SIM_BOARD 00 0 0",
+            "500:TAP:52,30", "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0", "500:TAP:276,209",
             "500:WAIT:KLP_SIM_DETAIL 1 0 0", "500:TAP:276,326", "900:WAIT:KLP_SIM_DETAIL 1 1 0",
             "350:SHOT:conflict.bmp"])
         board = json.loads(save.read_text())
@@ -441,8 +455,8 @@ def phase_four(binary, out, sd):
             "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0", "500:TAP:276,209",
             "750:WAIT:KLP_SIM_LIBRARY 2 1 1 0", "500:TAP:276,261",
             "500:WAIT:KLP_SIM_VIEW 0 0 0 4 3 64", "350:SHOT:nonogram.bmp",
-            "500:TAP:210,312", "500:WAIT:KLP_SIM_BOARD 10 1 0",
-            "500:TAP:109,50", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
+            "500:TAP:197,315", "500:WAIT:KLP_SIM_BOARD 10 1 0",
+            "500:TAP:52,30", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
         ])
         prefs = json.loads((root / "preferences.json").read_text())
         assert prefs["nonogram"]["sourceFilter"] == "webpbn" and prefs["fill-a-pix"]["widthFilter"] == "4"
@@ -473,6 +487,50 @@ def phase_four(binary, out, sd):
         http.server_close()
         thread.join(timeout=5)
 
+def dense_nonogram(binary, out, sd):
+    """Cover the small-screen layout with a dense 30x30 offline puzzle."""
+    out.mkdir(parents=True)
+    root=sd / ".crosspoint/klp"
+    root.mkdir(parents=True)
+    (sd / ".crosspoint/settings.json").write_text(json.dumps({"uiTheme":1,"pluginsEnabled":0}))
+    ident="nonogram-webpbn-999"
+    solution="".join("#" if (x+y)%4==0 else "." for y in range(30) for x in range(30))
+    def runs(line):
+        return [len(group) for group in line.split(".") if group]
+    saved=root / (ident+".json")
+    (root / "library-index.txt").write_text("KLP-INDEX-1\n"+ident+"\n")
+    saved.write_text(json.dumps({
+        "version":1,"id":ident,"key":"nonogram-collection-"+("f"*64),"title":"Dense 30 x 30",
+        "game":"nonogram","source":"WebPBN","origin":"http://localhost","width":30,"height":30,
+        "clues":"","solution":solution,"marks":"."*900,"revision":"","conflictRevision":"",
+        "dirty":False,"conflict":False,"completed":False,
+        "rowClues":[runs(solution[y*30:(y+1)*30]) for y in range(30)],
+        "columnClues":[runs(solution[x::30]) for x in range(30)],
+    }))
+    log=run(binary,sd,out,"0:WAIT:KLP_SIM_HOME list;350:QUIT","home")
+    hx,hy=map(int,re.search(HOME,log).groups()[1:3])
+    start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}",
+           "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,209",
+           "500:WAIT:KLP_SIM_LIBRARY 2 1 0 0","500:TAP:276,261"]
+    full="KLP_SIM_VIEW -2 0 0 30 30 12 145 239"
+    run(binary,sd,out,";".join(start+[
+        f"500:WAIT:{full}","350:SHOT:fit.bmp",
+        "500:TAP:151,245","500:WAIT:KLP_SIM_BOARD 10 1 0",
+        "500:TAP:130,245","500:WAIT:KLP_SIM_UI 0 0 1 -1",
+        "350:SHOT:dense-clues.bmp","500:TAP:276,512","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+        "500:TAP:512,736","500:WAIT:KLP_SIM_VIEW -1 0 0 27 30 15",
+        "350:SHOT:dense-zoom.bmp","500:TAP:309,736","500:WAIT:KLP_SIM_UI 4 0 0 -1",
+        "500:SWIPE:350,350,275,350,750","1100:WAIT:KLP_SIM_VIEW -1 3 0 27 30 15",
+        "500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS","350:SHOT:tools.bmp",
+        "500:TAP:382,418",f"500:WAIT:{full}",
+        "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","600:QUIT"
+    ]),"dense")
+    for name in ("fit","dense-clues","dense-zoom","tools"):
+        screenshot(out,name)
+    assert json.loads(saved.read_text())["marks"]=="#"+"."*899
+    run(binary,sd,out,";".join(start+[f"500:WAIT:{full}","500:QUIT"]),"reopen")
+    print("Dense Nonogram: automatic fit, compact clues, inspection, zoom/pan, Tools Fit and persistence passed")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -484,5 +542,6 @@ def main():
             one_theme(binary, artifacts / style, Path(temp) / style, theme, style)
         network_library(binary, artifacts / "network", Path(temp) / "network")
         phase_four(binary, artifacts / "phase4", Path(temp) / "phase4")
+        dense_nonogram(binary, artifacts / "dense", Path(temp) / "dense")
 if __name__ == "__main__":
     main()

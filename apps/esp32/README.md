@@ -96,17 +96,30 @@ ratings cached on the device.
 
 ### Playing a puzzle
 
+The A4 uses a compact header and one row of eight gameplay buttons, leaving
+536 × 627 pixels of its 552 × 768 portrait display for the board and clues
+(up from 496 × 501). The **Tools** button opens secondary actions
+(Redo, Check, Clue, Checkpoint, Restart and Fit grid); no gameplay action
+is removed. All toolbar buttons remain at least 44 pixels high.
+
 - **Fill / Cross / Clear / Cycle**: identical mark modes to the KOReader
   board; tap a cell or drag along a row or column. Repeating a fill/cross
   clears the starting mark; the whole drag is one undoable move.
 - **Pan / − / +**: drag in Pan mode to move the viewport at the current
-  zoom. Zooming really changes cell size and clamps the visible region.
+  zoom. Zoom is anchored to the last selected cell if it is visible,
+  otherwise the centre of the viewport. New puzzles open at the largest
+  zoom up to normal that fits, or at normal zoom when the full board does
+  not fit. **Tools → Fit grid** shows as much of the playable grid as possible;
+  **Overview** always shows the whole board. Saved zoom and origin still
+  take precedence when reopening a puzzle.
 - **Undo / Redo / Restart**: up to 100 moves on the demo, including whole
   strokes, checkpoint restores and confirmed restarts.
 - **Overview / Grid**: see the whole picture and tap to jump to a region.
 - **Clue** (or hold a cell): inspect the Fill-a-Pix 3×3 clue and its
-  current counts. Nonograms have fixed row and column clues alongside the
-  visible grid while panning and zooming. Tap a clue gutter, choose Clue, or
+  current counts. Nonogram clue gutters adapt to zoom and actual clue
+  lengths, with compact digits, aligned separators and a cap on gutter size.
+  They stay attached to the visible grid while panning and zooming. Tap a
+  clue gutter, choose Clue, or
   hold a cell to inspect the full row and column clue lists, including any
   that were truncated in the compact gutter. A framed line clue cannot
   be satisfied with the current marks; completed lines are indicated.
@@ -231,7 +244,7 @@ rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
 homes, marking, clearing, undo/redo and saved progress. The extended list-mode
 sequence also checks cycle, drag-as-one-move, error location, clue inspection,
 checkpoint restore, confirmed restart, zoom, panning, overview navigation, and
-restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. Each test has its own virtual SD card; logs and screenshots
+restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, compact clue inspection, zoom/pan, the Tools menu and saved progress. Each test has its own virtual SD card; logs and screenshots
 are retained even on failure. Run locally after building (under Xvfb on
 headless Linux):
 
