@@ -1,5 +1,7 @@
 #include "PuzzleServer.h"
+#include "PuzzleJson.h"
 #include <Arduino.h>
+#include <cmath>
 #include <ArduinoJson.h>
 #include <HalStorage.h>
 #include <SecureHttpClient.h>
@@ -18,6 +20,11 @@ std::string displayText(std::string s,size_t cap=240) {
   }
   return s;
 }
+int rating(JsonVariantConst v,int scale,int low,int high) {
+  double n=v.as<double>();
+  if(!std::isfinite(n) || n<low || n>high || n*scale!=static_cast<int>(n*scale)) return 0;
+  return static_cast<int>(n*scale);
+}
 std::string title(JsonVariantConst v) {
   auto original=str(v["title"]);
   if(str(v["titleTranslations"]["original"])==original) {
@@ -28,12 +35,19 @@ std::string title(JsonVariantConst v) {
 }
 std::string source(JsonVariantConst v) {
   auto name=str(v["metadata"]["sourceName"]);
-  return displayText(name.empty()?str(v["metadata"]["source"]):name,100);
+  if(name.empty()) name=str(v["metadata"]["source"]);
+  if(name.empty() && v["game"]=="nonogram") name="WebPBN";
+  return displayText(name,100);
 }
 bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
-  if(v["game"]!="fill-a-pix" || v["schemaVersion"]!=1 || !v["width"].is<int>() || !v["height"].is<int>()) return false;
+  d.game=str(v["game"]);
+  if(!supportedGame(d.game) || v["schemaVersion"]!=1 || !v["width"].is<int>() || !v["height"].is<int>()) return false;
   d.id=str(v["id"]); d.key=str(v["progressKey"]); d.width=v["width"].as<int>(); d.height=v["height"].as<int>();
   if(!safeId(d.id) || !validKey(d.key) || !validDimensions(d.width,d.height)) return false;
+  if(d.nonogram()) {
+    if(!decodeRuns(v["rowClues"],d.height,d.width,d.rowClues) ||
+       !decodeRuns(v["columnClues"],d.width,d.height,d.columnClues)) return false;
+  } else {
   auto clues=v["clues"].as<JsonArrayConst>();
   if(clues.size()!=static_cast<size_t>(d.width*d.height)) return false;
   d.clues.clear(); d.clues.reserve(clues.size());
@@ -42,13 +56,21 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
     else if(c.is<int>() && c.as<int>()>=0 && c.as<int>()<=9) d.clues+=static_cast<char>('0'+c.as<int>());
     else return false;
   }
+  }
   d.title=title(v);d.source=source(v);d.solution=str(v["solution"]);
+  d.originalTitle=str(v["title"]);
+  if(d.originalTitle.size()>1024) d.originalTitle.clear();
+  if(d.nonogram()) {
+    d.difficultyQuarter=rating(v["metadata"]["difficulty"],4,1,5);
+    d.solvability=rating(v["metadata"]["solvability"],1,1,6);
+  }
   return d.valid();
 }
 std::string encode(JsonDocument& doc) { std::string body; serializeJson(doc,body);return body; }
 }
 
-bool PuzzleServer::request(const std::string& path,const std::string& body,size_t cap,std::string& response) {
+bool PuzzleServer::request(const std::string& path,const std::string& body,size_t cap,std::string& response,
+    const std::function<bool(const uint8_t*,size_t)>& consume) {
   response.clear();
   if(!config.valid()) {message="Configure the server first.";return false;}
   std::string ca;
@@ -75,26 +97,33 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
   http.addHeader("Accept","application/json");
   if(!config.token.empty()) http.addHeader("Authorization","Bearer "+config.token);
   if(!body.empty()) http.addHeader("Content-Type","application/json");
-  bool oversized=false;
+  bool oversized=false,invalidStream=false;size_t received=0;
   const auto start=millis();
   const int status=http.sendRequest(body.empty()?"GET":"POST",
         reinterpret_cast<const uint8_t*>(body.data()),body.size(),
         [&](const uint8_t* bytes,size_t len) {
           if(http.getStatus()<200 || http.getStatus()>=300) return false;
-          if(len>cap-response.size()) {oversized=true;return false;}
+          if(len>cap-received) {oversized=true;return false;}
+          received+=len;
+          if(consume) {if(!consume(bytes,len)) {invalidStream=true;return false;}return true;}
           response.append(reinterpret_cast<const char*>(bytes),len);return true;
         },[&]{return millis()-start>30000;});
   if(status==401 || status==403) message="Server rejected credentials.";
   else if(status==429) message="Rate limited. Retry later.";
   else if(status>=300 && status<400) message="Redirect refused. Use final URL.";
   else if(oversized) message="Server response too large.";
+  else if(invalidStream) message="Invalid streamed response.";
   else if(status<200 || status>=300 || !http.responseComplete()) message="Request failed ("+std::to_string(status)+").";
   else return true;
   response.clear();return false;
 }
 
-bool PuzzleServer::catalog(const std::string& order,const CatalogPage& cursor,CatalogPage& result) {
-  std::string path="/puzzles?game=fill-a-pix&widthFilter=1-50&heightFilter=1-50&limit=5&unsolvedFirst=true&order="+order;
+bool PuzzleServer::catalog(const std::string& game,const CatalogFilters& filters,bool hideSolved,const CatalogPage& cursor,CatalogPage& result) {
+  if(!filters.valid(game)) {message="Invalid catalog filters.";return false;}
+  std::string path="/puzzles?game="+game+"&limit=5&unsolvedFirst=true&order="+filters.order;
+  if(game=="nonogram") path+="&includeCollections=true";
+  for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i).empty())
+    path+="&"+std::string(filterNames[i])+"="+urlEncode(filters.value(i));
   if(!cursor.beforeId.empty())
     path+="&beforeId="+urlEncode(cursor.beforeId)+"&orderCursor="+urlEncode(cursor.orderCursor)+
           (cursor.beforeSolved?"&beforeSolved=true":"");
@@ -104,20 +133,217 @@ bool PuzzleServer::catalog(const std::string& order,const CatalogPage& cursor,Ca
   message="Invalid catalog response.";
   if(deserializeJson(doc,raw) || !doc["puzzles"].is<JsonArrayConst>()) return false;
   CatalogPage next;
+  bool reachedSolved=false;size_t received=0;
+  std::string lastId;
   for(JsonVariantConst v:doc["puzzles"].as<JsonArrayConst>()) {
-    LibrarySummary p;
+    LibrarySummary p;p.game=game;
     p.id=str(v["id"]);p.title=title(v);p.source=source(v);p.origin=config.origin;
     p.width=v["width"].as<int>();p.height=v["height"].as<int>();
     const auto status=str(v["status"]);p.completed=status=="solved";p.started=status=="started";
-    if(v["game"]!="fill-a-pix" || !safeId(p.id) || !validDimensions(p.width,p.height) ||
-       (status!="solved" && status!="started" && status!="unstarted") || next.puzzles.size()>=5) return false;
+    if(str(v["game"])!=game || !safeId(p.id) || !validDimensions(p.width,p.height) ||
+       (status!="solved" && status!="started" && status!="unstarted") || ++received>5) return false;
+    lastId=p.id;
+    if(hideSolved && p.completed) {reachedSolved=true;continue;}
+    if(reachedSolved) return false;
     next.puzzles.push_back(std::move(p));
   }
   next.beforeId=str(doc["nextBeforeId"]);next.orderCursor=str(doc["nextOrderCursor"]);
   next.beforeSolved=doc["nextBeforeSolved"].as<bool>();
   if(!next.beforeId.empty() && (!safeId(next.beforeId) || next.orderCursor.empty() ||
-      next.orderCursor.size()>1024 || next.puzzles.empty() || next.puzzles.back().id!=next.beforeId)) return false;
+      next.orderCursor.size()>1024 || lastId.empty() || lastId!=next.beforeId)) return false;
+  if(reachedSolved || (hideSolved && next.beforeSolved)) {next.beforeId.clear();next.orderCursor.clear();next.beforeSolved=false;}
   result=std::move(next);message=result.puzzles.empty()?"No matching puzzles.":"Select a puzzle to download.";
+  return true;
+}
+
+bool PuzzleServer::sources(const std::string& game,std::vector<std::pair<std::string,std::string>>& result) {
+  std::string raw;
+  if(!request("/capabilities","",32000,raw)) return false;
+  JsonDocument doc;
+  if(deserializeJson(doc,raw) || !doc["puzzleSources"][game].is<JsonObjectConst>()) {
+    message="Source list not available.";return false;
+  }
+  std::vector<std::pair<std::string,std::string>> next;
+  JsonObjectConst advertised=doc["puzzleSources"][game].as<JsonObjectConst>();
+  for(auto item:advertised) {
+    std::string id=item.key().c_str(),normalized;
+    if(next.size()>=100 || !normalizeFilter(FilterField::Source,id,normalized) ||
+       id!=normalized || id.find(',')!=std::string::npos) continue;
+    auto name=displayText(str(item.value()["name"]),100);
+    next.emplace_back(id,name.empty()?id:name);
+  }
+  std::sort(next.begin(),next.end(),[](const auto& a,const auto& b){return a.second<b.second;});
+  result=std::move(next);message=result.empty()?"No sources advertised.":"Tap sources to select.";
+  return true;
+}
+
+bool PuzzleServer::queue(const std::string& game,const CatalogFilters& filters,int target,
+    const std::vector<LibrarySummary>& library,std::vector<SavedBoard>& result,int& remaining) {
+  if(!filters.valid(game) || target<1 || target>filters.queue) {message="Invalid queue target.";return false;}
+  JsonDocument req;req["game"]=game;req["targetCount"]=target;req["order"]=filters.order;
+  if(game=="nonogram") req["includeCollections"]=true;
+  for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i).empty()) req[filterNames[i]]=filters.value(i);
+  auto cached=req["cachedUnstartedPuzzleIds"].to<JsonArray>();
+  auto excluded=req["excludedPuzzleIds"].to<JsonArray>();
+  for(const auto& item:library) {
+    if((item.id.substr(0,9)=="nonogram-")!=(game=="nonogram")) continue;
+    if(item.readable && item.origin==config.origin && !item.started && !item.completed && !item.dirty && !item.conflict) cached.add(item.id);
+    else excluded.add(item.id);
+  }
+  std::vector<SavedBoard> next;
+  {
+    std::string raw;
+    if(!request("/offline-queue",encode(req),32000,raw)) return false;
+    JsonDocument doc;
+    if(deserializeJson(doc,raw) || !doc["puzzles"].is<JsonArrayConst>() ||
+       !doc["remaining"].is<int>() || doc["remaining"].as<int>()<0 ||
+       doc["remaining"].as<int>()>target || doc["puzzles"].size()>static_cast<size_t>(target)) {
+      message="Invalid offline queue response.";return false;
+    }
+    remaining=doc["remaining"].as<int>();
+    for(auto v:doc["puzzles"].as<JsonArrayConst>()) {
+      SavedBoard b;b.origin=config.origin;
+      if(!decodeDefinition(v,b.definition) || b.definition.game!=game) {message="Invalid queue puzzle.";return false;}
+      b.marks.assign(b.definition.width*b.definition.height,'.');
+      next.push_back(std::move(b));
+    }
+  }
+  // Another device may have started a board since the queue request.
+  for(auto& b:next) {
+    RemoteProgress remote;
+    if(!readProgress(b,remote) || !applyPull(b,remote) || !b.valid()) return false;
+  }
+  result=std::move(next);return true;
+}
+
+bool PuzzleServer::refreshMetadata(const std::vector<std::string>& ids) {
+  if(ids.empty() || ids.size()>5) return false;
+  JsonDocument req;
+  for(const auto& id:ids) {
+    SavedBoard b;
+    if(!loadBoard(id,b) || b.origin!=config.origin) return false;
+    const auto& fingerprint=b.definition.metadataFingerprint;
+    req["versions"][id]=fingerprint.size()==64 && fingerprint.find_first_not_of("0123456789abcdef")==std::string::npos?fingerprint:"";
+  }
+  std::string raw;
+  if(!request("/puzzles/metadata",encode(req),24000,raw)) return false;
+  JsonDocument doc;
+  if(deserializeJson(doc,raw) || !doc["records"].is<JsonObjectConst>() || doc["records"].size()!=ids.size()) return false;
+  for(const auto& id:ids) {
+    SavedBoard b;
+    if(!loadBoard(id,b) || b.origin!=config.origin) return false;
+    auto& d=b.definition;
+    JsonVariantConst record=doc["records"][id];
+    auto status=str(record["status"]),fingerprint=str(record["fingerprint"]);
+    if(status=="missing") continue; // Removed upstream; leave local copy intact.
+    if(status=="unchanged") {
+      if(fingerprint.empty() || fingerprint!=d.metadataFingerprint) return false;
+      continue;
+    }
+    if(status!="changed" || fingerprint.size()!=64 ||
+       fingerprint.find_first_not_of("0123456789abcdef")!=std::string::npos ||
+       !record["metadata"].is<JsonObjectConst>()) return false;
+    auto metadata=record["metadata"];
+    auto original=str(metadata["titleTranslations"]["original"]);
+    // Legacy phase 3 stored only the displayed title. Match it only if it
+    // really is the original; don't guess the original of a translated title.
+    if(d.originalTitle.empty() && original==d.title && original.size()<=1024) d.originalTitle=original;
+    if(!d.originalTitle.empty()) {
+      auto translated=original==d.originalTitle?displayText(str(metadata["titleTranslations"]["values"]["en"])):"";
+      d.title=translated.empty()?displayText(d.originalTitle):translated;
+    }
+    if(d.nonogram()) {
+      d.difficultyQuarter=rating(metadata["difficulty"],4,1,5);
+      d.solvability=rating(metadata["solvability"],1,1,6);
+    }
+    d.metadataFingerprint=fingerprint;
+    if(!saveBoard(b)) return false;
+  }
+  return true;
+}
+
+// Stream the small index entries, not the whole JSON response. A large
+// server catalog/history cannot exhaust the device's heap.
+bool PuzzleServer::progressIndex(const std::function<void(const IndexEntry&)>& visit) {
+  constexpr std::string_view prefix=R"({"boards":[)";
+  size_t matched=0;
+  enum class State { Prefix, First, Object, Separator, Next, Close, Done };
+  State state=State::Prefix;
+  bool quoted=false,escaped=false;
+  std::string row;row.reserve(512);
+  auto consume=[&](const uint8_t* bytes,size_t length) {
+    for(size_t i=0;i<length;++i) {
+      char c=static_cast<char>(bytes[i]);
+      const bool space=c==' ' || c=='\r' || c=='\n' || c=='\t';
+      if(state==State::Object) {
+        if(row.size()>=512) return false;
+        row+=c;
+        if(quoted) {
+          if(escaped) escaped=false;
+          else if(c=='\\') escaped=true;
+          else if(c=='"') quoted=false;
+        } else if(c=='"') quoted=true;
+        else if(c=='{' || c=='[') return false;
+        else if(c=='}') {
+          JsonDocument doc;
+          if(deserializeJson(doc,row) || !doc.is<JsonObjectConst>()) return false;
+          IndexEntry entry{str(doc["puzzleId"]),str(doc["progressKey"]),str(doc["revision"])};
+          if(entry.id.empty() || entry.key.empty() || entry.revision.empty() || !validRevision(entry.revision)) return false;
+          if(safeId(entry.id)) {
+            if(!validKey(entry.key) || (entry.id.substr(0,9)=="nonogram-")!=(entry.key.substr(0,9)=="nonogram-")) return false;
+            visit(entry);
+          }
+          state=State::Separator;row.clear();
+        }
+      } else if(!space) {
+        switch(state) {
+          case State::Prefix:
+            if(c!=prefix[matched++]) return false;
+            if(matched==prefix.size()) state=State::First;
+            break;
+          case State::First:case State::Next:
+            if(c=='{' ) {row="{";state=State::Object;}
+            else if(c==']' && state==State::First) state=State::Close;
+            else return false;
+            break;
+          case State::Separator:
+            if(c==',') state=State::Next;
+            else if(c==']') state=State::Close;
+            else return false;
+            break;
+          case State::Close:
+            if(c!='}') return false;
+            state=State::Done;break;
+          default:return false;
+        }
+      }
+    }
+    return true;
+  };
+  std::string unused;
+  if(!request("/progress","",4*1024*1024,unused,consume)) return false;
+  if(state!=State::Done) {message="Incomplete progress index.";return false;}
+  return true;
+}
+
+bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
+  started=false;
+  JsonDocument req;req["boards"][0]["puzzleId"]=entry.id;
+  std::string raw;
+  if(!request("/progress/read",encode(req),16000,raw)) return false;
+  JsonDocument doc;
+  if(deserializeJson(doc,raw) || !doc["boards"].is<JsonArrayConst>() || doc["boards"].size()!=1) {
+    message="Invalid restore response.";return false;
+  }
+  auto row=doc["boards"][0];auto p=row["progress"];
+  if(str(row["puzzleId"])!=entry.id || str(row["progressKey"])!=entry.key) return false;
+  if(p.isNull()) return true;
+  if(str(p["puzzleId"])!=entry.id || p["schemaVersion"]!=1 || !p["completed"].is<bool>() ||
+     str(p["revision"]).empty() || !validRevision(str(p["revision"]))) return false;
+  auto marks=str(p["marks"]);
+  if(marks.empty() || marks.find_first_not_of("#x.")!=std::string::npos) return false;
+  started=!p["completed"].as<bool>() && marks.size()<=static_cast<size_t>(maxGridSide*maxGridSide) &&
+    marks.find_first_not_of('.')!=std::string::npos;
   return true;
 }
 

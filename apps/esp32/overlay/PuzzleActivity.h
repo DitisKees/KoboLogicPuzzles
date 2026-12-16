@@ -6,7 +6,7 @@
 
 namespace klp {
 class PuzzleActivity final : public Activity {
-  enum class Dialog { None, Clue, Check, Checkpoint, Restart, Notice };
+  enum class Dialog { None, Clue, Check, Checkpoint, Restart, Notice, Tools };
   SavedBoard saved;
   FillAPix puzzle;
   std::string basePath;
@@ -35,6 +35,11 @@ class PuzzleActivity final : public Activity {
   void onAction(Action action, const PuzzleLayout& layout);
   void onTap(Point p, const PuzzleLayout& layout);
   void onDialogTap(Point p);
+  int fitZoom(const PuzzleLayout& layout,bool preferReadable) const;
+  void setZoom(int next,const PuzzleLayout& layout);
+  NonogramGutters gutters(const PuzzleLayout& layout,int zoom) const;
+  Rect boardArea(const PuzzleLayout& layout,bool inOverview=false) const;
+  void renderNonogramClues(const GridView& view,const PuzzleLayout& layout);
   void renderGrid(const GridView& view);
   void renderOverview(const GridView& view, const GridView& detail);
   void renderDialog();

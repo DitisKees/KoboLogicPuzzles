@@ -21,6 +21,7 @@ struct Layout {
   Rect footer(int i) const {int width=(w-56-10)/3;return {28+i*(width+5),h-72,width,44};}
   Rect status() const {return {28,h-122,w-56,44};}
   Rect demo() const {return {28,121,w-56,42};}
+  Rect half(int i) const {auto r=demo();r.w=(r.w-5)/2;r.x+=i*(r.w+5);return r;}
 };
 void line(const GfxRenderer& g,Rect r,std::string value,int font=UI_10_FONT_ID,bool bold=false) {
   auto style=bold?EpdFontFamily::BOLD:EpdFontFamily::REGULAR;
@@ -52,7 +53,7 @@ std::string status(const LibrarySummary& p) {
 void entry(const GfxRenderer& g,Rect r,const LibrarySummary& p) {
   g.drawRect(r.x,r.y,r.w,r.h);
   line(g,{r.x+6,r.y+4,r.w-12,r.h/2-3},p.title,UI_10_FONT_ID,true);
-  std::string metadata=p.readable?std::to_string(p.width)+"x"+std::to_string(p.height)+" | "+p.source+" | "+status(p):status(p);
+  std::string metadata=p.readable?std::string(gameName(p.game))+" | "+std::to_string(p.width)+"x"+std::to_string(p.height)+" | "+status(p)+" | "+p.source:status(p);
   line(g,{r.x+6,r.y+r.h/2,r.w-12,r.h/2-3},metadata,SMALL_FONT_ID);
 }
 }
@@ -60,11 +61,66 @@ void entry(const GfxRenderer& g,Rect r,const LibrarySummary& p) {
 void LibraryActivity::reload() {
   libraryOk=listBoards(library);
   if(!libraryOk) {library.clear();message="Cannot read library index. Files kept.";}
-  if(page*perPage>=library.size()) page=library.empty()?0:(library.size()-1)/perPage;
+  updateVisible();
+}
+void LibraryActivity::updateVisible() {
+  visible.clear();
+  for(size_t i=0;i<library.size();++i)
+    if(!preferences.hideSolved || !library[i].completed || library[i].dirty || library[i].conflict || !library[i].readable) visible.push_back(i);
+  if(page*perPage>=visible.size()) page=visible.empty()?0:(visible.size()-1)/perPage;
+}
+bool LibraryActivity::savePrefs(Preferences next) {
+  if(!savePreferences(next)) {message="Filters not saved. Previous settings kept.";return false;}
+  preferences=std::move(next);catalog={};updateVisible();message="Settings saved.";return true;
+}
+void LibraryActivity::editFilter(int field) {
+  const auto& f=preferences.forGame(game);
+  const char* prompts[]={"Width 1-50 (e.g. 10,20-30; blank=any)","Height 1-50 (e.g. 10,20-30; blank=any)",
+    "Difficulty 1-5 (e.g. 2.5,3-4.25)","Solvability 1-6 (e.g. 1,2,3)","Source IDs (comma-separated; blank=all)",
+    "Offline queue target 0-20 (0=off)"};
+  const auto initial=field==5?std::to_string(f.queue):f.values[static_cast<size_t>(field)];
+  startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer,mappedInput,
+    prompts[field],initial,field==5?2:512,InputType::Text),
+    [this,field](const ActivityResult& r) {
+      if(r.isCancelled) return;
+      const auto* key=std::get_if<KeyboardResult>(&r.data);
+      if(!key) return;
+      RenderLock lock(*this);
+      auto next=preferences;auto& updated=next.forGame(game);
+      if(field==5) {
+        auto value=trim(key->text);
+        if(value.empty() || value.size()>2 || value.find_first_not_of("0123456789")!=std::string::npos ||
+           std::atoi(value.c_str())>20) {message="Enter a queue target from 0 to 20.";return;}
+        updated.queue=std::atoi(value.c_str());
+      } else {
+        std::string normalized;
+        if(!normalizeFilter(static_cast<FilterField>(field),key->text,normalized)) {message="Invalid filter; previous value kept.";return;}
+        updated.values[field]=std::move(normalized);
+      }
+      savePrefs(std::move(next));
+    });
+}
+namespace {
+bool selectedSource(const std::string& list,const std::string& id) {
+  return (","+list+",").find(","+id+",")!=std::string::npos;
+}
+std::string toggleSource(const std::string& list,const std::string& id) {
+  std::string result;
+  size_t start=0;
+  while(start<list.size()) {
+    auto end=list.find(',',start);auto value=list.substr(start,end==std::string::npos?end:end-start);
+    if(value!=id) {if(!result.empty()) result+=",";result+=value;}
+    if(end==std::string::npos) break;
+    start=end+1;
+  }
+  if(!selectedSource(list,id)) {if(!result.empty()) result+=",";result+=id;}
+  return result;
+}
 }
 void LibraryActivity::onEnter() {
   Activity::onEnter();
   if(!loadConfig(config)) message="Server settings unreadable.";
+  if(!loadPreferences(preferences)) message="Catalog settings unreadable; defaults in use.";
   reload();requestUpdate();
 }
 void LibraryActivity::onExit() {
@@ -109,7 +165,7 @@ void LibraryActivity::settings(bool token) {
       }
       if(!next.valid()) message="Invalid URL or token.";
       else if(!saveConfig(next)) message="Settings not saved.";
-      else {config=std::move(next);catalog={};message="Settings saved.";}
+      else {config=std::move(next);catalog={};sources.clear();restoreOffset=0;message="Settings saved.";}
     });
 }
 void LibraryActivity::openNetwork(Task next) {
@@ -128,11 +184,142 @@ void LibraryActivity::openNetwork(Task next) {
 #endif
   task=next;
 }
+void LibraryActivity::syncAll(PuzzleServer& server) {
+  if(!libraryOk) {server.message="Library unavailable; no changes made.";return;}
+  const auto& snapshot=library;
+  size_t synced=0,conflicts=0,failed=0,skipped=0,added=0,deferred=0;
+  unsigned consecutiveFailures=0;
+  auto progress=[&](std::string msg) {
+    {RenderLock lock(*this);message=std::move(msg);}
+    requestUpdateAndWait();
+  };
+  progress("Checking server progress index...");
+  std::vector<std::string> revisions(snapshot.size());
+  const bool indexOk=server.progressIndex([&](const IndexEntry& e) {
+    for(size_t i=0;i<snapshot.size();++i)
+      if(snapshot[i].origin==config.origin && snapshot[i].key==e.key) revisions[i]=e.revision;
+  });
+  // An incomplete index is not authoritative. Fall back to the existing
+  // per-board verification instead of treating absent entries as deletions.
+  // Each board is saved immediately after its own verified receipt.
+  for(size_t i=0;i<snapshot.size();++i) {
+    const auto& item=snapshot[i];
+    if(!item.readable) {++failed;continue;}
+    if(item.origin!=config.origin) {++skipped;continue;}
+    if(item.conflict) {++conflicts;continue;}
+    if(indexOk && !item.dirty && revisions[i]==item.revision) {++synced;continue;}
+    progress("Sync "+std::to_string(i+1)+"/"+std::to_string(snapshot.size())+": "+item.title);
+    SavedBoard b;
+    if(!loadBoard(item.id,b)) {++failed;continue;}
+    if(!server.sync(b)) {
+      ++failed;
+      if(++consecutiveFailures>=2) {deferred=snapshot.size()-i-1;break;}
+      continue;
+    }
+    consecutiveFailures=0;
+    if(!saveBoard(b)) {++failed;continue;}
+    if(b.conflict) ++conflicts;else ++synced;
+  }
+  size_t metadataFailed=0;
+  std::vector<std::string> metadataIds;
+  for(const auto& item:snapshot) {
+    if(consecutiveFailures>=2) break;
+    if(!item.readable || item.origin!=config.origin) continue;
+    metadataIds.push_back(item.id);
+    if(metadataIds.size()==5) {
+      progress("Updating puzzle metadata...");
+      if(!server.refreshMetadata(metadataIds)) {++metadataFailed;metadataIds.clear();break;}
+      metadataIds.clear();
+    }
+  }
+  if(!metadataIds.empty()) {
+    progress("Updating puzzle metadata...");
+    if(!server.refreshMetadata(metadataIds)) ++metadataFailed;
+  }
+  // Do not refill when pending writes failed or the index is unreadable.
+  // Unresolved conflicts are explicitly excluded from the queue.
+  std::vector<LibrarySummary> stock;
+  bool queueIncomplete=false;
+  if(!listBoards(stock)) {++failed;queueIncomplete=true;}
+  else if(failed==0) {
+    for(const std::string type:{"fill-a-pix","nonogram"}) {
+      const auto& f=preferences.forGame(type);
+      // Ramp the target one at a time; each request normally returns at most
+      // one definition, avoiding a large allocation on the ESP32.
+      for(int target=1;target<=f.queue;++target) {
+        progress(std::string("Refilling ")+gameName(type)+" "+std::to_string(target)+"/"+std::to_string(f.queue));
+        std::vector<SavedBoard> boards;int remaining=0;
+        if(!server.queue(type,f,target,stock,boards,remaining)) {++failed;queueIncomplete=true;break;}
+        bool persisted=true;
+        for(const auto& b:boards) {
+          if(stock.size()>=maxLibrary) {queueIncomplete=true;persisted=false;break;}
+          auto duplicate=std::find_if(stock.begin(),stock.end(),[&](const auto& p){
+            return p.id==b.definition.id || (p.origin==b.origin && p.key==b.definition.key);
+          });
+          if(duplicate!=stock.end() || !addBoard(b)) {++failed;queueIncomplete=true;persisted=false;break;}
+          const auto& d=b.definition;
+          stock.push_back({d.id,d.key,d.title,d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
+            b.marks.find_first_not_of('.')!=std::string::npos,true,d.game,b.revision,d.difficultyQuarter,d.solvability});
+          ++added;
+          if(b.completed || !b.revision.empty()) {queueIncomplete=true;persisted=false;break;}
+        }
+        if(!persisted || remaining>0) {queueIncomplete=true;break;}
+      }
+      if(failed) break;
+    }
+  } else queueIncomplete=true;
+  server.message="Synced "+std::to_string(synced)+" | Added "+std::to_string(added)+" | Conflicts "+
+    std::to_string(conflicts)+" | Failed "+std::to_string(failed);
+  std::string details;
+  if(deferred) details+="Pending "+std::to_string(deferred)+" | ";
+  if(metadataFailed) details+="Metadata retry | ";
+  if(skipped) details+="Other server "+std::to_string(skipped)+" | ";
+  if(queueIncomplete) details+="Queue incomplete | ";
+  if(!details.empty()) {details.resize(details.size()-3);server.message+="\n"+details;}
+}
+void LibraryActivity::restoreStarted(PuzzleServer& server) {
+  if(!libraryOk || library.size()>=maxLibrary) {server.message="No space to restore puzzles.";return;}
+  std::vector<IndexEntry> candidates;
+  size_t seen=0,endOffset=restoreOffset,total=0;
+  constexpr size_t batch=10;
+  if(!server.progressIndex([&](const IndexEntry& e) {
+    ++total;
+    if(seen++<restoreOffset || candidates.size()>=batch) return;
+    endOffset=seen;
+    if(std::any_of(library.begin(),library.end(),[&](const auto& p) {
+      return p.id==e.id || (p.origin==config.origin && p.key==e.key);
+    })) return;
+    candidates.push_back(e);
+  })) return;
+  size_t restored=0,failed=0,checked=0;
+  std::vector<std::string> restoredKeys;
+  for(const auto& entry:candidates) {
+    if(library.size()+restored>=maxLibrary) break;
+    {
+      RenderLock lock(*this);
+      message="Checking remote puzzle "+std::to_string(++checked)+"/"+std::to_string(candidates.size());
+    }
+    requestUpdateAndWait();
+    if(std::find(restoredKeys.begin(),restoredKeys.end(),entry.key)!=restoredKeys.end()) continue;
+    bool started=false;
+    if(!server.hasStartedProgress(entry,started)) {++failed;continue;}
+    if(!started) continue;
+    SavedBoard b;
+    if(!server.download(entry.id,b) || b.definition.key!=entry.key) {++failed;continue;}
+    // Review the fresh revision again before writing. Never replace a board
+    // or import a solved board that cannot help the offline player.
+    if(b.completed || b.revision.empty() || b.marks.find_first_not_of('.')==std::string::npos) continue;
+    if(addBoard(b)) {++restored;restoredKeys.push_back(entry.key);}else ++failed;
+  }
+  restoreOffset=endOffset<total?endOffset:0;
+  server.message="Restored "+std::to_string(restored)+" | Failed "+std::to_string(failed)+
+     (restoreOffset?"\nTap Restore started again for more.":"\nReached end of server progress.");
+}
 void LibraryActivity::runNetwork() {
   const Task current=task;task=Task::None;
   {
     RenderLock lock(*this);busy=true;message=current==Task::Download?"Downloading puzzle...":
-        current==Task::Sync||current==Task::KeepLocal||current==Task::UseServer?"Syncing progress...":"Loading catalog...";
+        current==Task::Sync||current==Task::SyncAll||current==Task::KeepLocal||current==Task::UseServer?"Syncing progress...":"Loading catalog...";
   }
   requestUpdateAndWait();
   PuzzleServer server(config);
@@ -141,7 +328,14 @@ void LibraryActivity::runNetwork() {
   std::string chosen=selected;
   bool ok=false;
   if(current==Task::Catalog || current==Task::Next)
-    ok=server.catalog(order,current==Task::Next?catalog:CatalogPage{},next);
+    ok=server.catalog(game,preferences.forGame(game),preferences.hideSolved,current==Task::Next?catalog:CatalogPage{},next);
+  else if(current==Task::SyncAll) {syncAll(server);ok=true;}
+  else if(current==Task::Restore) {restoreStarted(server);ok=true;}
+  else if(current==Task::Sources) {
+    std::vector<std::pair<std::string,std::string>> found;
+    ok=server.sources(game,found);
+    if(ok) {RenderLock lock(*this);sources=std::move(found);sourcePage=0;}
+  }
   else if(current==Task::Download) {
     if(!libraryOk) server.message="Library unavailable.";
     else {
@@ -178,7 +372,10 @@ void LibraryActivity::runNetwork() {
     } else if(current==Task::Download) {
       reload();
       if(ok) {selected=chosen;screen=Screen::Detail;}
-    } else {reload();screen=Screen::Detail;}
+    } else if(current==Task::SyncAll) {reload();screen=Screen::Library;}
+    else if(current==Task::Sources) {if(ok) screen=Screen::Sources;}
+    else if(current==Task::Restore) {reload();screen=Screen::Settings;}
+    else {reload();screen=Screen::Detail;}
   }
   requestUpdate();
 }
@@ -186,7 +383,7 @@ void LibraryActivity::goBack() {
   if(screen==Screen::Library) onGoHome(HomeMenuItem::LOGIC_PUZZLES);
   else {
     RenderLock lock(*this);
-    screen=screen==Screen::Confirm?Screen::Detail:Screen::Library;message.clear();requestUpdate();
+    screen=screen==Screen::Confirm?Screen::Detail:screen==Screen::Filters?Screen::Catalog:(screen==Screen::Sources || screen==Screen::Solvability)?Screen::Filters:Screen::Library;message.clear();requestUpdate();
   }
 }
 void LibraryActivity::loop() {
@@ -203,15 +400,23 @@ void LibraryActivity::loop() {
       if(l.top(2).contains(p)) {RenderLock lock(*this);screen=Screen::Settings;message.clear();break;}
       if(l.demo().contains(p)) {play(true);return;}
       if(l.footer(0).contains(p) && page>0) {RenderLock lock(*this);--page;break;}
-      if(l.footer(2).contains(p) && (page+1)*perPage<library.size()) {RenderLock lock(*this);++page;break;}
+      if(l.footer(1).contains(p)) {openNetwork(Task::SyncAll);return;}
+      if(l.footer(2).contains(p) && (page+1)*perPage<visible.size()) {RenderLock lock(*this);++page;break;}
       for(int i=0;i<perPage;++i)
-        if(page*perPage+i<library.size() && l.row(i).contains(p)) {
-          RenderLock lock(*this);selected=library[page*perPage+i].id;screen=Screen::Detail;message.clear();break;
+        if(page*perPage+i<visible.size() && l.row(i).contains(p)) {
+          RenderLock lock(*this);selected=library[visible[page*perPage+i]].id;screen=Screen::Detail;message.clear();break;
         }
       break;
     case Screen::Catalog:
+      if(l.half(0).contains(p)) {
+        {RenderLock lock(*this);game=game=="nonogram"?"fill-a-pix":"nonogram";catalog={};}
+        openNetwork(Task::Catalog);return;
+      }
+      if(l.half(1).contains(p)) {RenderLock lock(*this);screen=Screen::Filters;message.clear();break;}
       if(l.top(1).contains(p)) {
-        {RenderLock lock(*this);order=order=="newest"?"oldest":order=="oldest"?"random":order=="random"?"balanced":"newest";catalog={};}
+        {RenderLock lock(*this);auto next=preferences;auto& order=next.forGame(game).order;
+         order=order=="newest"?"oldest":order=="oldest"?"random":order=="random"?"balanced":"newest";
+         if(!savePrefs(std::move(next))) break;}
         openNetwork(Task::Catalog);return;
       }
       if(l.top(2).contains(p) || (l.footer(2).contains(p) && !catalog.beforeId.empty())) {
@@ -238,6 +443,42 @@ void LibraryActivity::loop() {
     case Screen::Settings:
       if(l.wide(0).contains(p)) {settings(false);return;}
       if(l.wide(1).contains(p)) {settings(true);return;}
+      if(l.wide(2).contains(p)) {RenderLock lock(*this);auto next=preferences;next.hideSolved=!next.hideSolved;savePrefs(std::move(next));}
+      if(l.wide(3).contains(p)) {openNetwork(Task::Restore);return;}
+      break;
+    case Screen::Filters:
+      if(l.top(1).contains(p)) {editFilter(4);return;}
+      for(int i=0;i<5;++i) {
+        if(!l.row(i).contains(p)) continue;
+        if(i==4) {openNetwork(Task::Sources);return;}
+        if(i==3 && game=="nonogram") {RenderLock lock(*this);screen=Screen::Solvability;sourcePage=0;message.clear();break;}
+        if(i<2 || game=="nonogram") {editFilter(i);return;}
+      }
+      if(l.footer(0).contains(p)) {
+        RenderLock lock(*this);auto next=preferences;next.forGame(game).values={};savePrefs(std::move(next));
+      } else if(l.footer(1).contains(p)) {editFilter(5);return;}
+      else if(l.footer(2).contains(p)) {openNetwork(Task::Catalog);return;}
+      break;
+    case Screen::Solvability:
+      if(l.top(1).contains(p)) {editFilter(3);return;}
+      if(l.top(2).contains(p)) {RenderLock lock(*this);auto next=preferences;next.nonogram.values[3].clear();savePrefs(std::move(next));}
+      else if(l.footer(0).contains(p) && sourcePage>0) {RenderLock lock(*this);--sourcePage;}
+      else if(l.footer(2).contains(p) && sourcePage==0) {RenderLock lock(*this);++sourcePage;}
+      else for(int i=0;i<perPage;++i) if(sourcePage*perPage+i<6 && l.row(i).contains(p)) {
+        RenderLock lock(*this);auto next=preferences;auto& value=next.nonogram.values[3];
+        value=toggleSource(value,std::to_string(sourcePage*perPage+i+1));savePrefs(std::move(next));break;
+      }
+      break;
+    case Screen::Sources:
+      if(l.top(1).contains(p)) {editFilter(4);return;}
+      if(l.top(2).contains(p)) {
+        RenderLock lock(*this);auto next=preferences;next.forGame(game).values[4].clear();savePrefs(std::move(next));
+      } else if(l.footer(0).contains(p) && sourcePage>0) {RenderLock lock(*this);--sourcePage;}
+      else if(l.footer(2).contains(p) && (sourcePage+1)*perPage<sources.size()) {RenderLock lock(*this);++sourcePage;}
+      else for(int i=0;i<perPage;++i) if(sourcePage*perPage+i<sources.size() && l.row(i).contains(p)) {
+        RenderLock lock(*this);auto next=preferences;auto& value=next.forGame(game).values[4];
+        value=toggleSource(value,sources[sourcePage*perPage+i].first);savePrefs(std::move(next));break;
+      }
       break;
     case Screen::Confirm:
       if(l.wide(2).contains(p)) {
@@ -256,16 +497,19 @@ void LibraryActivity::render(RenderLock&&) {
   button(renderer,l.top(0),screen==Screen::Library?"Home":"Back",!busy);
   if(screen==Screen::Library) {
     button(renderer,l.top(1),"Browse",!busy);button(renderer,l.top(2),"Settings",!busy);
-    line(renderer,l.headline(),"Puzzle library",UI_12_FONT_ID,true);
+    line(renderer,l.headline(),"Puzzle library | "+std::to_string(library.size())+"/"+std::to_string(maxLibrary),UI_12_FONT_ID,true);
     button(renderer,l.demo(),"Play demo: Heart");
-    for(int i=0;i<perPage;++i) if(page*perPage+i<library.size()) entry(renderer,l.row(i),library[page*perPage+i]);
-    if(library.empty()) line(renderer,l.row(0),"Download puzzles with Browse.");
+    for(int i=0;i<perPage;++i) if(page*perPage+i<visible.size()) entry(renderer,l.row(i),library[visible[page*perPage+i]]);
+    if(visible.empty()) line(renderer,l.row(0),library.empty()?"Download puzzles with Browse.":"No visible puzzles.");
     button(renderer,l.footer(0),"Previous",page>0);
-    line(renderer,l.footer(1),std::to_string(library.size())+"/"+std::to_string(maxLibrary)+" saved");
-    button(renderer,l.footer(2),"Next",(page+1)*perPage<library.size());
+    button(renderer,l.footer(1),"Sync all",!busy);
+    button(renderer,l.footer(2),"Next",(page+1)*perPage<visible.size());
   } else if(screen==Screen::Catalog) {
-    button(renderer,l.top(1),order,!busy);button(renderer,l.top(2),"Refresh",!busy);
-    line(renderer,l.headline(),"Fill-a-Pix catalog",UI_12_FONT_ID,true);
+    const auto& order=preferences.forGame(game).order;
+    button(renderer,l.top(1),order=="newest"?"Newest first":order=="oldest"?"Oldest first":order=="balanced"?"Balanced random":"Random",!busy);button(renderer,l.top(2),"Refresh",!busy);
+    line(renderer,l.headline(),std::string(gameName(game))+" catalog",UI_12_FONT_ID,true);
+    button(renderer,l.half(0),game=="nonogram"?"Switch: Fill-a-Pix":"Switch: Nonogram",!busy);
+    button(renderer,l.half(1),"Filters",!busy);
     for(size_t i=0;i<catalog.puzzles.size();++i) entry(renderer,l.row(static_cast<int>(i)),catalog.puzzles[i]);
     button(renderer,l.footer(2),"Next",!catalog.beforeId.empty()&&!busy);
   } else if(screen==Screen::Detail) {
@@ -276,16 +520,59 @@ void LibraryActivity::render(RenderLock&&) {
         button(renderer,l.wide(1),"Play offline",!busy);
         if(it->conflict) {button(renderer,l.wide(2),"Keep local copy",!busy);button(renderer,l.wide(3),"Use server copy",!busy);}
         else {button(renderer,l.wide(2),"Sync progress",!busy);button(renderer,l.wide(4),"Remove download",!it->dirty&&!busy);}
-        line(renderer,l.demo(),it->origin,SMALL_FONT_ID);
+        if(it->game=="nonogram") {
+          const char* levels[]={"Unrated","Trivial","Line logic","Moderate lookahead","Deep lookahead","Some guessing","Much guessing"};
+          std::string difficulty=it->difficultyQuarter?std::to_string(it->difficultyQuarter/4)+
+            std::array<const char*,4>{"",".25",".5",".75"}[it->difficultyQuarter%4]:"Unrated";
+          line(renderer,l.demo(),"Difficulty: "+difficulty+" | "+levels[it->solvability],SMALL_FONT_ID);
+        } else line(renderer,l.demo(),it->origin,SMALL_FONT_ID);
       }
     }
   } else if(screen==Screen::Settings) {
     line(renderer,l.headline(),"Puzzle server",UI_12_FONT_ID,true);
     button(renderer,l.wide(0),config.origin.empty()?"Set server URL":config.origin);
     button(renderer,l.wide(1),config.token.empty()?"Set optional device token":"Replace / clear device token");
-    line(renderer,l.wide(2),"HTTP: trusted LAN only.");
-    line(renderer,l.wide(3),"HTTPS: SD root CA certificate required.");
-    line(renderer,l.wide(4),"Downloads remain available offline.");
+    button(renderer,l.wide(2),preferences.hideSolved?"Show solved puzzles: Off":"Show solved puzzles: On");
+    button(renderer,l.wide(3),"Restore started",!busy);
+    line(renderer,l.wide(4),"HTTPS needs SD root CA; HTTP trusted LAN only.");
+  } else if(screen==Screen::Filters) {
+    const auto& f=preferences.forGame(game);
+    button(renderer,l.top(1),"Source IDs",!busy);
+    line(renderer,l.headline(),std::string(gameName(game))+" filters",UI_12_FONT_ID,true);
+    const char* labels[]={"Width","Height","Difficulty (1-5)","Solvability (1-6)","Sources"};
+    for(int i=0;i<5;++i) {
+      const bool enabled=i<2 || i==4 || game=="nonogram";
+      const auto r=l.row(i);
+      if(enabled) {
+        renderer.drawRect(r.x,r.y,r.w,r.h);
+        line(renderer,{r.x,r.y,r.w,r.h/2},labels[i],UI_10_FONT_ID,true);
+        line(renderer,{r.x,r.y+r.h/2,r.w,r.h/2},f.values[i].empty()?(i<2?"Any (1-50)":"Any"):f.values[i],SMALL_FONT_ID);
+      }
+    }
+    button(renderer,l.footer(0),"Reset");button(renderer,l.footer(1),"Queue: "+std::to_string(f.queue));
+    button(renderer,l.footer(2),"Apply",!busy);
+  } else if(screen==Screen::Solvability) {
+    button(renderer,l.top(1),"Enter levels");button(renderer,l.top(2),"All levels");
+    line(renderer,l.headline(),"Solvability (multiple)",UI_12_FONT_ID,true);
+    const char* labels[]={"Trivial","Line logic","Moderate lookahead","Deep lookahead","Some guessing","Much guessing"};
+    for(int i=0;i<perPage;++i) if(sourcePage*perPage+i<6) {
+      auto index=sourcePage*perPage+i;
+      button(renderer,l.row(i),std::string(selectedSource(preferences.nonogram.values[3],std::to_string(index+1))?"[x] ":"[ ] ")+labels[index]);
+    }
+    button(renderer,l.footer(0),"Previous",sourcePage>0);button(renderer,l.footer(2),"Next",sourcePage==0);
+  } else if(screen==Screen::Sources) {
+    button(renderer,l.top(1),"Enter IDs");button(renderer,l.top(2),"All sources");
+    line(renderer,l.headline(),"Select sources (multiple)",UI_12_FONT_ID,true);
+    const auto& value=preferences.forGame(game).values[4];
+    for(int i=0;i<perPage;++i) if(sourcePage*perPage+i<sources.size()) {
+      const auto& source=sources[sourcePage*perPage+i];
+      auto r=l.row(i);
+      renderer.drawRect(r.x,r.y,r.w,r.h);
+      line(renderer,{r.x,r.y,r.w,r.h/2},std::string(selectedSource(value,source.first)?"[x] ":"[ ] ")+source.second,UI_10_FONT_ID,true);
+      line(renderer,{r.x,r.y+r.h/2,r.w,r.h/2},source.first,SMALL_FONT_ID);
+    }
+    button(renderer,l.footer(0),"Previous",sourcePage>0);
+    button(renderer,l.footer(2),"Next",(sourcePage+1)*perPage<sources.size());
   } else {
     line(renderer,l.headline(),"Confirm",UI_12_FONT_ID,true);
     line(renderer,l.wide(0),confirm==Confirm::Remove?"Remove the offline download?":
@@ -293,7 +580,15 @@ void LibraryActivity::render(RenderLock&&) {
     line(renderer,l.wide(1),"This choice cannot be undone.");
     button(renderer,l.wide(2),"Confirm",!busy);button(renderer,l.wide(3),"Cancel",!busy);
   }
-  if(!message.empty()) line(renderer,l.status(),message,SMALL_FONT_ID);
+  if(!message.empty()) {
+    const auto split=message.find('\n');
+    auto r=l.status();
+    if(split==std::string::npos) line(renderer,r,message,SMALL_FONT_ID);
+    else {
+      r.h/=2;line(renderer,r,message.substr(0,split),SMALL_FONT_ID);
+      r.y+=r.h;line(renderer,r,message.substr(split+1),SMALL_FONT_ID);
+    }
+  }
   renderer.displayBuffer(HalDisplay::FULL_REFRESH);
 #ifdef SIMULATOR
   if(screen==Screen::Detail) {

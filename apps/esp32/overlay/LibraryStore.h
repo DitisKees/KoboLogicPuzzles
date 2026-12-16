@@ -1,5 +1,5 @@
 #pragma once
-#include "LibraryModel.h"
+#include "CatalogFilters.h"
 #include <vector>
 
 namespace klp {
@@ -9,9 +9,13 @@ struct LibrarySummary {
   std::string id,key,title,source,origin;
   int width=0,height=0;
   bool dirty=false,conflict=false,completed=false,started=false,readable=true;
+  std::string game="fill-a-pix",revision{};
+  int difficultyQuarter=0,solvability=0;
 };
 
 bool atomicWrite(const std::string& path,const std::string& data);
+bool loadPreferences(Preferences& preferences);
+bool savePreferences(const Preferences& preferences);
 bool loadConfig(ServerConfig& config);
 bool saveConfig(const ServerConfig& config);
 bool loadBoard(const std::string& id,SavedBoard& board);

@@ -1,5 +1,6 @@
 #include "../overlay/FillAPix.h"
 #include "../overlay/LibraryModel.h"
+#include "../overlay/CatalogFilters.h"
 #include "../overlay/OtaFeed.h"
 #include <cassert>
 #include <iostream>
@@ -112,10 +113,40 @@ void testView() {
     assert(touch.move({35,10}) && touch.dragging);
     touch.reset(); assert(!touch.active);
   }
+  // The compact toolbar leaves 35% more board area on the A4.
+  const auto compact=PuzzleLayout::make(552,768);
+  assert(compact.board.w==536 && compact.board.h==627);
+  for (const auto& b:ToolsLayout::make(552,768).buttons)
+    assert(b.box.w>=44 && b.box.h>=44);
+  std::vector<std::vector<int>> runs(30,{1,2,1,1,1,1,1,1});
+  auto gutters=NonogramGutters::make(compact.board,-2,runs,runs);
+  assert(gutters.left==99 && gutters.top==99);
+  GridViewport dense;
+  dense.zoom=-2;
+  auto small=dense.view(gutters.grid(compact.board),30,30);
+  assert(small.cell==12 && small.columns==30 && small.rows==30);
+  auto window=NonogramGutters::window(runs[0],gutters.left-3,gutters.pitch,[&](int n){return gutters.rowWidth(n);});
+  assert(!window.overflow && window.first==0 && window.used==96);
+  std::vector<int> many(25,1);
+  window=NonogramGutters::window(many,100,gutters.pitch,[&](int n){return gutters.rowWidth(n);});
+  assert(window.overflow && window.first==18 && window.used==96);
+  std::vector<int> wide={12,1,10};
+  window=NonogramGutters::window(wide,48,12,[&](int n){return gutters.rowWidth(n);});
+  assert(!window.overflow && window.used==48);
+  dense.reveal(compact.board,50,50,{40,40});
+  const auto old=dense.view(compact.board,50,50);
+  dense.zoomTo(2,old,compact.board,50,50,{40,40});
+  assert(dense.view(compact.board,50,50).contains({40,40}));
+  for(int cell:{12,15,20,25,32,64}) {
+    const auto type=ClueTypography::fit(150,12,cell,16,2);
+    assert(type.scale>0 && type.scale<=256 && type.advance*2+type.gap+2<=cell);
+    assert(type.height+2<=16);
+  }
+  assert(ClueTypography::fit(150,12,20,16,2).scale==256);
   GridViewport large;
   const auto layout=PuzzleLayout::make(552,768);
   auto detail=large.view(layout.board,50,45);
-  assert(detail.cell>=26 && detail.columns<50 && detail.rows<45);
+  assert(detail.cell>=20 && detail.columns<50 && detail.rows<45);
   large.reveal(layout.board,50,45,{49,44});
   assert(large.view(layout.board,50,45).contains({49,44}));
   const auto full=large.view(layout.board,50,45,true);
@@ -147,8 +178,106 @@ void testLibrary() {
   FillAPix::Board parsed;
   assert(!FillAPix::parseApiMarks("..z",3,parsed));
 }
+void testNonogram() {
+  using namespace klp;
+  FillDefinition d;
+  d.game="nonogram";d.width=4;d.height=3;d.id="nonogram-webpbn-12";
+  d.key="nonogram-collection-"+std::string(64,'a');
+  d.rowClues={{1},{1,1},{}};d.columnClues={{2},{},{1},{}};
+  d.solution="#...#.#.....";
+  assert(d.valid());
+  auto invalid=d;invalid.rowClues[0]={5};assert(!invalid.valid());
+  invalid=d;invalid.solution[0]='.';assert(!invalid.valid());
+  invalid=d;invalid.columnClues[0]={0};assert(!invalid.valid());
+  FillAPix p(d);
+  assert(!p.solved() && p.clue(0,0)==-1 && p.check().conflicts==0);
+  assert(p.set(1,0,Mark::Black) && p.lineState(false,1)==FillAPix::ClueState::Conflict);
+  assert(p.check().errors==1 && p.check().firstError==1);
+  assert(p.undo());
+  assert(p.set(0,0,Mark::Black) && p.set(0,1,Mark::Black) && p.set(2,1,Mark::Black) && p.solved());
+  assert(p.check().errors==0 && p.check().unfinished==0);
+  SavedBoard b{d,"http://localhost","............","","",false,false,false};
+  assert(b.valid() && b.updateMarks(p) && b.completed && b.dirty);
+  assert(!safeId("nonogram-webpbn-0") && !safeId("nonogram-collection-../x"));
+  assert(validKey(d.key));
+  auto wrong=b;wrong.definition.key="fill-a-pix:"+std::string(64,'b');assert(!wrong.valid());
+  // The KOReader marks the first fixed run while the rest is unsolved.
+  auto partial=analyzeLine("##.....",{2,1});
+  assert(!partial.complete && !partial.impossible && partial.done(0) && !partial.done(1));
+  assert(analyzeLine("...##....",{2,2}).fulfilled==0); // run index is ambiguous
+  assert(analyzeLine("##....#",{2,1}).complete);
+  assert(analyzeLine(".......",{}).complete);
+  assert(analyzeLine("###....",{2,1}).impossible);
+  assert(!analyzeLine("###....",{2,1}).done(0));
+  assert(analyzeLine("##x....",{2,1}).done(0));
+  assert(analyzeLine(std::string(49,'.')+"#",{1,1}).done(1));
+  assert(analyzeLine(std::string(50,'.'),Runs(25,1)).fulfilled==0);
+  assert(analyzeLine(std::string(50,'#'),{50}).complete);
+  // Undo must immediately remove a strike; redo restores it.
+  FillAPix progress(d);
+  assert(progress.set(0,0,Mark::Black) && progress.lineClues(true,0).done(0));
+  assert(progress.undo() && !progress.lineClues(true,0).done(0));
+  assert(progress.redo() && progress.lineClues(true,0).done(0));
+  // Brute force all partial 5-cell lines and every attainable clue pattern.
+  for(int encoded=0;encoded<243;++encoded) {
+    auto n=encoded;std::string partial;
+    for(int i=0;i<5;++i) {partial+=".#x"[n%3];n/=3;}
+    for(int clueBits=0;clueBits<32;++clueBits) {
+      std::string example;
+      for(int i=0;i<5;++i) example+=(clueBits&(1<<i))?'#':'.';
+      auto runs=blackRuns(example);bool expected=false;
+      uint32_t expectedDone=(uint32_t{1}<<runs.size())-1;
+      std::vector<int> starts(runs.size(),-1);
+      for(int bits=0;bits<32;++bits) {
+        std::string solution;bool compatible=true;
+        for(int i=0;i<5;++i) {
+          const bool black=(bits&(1<<i))!=0;
+          solution+=black?'#':'.';
+          if((partial[i]=='#' && !black) || (partial[i]=='x' && black)) compatible=false;
+        }
+        if(compatible && blackRuns(solution)==runs) {
+          expected=true;
+          int run=0;
+          for(int i=0;i<5;++i) {
+            if(solution[i]!='#') continue;
+            const int first=i;
+            while(i+1<5 && solution[i+1]=='#') ++i;
+            if(starts[run]>=0 && starts[run]!=first) expectedDone&=~(uint32_t{1}<<run);
+            starts[run]=first;
+            for(int j=first;j<=i;++j)
+              if(partial[j]!='#') expectedDone&=~(uint32_t{1}<<run);
+            ++run;
+          }
+        }
+      }
+      assert(feasibleLine(partial,runs)==expected);
+      const auto status=analyzeLine(partial,runs);
+      assert(status.impossible==!expected);
+      assert(status.complete==(blackRuns(partial)==runs));
+      assert(status.fulfilled==(expected?expectedDone:0));
+    }
+  }
+}
+void testFilters() {
+  using namespace klp;
+  std::string result;
+  assert(normalizeFilter(FilterField::Width," 10 , 20 - 30 ",result) && result=="10,20-30");
+  assert(normalizeFilter(FilterField::Difficulty,"2.50, 3-4.25",result) && result=="2.5,3-4.25");
+  assert(normalizeFilter(FilterField::Solvability,"1,3,6",result) && result=="1,3,6");
+  assert(normalizeFilter(FilterField::Source,"grandgames,sen-ltd",result) && result=="grandgames,sen-ltd");
+  assert(!normalizeFilter(FilterField::Width,"0,50",result));
+  assert(!normalizeFilter(FilterField::Width,"50-51",result));
+  assert(!normalizeFilter(FilterField::Difficulty,"2.1",result));
+  assert(!normalizeFilter(FilterField::Solvability,"1-3",result));
+  assert(!normalizeFilter(FilterField::Source,"janko,&x",result));
+  assert(!normalizeFilter(FilterField::Width,"10,",result));
+  CatalogFilters f;assert(f.valid("fill-a-pix") && f.value(0)=="1-50");
+  f.values[2]="3.5";assert(f.valid("nonogram") && !f.valid("fill-a-pix"));
+}
 int main() {
   testLibrary();
+  testNonogram();
+  testFilters();
   testGrid();
   testView();
   std::string digest(64,'a');

@@ -5,6 +5,11 @@
 
 namespace klp {
 inline bool safeId(std::string_view id) {
+  if(id.substr(0,16)=="nonogram-webpbn-")
+    return id.size()>16 && id.size()<=26 && id[16]!='0' && id.substr(16).find_first_not_of("0123456789")==std::string_view::npos &&
+      (id.size()<26 || id.substr(16)<="2147483647");
+  if(id.substr(0,20)=="nonogram-collection-")
+    return id.size()==84 && id.substr(20).find_first_not_of("0123456789abcdef")==std::string_view::npos;
   if(id.size()<=11 || id.size()>100 || id.substr(0,11)!="fill-a-pix-") return false;
   return id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")==std::string_view::npos;
 }
@@ -13,6 +18,7 @@ inline bool validRevision(std::string_view revision) {
       revision.find_first_not_of("0123456789abcdef")==std::string_view::npos);
 }
 inline bool validKey(std::string_view key) {
+  if(key.substr(0,20)=="nonogram-collection-") return safeId(key);
   return key.size()>11 && key.size()<=110 && key.substr(0,11)=="fill-a-pix:" &&
       key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-:")==std::string_view::npos;
 }
@@ -46,6 +52,8 @@ struct SavedBoard {
   bool valid() const {
     FillAPix::Board board;
     return definition.valid() && safeId(definition.id) && validKey(definition.key) &&
+        (definition.nonogram()==(definition.id.substr(0,9)=="nonogram-")) &&
+        (definition.nonogram()==(definition.key.substr(0,9)=="nonogram-")) &&
         validOrigin(origin) && validRevision(revision) && validRevision(conflictRevision) &&
         (!conflict || dirty) && (conflict || conflictRevision.empty()) &&
         (dirty || !revision.empty() || (!completed && marks.find_first_not_of('.')==std::string::npos)) &&

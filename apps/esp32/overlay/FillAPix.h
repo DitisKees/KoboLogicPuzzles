@@ -2,15 +2,125 @@
 #include "GridMarks.h"
 #include <string>
 #include <string_view>
+#include <vector>
+#include <cstdint>
 
 namespace klp {
 inline constexpr int maxGridSide=50;
 inline bool validDimensions(int w,int h) { return w>0 && h>0 && w<=maxGridSide && h<=maxGridSide; }
 
+using Runs = std::vector<uint8_t>;
+inline bool validRuns(const Runs& runs,int length) {
+  int used=0;
+  for(auto n:runs) { if(!n || n>length) return false; used+=n+1; }
+  return runs.empty() || used-1<=length;
+}
+inline Runs blackRuns(std::string_view line) {
+  Runs runs; int n=0;
+  for(char c:line) { if(c=='#') ++n; else if(n) {runs.push_back(n);n=0;} }
+  if(n) runs.push_back(n);
+  return runs;
+}
+// Each bit p records whether the first k runs can fit in the first p
+// cells. A line has at most 50 cells and 25 runs, so both forward and
+// reversed prefix tables fit in a few hundred bytes, including on the A4.
+inline constexpr int maxLineRuns=(maxGridSide+1)/2;
+using LinePrefixes=std::array<uint64_t,maxLineRuns+1>;
+inline bool prefixFits(uint64_t mask,int p) { return (mask & (uint64_t{1}<<p))!=0; }
+inline bool canPrecedeRun(uint64_t mask,std::string_view line,int first,bool reverse=false) {
+  return first==0 ? prefixFits(mask,0) :
+      line[reverse?line.size()-first:first-1]!='#' && prefixFits(mask,first-1);
+}
+inline LinePrefixes linePrefixes(std::string_view line,const Runs& runs,bool reverse=false) {
+  LinePrefixes prefixes{};
+  const int n=static_cast<int>(line.size()), m=static_cast<int>(runs.size());
+  std::array<int,maxGridSide+1> crossed{};
+  auto mark=[&](int pos){return line[reverse?n-1-pos:pos];};
+  prefixes[0]=1;
+  for(int p=1;p<=n;++p) {
+    crossed[p]=crossed[p-1]+(mark(p-1)=='x');
+    if(mark(p-1)!='#' && prefixFits(prefixes[0],p-1)) prefixes[0]|=uint64_t{1}<<p;
+  }
+  for(int k=1;k<=m;++k) {
+    const int count=runs[reverse?m-k:k-1];
+    for(int p=1;p<=n;++p) {
+      const int first=p-count;
+      if((mark(p-1)!='#' && prefixFits(prefixes[k],p-1)) ||
+         (first>=0 && crossed[p]==crossed[first] && canPrecedeRun(prefixes[k-1],line,first,reverse)))
+        prefixes[k]|=uint64_t{1}<<p;
+    }
+  }
+  return prefixes;
+}
+inline bool feasibleLine(std::string_view line,const Runs& runs) {
+  if(line.size()>maxGridSide || !validRuns(runs,static_cast<int>(line.size()))) return false;
+  return prefixFits(linePrefixes(line,runs)[runs.size()],static_cast<int>(line.size()));
+}
+struct LineClues {
+  bool complete=false, impossible=false;
+  uint32_t fulfilled=0;
+  bool done(size_t index) const { return complete || (index<maxLineRuns && (fulfilled & (uint32_t{1}<<index))); }
+};
+// Match the KOReader rule: all matching black runs complete a line even
+// with undecided white cells. Otherwise a single clue is fulfilled only
+// when EVERY compatible placement locates that run at the same fully
+// black segment. Never consult the solution or cross additional cells.
+inline LineClues analyzeLine(std::string_view line,const Runs& runs) {
+  const int n=static_cast<int>(line.size()), m=static_cast<int>(runs.size());
+  if(n>maxGridSide || !validRuns(runs,n)) return {false,true,0};
+  if(blackRuns(line)==runs) return {true,false,(uint32_t{1}<<m)-1};
+  const auto prefix=linePrefixes(line,runs);
+  if(!prefixFits(prefix[m],n)) return {false,true,0};
+  if(line.find('#')==std::string_view::npos) return {};
+  const auto suffix=linePrefixes(line,runs,true);
+  std::array<int,maxGridSide+1> crossed{},filled{};
+  for(int p=1;p<=n;++p) {
+    crossed[p]=crossed[p-1]+(line[p-1]=='x');
+    filled[p]=filled[p-1]+(line[p-1]=='#');
+  }
+  LineClues result;
+  for(int k=0;k<m;++k) {
+    bool found=false,done=false;
+    const int count=runs[k];
+    for(int first=0;first+count<=n;++first) {
+      const int end=first+count;
+      if(crossed[end]!=crossed[first] || !canPrecedeRun(prefix[k],line,first) ||
+         !canPrecedeRun(suffix[m-k-1],line,n-end,true)) continue;
+      if(found || filled[end]-filled[first]!=count) {done=false;break;}
+      found=done=true;
+    }
+    if(done) result.fulfilled|=uint32_t{1}<<k;
+  }
+  return result;
+}
 struct FillDefinition {
   int width=10, height=10;
   std::string id, key, title="Heart", source, clues, solution;
+  std::string game="fill-a-pix";
+  std::vector<Runs> rowClues{},columnClues{};
+  std::string originalTitle{},metadataFingerprint{};
+  int difficultyQuarter=0,solvability=0;
+  bool nonogram() const {return game=="nonogram";}
   bool valid() const {
+    if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
+    if(solvability<0 || solvability>6) return false;
+    if(nonogram()) {
+      if(!validDimensions(width,height) || rowClues.size()!=static_cast<size_t>(height) ||
+         columnClues.size()!=static_cast<size_t>(width) || !clues.empty() ||
+         (!solution.empty() && (solution.size()!=static_cast<size_t>(width*height) ||
+            solution.find_first_not_of("#.")!=std::string::npos))) return false;
+      for(int y=0;y<height;++y)
+        if(!validRuns(rowClues[y],width) || (!solution.empty() && blackRuns(std::string_view(solution).substr(y*width,width))!=rowClues[y])) return false;
+      for(int x=0;x<width;++x) {
+        if(!validRuns(columnClues[x],height)) return false;
+        if(!solution.empty()) {
+          std::string line; for(int y=0;y<height;++y) line+=solution[y*width+x];
+          if(blackRuns(line)!=columnClues[x]) return false;
+        }
+      }
+      return true;
+    }
+    if(game!="fill-a-pix" || !rowClues.empty() || !columnClues.empty()) return false;
     if (!validDimensions(width,height) || clues.size()!=static_cast<size_t>(width*height) ||
         (!solution.empty() && solution.size()!=clues.size())) return false;
     bool numbered=false;
@@ -61,6 +171,7 @@ class FillAPix : public GridMarks {
   struct Check { int conflicts = 0, unfinished = 0, errors = 0, remaining = 0, firstError = -1; };
 
   int clue(int x, int y) const {
+    if(definition.nonogram()) return -1;
     char c=definition.clues[y*width+x]; return c=='.' ? -1 : c-'0';
   }
   Counts counts(int x, int y) const {
@@ -82,7 +193,30 @@ class FillAPix : public GridMarks {
     if (c.black > target || c.black + c.undecided < target) return ClueState::Conflict;
     return ClueState::Open;
   }
+  std::string line(bool row,int index) const {
+    std::string result;
+    for(int i=0;i<(row?width:height);++i) {
+      const auto m=at(row?Cell{i,index}:Cell{index,i});
+      result+=m==Black?'#':m==White?'x':'.';
+    }
+    return result;
+  }
+  LineClues lineClues(bool row,int index) const {
+    return analyzeLine(line(row,index),(row?definition.rowClues:definition.columnClues)[index]);
+  }
+  ClueState lineState(bool row,int index) const {
+    const auto& clues=(row?definition.rowClues:definition.columnClues)[index];
+    auto marks=line(row,index);
+    if(blackRuns(marks)==clues)
+      return marks.find('.')==std::string::npos?ClueState::Satisfied:ClueState::Matched;
+    return feasibleLine(marks,clues)?ClueState::Open:ClueState::Conflict;
+  }
   bool solved() const {
+    if(definition.nonogram()) {
+      for(int y=0;y<height;++y) if(blackRuns(line(true,y))!=definition.rowClues[y]) return false;
+      for(int x=0;x<width;++x) if(blackRuns(line(false,x))!=definition.columnClues[x]) return false;
+      return true;
+    }
     for (int y = 0; y < height; ++y)
       for (int x = 0; x < width; ++x)
         if (clue(x,y)>=0 && counts(x,y).black != clue(x,y)) return false;
@@ -91,9 +225,16 @@ class FillAPix : public GridMarks {
   bool hasSolution() const { return !definition.solution.empty(); }
   Check check() const {
     Check result;
+    if(definition.nonogram()) {
+      for(bool row:{true,false}) for(int i=0;i<(row?height:width);++i) {
+        auto state=lineState(row,i);
+        result.conflicts+=state==ClueState::Conflict;
+        result.unfinished+=state==ClueState::Conflict || state==ClueState::Open;
+      }
+    }
     for (int y = 0; y < height; ++y)
       for (int x = 0; x < width; ++x) {
-        const auto state = clueState(x,y);
+        const auto state = definition.nonogram()?ClueState::Absent:clueState(x,y);
         result.conflicts += state == ClueState::Conflict;
         result.unfinished += state == ClueState::Conflict || state == ClueState::Open;
         const auto mark = at({x,y});

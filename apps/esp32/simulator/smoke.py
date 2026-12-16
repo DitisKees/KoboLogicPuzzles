@@ -55,22 +55,28 @@ def one_theme(binary, out, sd, theme, style):
 
     # Match the shared PuzzleLayout geometry, then require the actual view
     # logged by the firmware to agree. All actions hit the rendered controls.
-    margin, gap, bh = 28, 5, 44
-    bottom = height-margin-2*bh-gap
-    area_x, area_y = margin, margin+bh+gap+30+gap
+    margin, gap, bh = 8, 4, 48
+    bottom = height-margin-bh
+    area_x, area_y = margin, margin+44+gap
     area_w = width-2*margin
-    area_h = bottom-29-(margin+bh+gap)-30-2*gap
-    cell = min((area_w-2)//10,(area_h-2)//10)
+    area_h = bottom-25-gap-area_y
+    cell = min((area_w-2)//10,(area_h-2)//10,64)
     left = area_x+(area_w-10*cell)//2
     top = area_y+(area_h-10*cell)//2
     x, y = left+cell//2, top+cell//2
 
     def button(row, index):
-        n = 3 if row == 0 else 6
+        # Map previous test actions to the compact toolbar or the Tools menu.
+        mapping = {
+            (0,0): "52,30", (0,1): "tool:3", (0,2): f"{width-8-72-4-44},30",
+            (1,5): "tool:4", (2,1): "tool:0", (2,4): "tool:2", (2,5): "tool:1",
+        }
+        if (row,index) in mapping:
+            return mapping[row,index]
+        slot = index if row == 1 else {0:5,2:6,3:7}[index]
         span = area_w+gap
-        a, b = index*span//n, (index+1)*span//n-gap
-        yy = margin if row == 0 else bottom+(row-1)*(bh+gap)
-        return f"{margin+(a+b)//2},{yy+bh//2}"
+        a, b = slot*span//8, (slot+1)*span//8-gap
+        return f"{margin+(a+b)//2},{bottom+bh//2}"
 
     modal_w, modal_h = min(width-64,440), min(height-64,320)
     modal_y = (height-modal_h)//2
@@ -87,6 +93,14 @@ def one_theme(binary, out, sd, theme, style):
     open_puzzle = f"0:WAIT:KLP_SIM_HOME {style};500:TAP:{hx},{hy};500:WAIT:KLP_SIM_LIBRARY 0 0 0 0;500:TAP:{width//2},142"
     script = [open_puzzle, f"500:WAIT:{view(0,0,0,10,10,cell)}", "350:SHOT:empty.bmp"]
     def action(point, expected, duration=None):
+        if point.startswith("tool:"):
+            index=int(point.split(":")[1])
+            tool_w=min(width-24,440)
+            tool_x=(width-tool_w)//2
+            bw=(tool_w-32)//2
+            tool_y=(height-252)//2
+            script.extend([f"500:TAP:{width-8-36},30","500:WAIT:KLP_SIM_TOOLS"])
+            point=f"{tool_x+12+(index%2)*(bw+8)+bw//2},{tool_y+60+(index//2)*50}"
         suffix = "" if duration is None else f",{duration}"
         script.extend([f"500:TAP:{point}{suffix}", f"{max(500,(duration or 0)+200)}:WAIT:{expected}"])
     def swipe(x1,y1,x2,y2,expected):
@@ -131,8 +145,8 @@ def one_theme(binary, out, sd, theme, style):
         action(dialog(1),board("12",2))
 
         zoom_cell=cell*125//100
-        cols=(area_w-2)//zoom_cell
-        rows=(area_h-2)//zoom_cell
+        cols=min(10,(area_w-2)//zoom_cell)
+        rows=min(10,(area_h-2)//zoom_cell)
         action(button(2,3),view(1,0,0,cols,rows,zoom_cell))
         action(button(2,2),view(0,0,0,10,10,cell))
         action(button(2,3),view(1,0,0,cols,rows,zoom_cell))
@@ -258,9 +272,9 @@ def network_library(binary, out, sd):
             "500:WAIT:KLP_SIM_LIBRARY 0 0 0 0", "500:TAP:276,50",
             "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0", "350:SHOT:catalog.bmp",
             "500:TAP:276,209", "750:WAIT:KLP_SIM_LIBRARY 2 1 1 0",
-            play(), "500:SHOT:downloaded.bmp", "500:TAP:180,298",
+            play(), "500:SHOT:downloaded.bmp", "500:TAP:180,305",
             "500:WAIT:KLP_SIM_BOARD 10 1 0",
-            "500:TAP:109,50", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
+            "500:TAP:52,30", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
         ])
         board = json.loads(save.read_text())
         if board["marks"] != "#..........." or not board["dirty"] or not board["completed"] or board["title"] != "Small heart":
@@ -279,8 +293,8 @@ def network_library(binary, out, sd):
         # uploads against its old base, and must preserve both copies.
         state["revision"] += 1
         state["progress"].update(marks="....#.......", completed=False, revision=format(state["revision"], "032x"))
-        sequence("conflict", select + [play(), "500:TAP:180,298", "500:WAIT:KLP_SIM_BOARD 00 0 0",
-            "500:TAP:109,50", "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0", "500:TAP:276,209",
+        sequence("conflict", select + [play(), "500:TAP:180,305", "500:WAIT:KLP_SIM_BOARD 00 0 0",
+            "500:TAP:52,30", "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0", "500:TAP:276,209",
             "500:WAIT:KLP_SIM_DETAIL 1 0 0", "500:TAP:276,326", "900:WAIT:KLP_SIM_DETAIL 1 1 0",
             "350:SHOT:conflict.bmp"])
         board = json.loads(save.read_text())
@@ -299,6 +313,280 @@ def network_library(binary, out, sd):
         http.server_close()
         thread.join(timeout=5)
 
+def phase_four(binary, out, sd):
+    out.mkdir(parents=True)
+    root = sd / ".crosspoint/klp"
+    root.mkdir(parents=True)
+    (sd / ".crosspoint/settings.json").write_text(json.dumps({"uiTheme": 1, "pluginsEnabled": 0}))
+    ids = [f"nonogram-webpbn-{n}" for n in range(12, 17)]
+    definitions = {}
+    for i, ident in enumerate(ids):
+        definitions[ident] = {
+            "id": ident, "progressKey": "nonogram-collection-" + f"{i+1:064x}",
+            "game": "nonogram", "schemaVersion": 1, "title": f"Grid {i+1}",
+            "width": 4, "height": 3, "rowClues": [[1], [1, 1], []],
+            "columnClues": [[2], [], [1], []], "solution": "#...#.#.....",
+            "metadata": {"source": "webpbn", "difficulty": 2.5, "solvability": 3},
+        }
+
+    def progress(ident, marks, revision, completed=False):
+        return {"puzzleId": ident, "schemaVersion": 1, "marks": marks,
+                "completed": completed, "revision": f"{revision:032x}"}
+
+    remote = {ids[3]: progress(ids[3], "#...........", 1),
+              ids[4]: progress(ids[4], "#...#.#.....", 2, True)}
+    counts = {"read": 0, "queue": 0, "upload": 0, "metadata": 0}
+    errors = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def respond(self, obj, status=200):
+            raw = json.dumps(obj).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            path = urlparse(self.path)
+            if path.path == "/api/v2/capabilities":
+                return self.respond({"puzzleSources": {"nonogram": {
+                    "janko": {"name": "Janko"}, "webpbn": {"name": "WebPBN"}}}})
+            if path.path == "/api/v2/progress":
+                # Large mixed-game index must not be allocated as a single string.
+                other = [{"puzzleId": "hashi-local-"+f"{i:064x}", "progressKey": "hashi-local-"+f"{i:064x}",
+                          "revision": "a"*32} for i in range(220)]
+                return self.respond({"boards": other + [
+                    {"puzzleId": ident, "progressKey": definitions[ident]["progressKey"],
+                     "revision": value["revision"]} for ident, value in remote.items()]})
+            if path.path == "/api/v2/puzzles":
+                q = parse_qs(path.query)
+                if q.get("game") == ["fill-a-pix"]:
+                    if q.get("widthFilter") != ["4"] or q.get("heightFilter") != ["3"]:
+                        errors.append("Fill-a-Pix preferences not applied")
+                    return self.respond({"puzzles": [], "nextBeforeId": None})
+                expected = {"game": ["nonogram"], "widthFilter": ["3,4-5"], "heightFilter": ["2-4"],
+                            "difficultyFilter": ["2.5-3.25"], "solvabilityFilter": ["1,3"],
+                            "order": ["balanced"], "includeCollections": ["true"], "unsolvedFirst": ["true"]}
+                if any(q.get(k) != v for k, v in expected.items()) or q.get("sourceFilter") not in (["webpbn,janko"], ["webpbn"]):
+                    errors.append(f"Unexpected Nonogram filters: {q}")
+                return self.respond({"puzzles": [
+                    dict(definitions[ids[0]], status="started" if ids[0] in remote else "unstarted"),
+                    dict(definitions[ids[4]], status="solved")], "nextBeforeId": None})
+            if path.path.startswith("/api/v2/puzzles/"):
+                return self.respond(definitions[path.path.rsplit("/", 1)[1]])
+            return self.respond({}, 404)
+
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/api/v2/puzzles/metadata":
+                counts["metadata"] += 1
+                entries = {}
+                for ident, known in data["versions"].items():
+                    fingerprint = "b"*64
+                    entries[ident] = {"status": "unchanged", "fingerprint": fingerprint} if known == fingerprint else {
+                        "status": "changed", "fingerprint": fingerprint,
+                        "metadata": {"difficulty": 3.25, "solvability": 3,
+                                     "titleTranslations": {"original": definitions[ident]["title"], "values": {"en": "Translated grid"}}}}
+                return self.respond({"records": entries})
+            if self.path == "/api/v2/offline-queue":
+                counts["queue"] += 1
+                expected = {"game": "nonogram", "widthFilter": "3,4-5", "heightFilter": "2-4",
+                            "difficultyFilter": "2.5-3.25", "solvabilityFilter": "1,3",
+                            "sourceFilter": "webpbn", "order": "balanced", "includeCollections": True}
+                if any(data.get(k) != v for k, v in expected.items()):
+                    errors.append(f"Unexpected queue filters: {data}")
+                cached = set(data["cachedUnstartedPuzzleIds"])
+                excluded = set(data["excludedPuzzleIds"])
+                if ids[0] not in excluded:
+                    errors.append("Started puzzle not excluded from top-up")
+                needed = data["targetCount"] - len(cached)
+                choices = [definitions[i] for i in ids[1:3] if i not in cached | excluded]
+                puzzles = choices[:max(needed, 0)]
+                return self.respond({"puzzles": puzzles, "remaining": max(0, needed-len(puzzles))})
+            board = data["boards"][0]
+            ident = board["puzzleId"]
+            key = definitions[ident]["progressKey"]
+            if self.path == "/api/v2/progress/read":
+                counts["read"] += 1
+                row = {"puzzleId": ident, "progressKey": key}
+                if ident in remote:
+                    row["progress"] = remote[ident]
+                return self.respond({"boards": [row]})
+            if self.path == "/api/v2/progress":
+                counts["upload"] += 1
+                if ident in remote and board.get("baseRevision") != remote[ident]["revision"]:
+                    errors.append("Wrong upload revision")
+                remote[ident] = progress(ident, board["marks"], 3, board["completed"])
+                return self.respond({"boards": [{"puzzleId": ident, "progressKey": key,
+                                                 "revision": remote[ident]["revision"], "status": "saved"}]})
+            return self.respond({}, 404)
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    try:
+        (root / "server.json").write_text(json.dumps({"version": 1, "origin": f"http://127.0.0.1:{http.server_port}", "token": ""}))
+        (root / "preferences.json").write_text(json.dumps({"version": 1, "hideSolved": True,
+            "fill-a-pix": {"widthFilter": "4", "heightFilter": "3", "order": "oldest", "queue": 0},
+            "nonogram": {"widthFilter": "3,4-5", "heightFilter": "2-4", "difficultyFilter": "2.5-3.25",
+                         "solvabilityFilter": "1,3", "sourceFilter": "webpbn,janko", "order": "balanced", "queue": 2}}))
+        log = run(binary, sd, out, "0:WAIT:KLP_SIM_HOME list;350:QUIT", "home")
+        match = re.search(HOME, log)
+        hx, hy = map(int, match.groups()[1:3])
+        start = f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}"
+        def sequence(name, actions):
+            run(binary, sd, out, ";".join([start] + actions + ["600:QUIT"]), name)
+            if errors:
+                raise RuntimeError(str(errors))
+
+        sequence("nonogram", [
+            "500:WAIT:KLP_SIM_LIBRARY 0 0 0 0", "500:TAP:276,50",
+            "750:WAIT:KLP_SIM_LIBRARY 1 0 0 0", "500:TAP:150,142",
+            "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0", "500:TAP:400,142",
+            "500:WAIT:KLP_SIM_LIBRARY 5 0 1 0", "350:SHOT:filters.bmp",
+            "500:TAP:276,591", "750:WAIT:KLP_SIM_LIBRARY 6 0 1 0",
+            "500:TAP:276,209", "500:WAIT:KLP_SIM_LIBRARY 6 0 0 0",
+            "350:SHOT:sources.bmp", "500:TAP:109,50",
+            "500:WAIT:KLP_SIM_LIBRARY 5 0 0 0", "500:TAP:443,718",
+            "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0", "500:TAP:276,209",
+            "750:WAIT:KLP_SIM_LIBRARY 2 1 1 0", "500:TAP:276,261",
+            "500:WAIT:KLP_SIM_VIEW 0 0 0 4 3 64", "350:SHOT:nonogram.bmp",
+            "500:TAP:197,315", "500:WAIT:KLP_SIM_BOARD 10 1 0",
+            "500:WAIT:KLP_SIM_CLUES 0 1 1 0 0 0 0 0",
+            "500:TAP:52,30", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
+        ])
+        prefs = json.loads((root / "preferences.json").read_text())
+        assert prefs["nonogram"]["sourceFilter"] == "webpbn" and prefs["fill-a-pix"]["widthFilter"] == "4"
+        save = root / (ids[0]+".json")
+        b = json.loads(save.read_text())
+        assert b["marks"] == "#..........." and b["dirty"] and not b["completed"] and b["game"] == "nonogram"
+
+        sequence("sync-all", ["500:WAIT:KLP_SIM_LIBRARY 0 1 0 0", "500:TAP:276,718",
+            "900:WAIT:KLP_SIM_LIBRARY 0 3 0 0", "350:SHOT:queue.bmp"])
+        b = json.loads(save.read_text())
+        assert not b["dirty"] and remote[ids[0]]["marks"] == b["marks"]
+        assert b["title"] == "Translated grid" and b["difficultyQuarter"] == 13
+        assert counts["upload"] == 1 and counts["queue"] == 2
+        old_reads = counts["read"]
+        sequence("repeat-sync-all", ["500:WAIT:KLP_SIM_LIBRARY 0 3 0 0", "500:TAP:276,718",
+            "900:WAIT:KLP_SIM_NET Synced 3 | Added 0 | Conflicts 0 | Failed 0"])
+        assert counts["read"] == old_reads and counts["upload"] == 1
+        sequence("restore", ["500:WAIT:KLP_SIM_LIBRARY 0 3 0 0", "500:TAP:443,50",
+            "500:WAIT:KLP_SIM_LIBRARY 3 3 0 0", "500:TAP:276,391",
+            "900:WAIT:KLP_SIM_LIBRARY 3 4 0 0"])
+        assert json.loads((root / (ids[3]+".json")).read_text())["marks"] == remote[ids[3]]["marks"]
+        assert not (root / (ids[4]+".json")).exists()
+        for name in ("filters", "sources", "nonogram", "queue"):
+            screenshot(out, name)
+        print("Phase 4: persisted filters, source selection, Nonogram, large index, conditional metadata, queue and restore passed")
+    finally:
+        http.shutdown()
+        http.server_close()
+        thread.join(timeout=5)
+
+def dense_nonogram(binary, out, sd):
+    """Cover the small-screen layout with a dense 30x30 offline puzzle."""
+    out.mkdir(parents=True)
+    root=sd / ".crosspoint/klp"
+    root.mkdir(parents=True)
+    (sd / ".crosspoint/settings.json").write_text(json.dumps({"uiTheme":1,"pluginsEnabled":0}))
+    ident="nonogram-webpbn-999"
+    solution="".join("#" if (x+y)%4==0 else "." for y in range(30) for x in range(30))
+    def runs(line):
+        return [len(group) for group in line.split(".") if group]
+    saved=root / (ident+".json")
+    # Match the firmware's on-disk format byte for byte. Text-mode writes
+    # translate LF to CRLF on Windows and make this strict index unreadable.
+    (root / "library-index.txt").write_bytes(("KLP-INDEX-1\n"+ident+"\n").encode("ascii"))
+    saved.write_text(json.dumps({
+        "version":1,"id":ident,"key":"nonogram-collection-"+("f"*64),"title":"Dense 30 x 30",
+        "game":"nonogram","source":"WebPBN","origin":"http://localhost","width":30,"height":30,
+        "clues":"","solution":solution,"marks":"."*900,"revision":"","conflictRevision":"",
+        "dirty":False,"conflict":False,"completed":False,
+        "rowClues":[runs(solution[y*30:(y+1)*30]) for y in range(30)],
+        "columnClues":[runs(solution[x::30]) for x in range(30)],
+    }))
+    log=run(binary,sd,out,"0:WAIT:KLP_SIM_HOME list;350:QUIT","home")
+    hx,hy=map(int,re.search(HOME,log).groups()[1:3])
+    start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}",
+           "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,209",
+           "500:WAIT:KLP_SIM_LIBRARY 2 1 0 0","500:TAP:276,261"]
+    full="KLP_SIM_VIEW -2 0 0 30 30 12 145 239"
+    run(binary,sd,out,";".join(start+[
+        f"500:WAIT:{full}","350:SHOT:fit.bmp",
+        "500:TAP:151,245","500:WAIT:KLP_SIM_BOARD 10 1 0",
+        "500:WAIT:KLP_SIM_CLUES 0 1 0 0 0 1 0 0","350:SHOT:fulfilled-clues.bmp",
+        # Undo and re-mark: these are partial lines, not fully crossed.
+        "500:TAP:377,736","500:WAIT:KLP_SIM_BOARD 00 0 0",
+        "500:WAIT:KLP_SIM_CLUES 0 0 0 0 0 0 0 0",
+        "500:TAP:151,245","500:WAIT:KLP_SIM_BOARD 10 1 0",
+        "500:WAIT:KLP_SIM_CLUES 0 1 0 0 0 1 0 0",
+        "500:TAP:130,245","500:WAIT:KLP_SIM_UI 0 0 1 -1",
+        "350:SHOT:dense-clues.bmp","500:TAP:276,512","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+        "500:TAP:512,736","500:WAIT:KLP_SIM_VIEW -1 0 0 27 30 15",
+        "350:SHOT:dense-zoom.bmp","500:TAP:309,736","500:WAIT:KLP_SIM_UI 4 0 0 -1",
+        "500:SWIPE:350,350,275,350,750","1100:WAIT:KLP_SIM_VIEW -1 3 0 27 30 15",
+        "500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS","350:SHOT:tools.bmp",
+        "500:TAP:382,418",f"500:WAIT:{full}",
+        "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","600:QUIT"
+    ]),"dense")
+    for name in ("fit","fulfilled-clues","dense-clues","dense-zoom","tools"):
+        screenshot(out,name)
+    assert json.loads(saved.read_text())["marks"]=="#"+"."*899
+    run(binary,sd,out,";".join(start+[f"500:WAIT:{full}","500:QUIT"]),"reopen")
+    print("Dense Nonogram: automatic fit, individual fulfilled clues, undo, clue inspection, zoom/pan, Tools Fit and persistence passed")
+
+def mixed_nonogram(binary, out, sd):
+    """Screenshot a panned 35x50 puzzle with both single and double digits."""
+    out.mkdir(parents=True)
+    root=sd / ".crosspoint/klp"
+    root.mkdir(parents=True)
+    (sd / ".crosspoint/settings.json").write_text(json.dumps({"uiTheme":1,"pluginsEnabled":0}))
+    ident="nonogram-webpbn-1000"
+    w,h=35,50
+    def black(x,y):
+        if y<12 or 13<=y<=26 or 28<=y<=42:
+            return x<12 or 13<=x<=25 or x>=27
+        return (x+y)%5==0
+    solution="".join("#" if black(x,y) else "." for y in range(h) for x in range(w))
+    # Finish a complete run near the right edge on a few visible rows; leave
+    # the other runs unknown. The right edge fixes which clue is fulfilled.
+    marks="".join("#" if 24<=y<=26 and x>=27 else "." for y in range(h) for x in range(w))
+    def runs(line):
+        return [len(group) for group in line.split(".") if group]
+    (root / "library-index.txt").write_bytes(("KLP-INDEX-1\n"+ident+"\n").encode("ascii"))
+    (root / (ident+".json")).write_text(json.dumps({
+        "version":1,"id":ident,"key":"nonogram-collection-"+("e"*64),"title":"Mixed clues 35 x 50",
+        "game":"nonogram","source":"WebPBN","origin":"http://localhost","width":w,"height":h,
+        "clues":"","solution":solution,"marks":marks,"revision":"","conflictRevision":"",
+        "dirty":True,"conflict":False,"completed":False,
+        "rowClues":[runs(solution[y*w:(y+1)*w]) for y in range(h)],
+        "columnClues":[runs(solution[x::w]) for x in range(w)],
+    }))
+    (root / (ident+".view")).write_bytes(b"KLP-VIEW-1\n0 15 23\n")
+    log=run(binary,sd,out,"0:WAIT:KLP_SIM_HOME list;350:QUIT","home")
+    hx,hy=map(int,re.search(HOME,log).groups()[1:3])
+    start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}",
+           "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,209",
+           "500:WAIT:KLP_SIM_LIBRARY 2 1 0 0","500:TAP:276,261"]
+    run(binary,sd,out,";".join(start+[
+        "500:WAIT:KLP_SIM_VIEW 0 15 23 20 27 20 133 141","350:SHOT:mixed-clues.bmp",
+        "500:TAP:120,171","500:WAIT:KLP_SIM_UI 0 0 1 -1",
+        "500:WAIT:KLP_SIM_CLUES 24 4 0 0 15 0 0 0","350:SHOT:mixed-clue-inspect.bmp",
+        "500:TAP:276,512","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+        "500:TAP:445,736","500:WAIT:KLP_SIM_VIEW -1 ","350:SHOT:mixed-clues-small.bmp",
+        "500:TAP:445,736","500:WAIT:KLP_SIM_VIEW -2 ","350:SHOT:mixed-clues-minimum.bmp",
+        "600:QUIT"
+    ]),"mixed")
+    for name in ("mixed-clues","mixed-clue-inspect","mixed-clues-small","mixed-clues-minimum"):
+        screenshot(out,name)
+    print("Mixed Nonogram: 35x50 one/two-digit clues at three zoom levels passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -309,5 +597,8 @@ def main():
         for theme, style in ((1, "list"), (4, "grid")):
             one_theme(binary, artifacts / style, Path(temp) / style, theme, style)
         network_library(binary, artifacts / "network", Path(temp) / "network")
+        phase_four(binary, artifacts / "phase4", Path(temp) / "phase4")
+        dense_nonogram(binary, artifacts / "dense", Path(temp) / "dense")
+        mixed_nonogram(binary, artifacts / "mixed", Path(temp) / "mixed")
 if __name__ == "__main__":
     main()

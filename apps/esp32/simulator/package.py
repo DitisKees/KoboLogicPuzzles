@@ -21,22 +21,34 @@ def copy_windows_runtime(binary, dest, msys2):
     available = {p.name.lower(): p for p in bin_dir.glob("*.dll")}
     pending = [binary]
     seen = set()
+
+    def include(name, parent):
+        lower = name.lower()
+        if lower in seen:
+            return
+        seen.add(lower)
+        if lower in available:
+            dependency = available[lower]
+            shutil.copy2(dependency, dest / dependency.name)
+            pending.append(dependency)
+        elif lower.startswith(("api-ms-win-", "ext-ms-win-")) or (system / name).is_file():
+            return
+        else:
+            raise RuntimeError(f"Unresolved Windows runtime dependency {name} in {parent}")
+
+    # MSYS2's SDL2 provider is sdl2-compat. SDL2.dll loads SDL3.dll
+    # dynamically (LoadLibrary), so PE import inspection alone misses it.
+    # Require both DLLs from the same UCRT64 installation, and traverse
+    # their ordinary transitive imports just like those of the executable.
+    for name in ("SDL2.dll", "SDL3.dll"):
+        if name.lower() not in available:
+            raise RuntimeError(f"Required SDL runtime missing from UCRT64: {name}")
+        include(name, "SDL compatibility runtime")
     while pending:
         path = pending.pop()
         output = subprocess.check_output([str(objdump), "-p", str(path)], text=True, errors="replace")
         for name in re.findall(r"DLL Name:\s*(\S+)", output):
-            lower = name.lower()
-            if lower in seen:
-                continue
-            seen.add(lower)
-            if lower in available:
-                dependency = available[lower]
-                shutil.copy2(dependency, dest / dependency.name)
-                pending.append(dependency)
-            elif lower.startswith(("api-ms-win-", "ext-ms-win-")) or (system / name).is_file():
-                continue
-            else:
-                raise RuntimeError(f"Unresolved Windows runtime dependency {name} in {path.name}")
+            include(name, path.name)
     print("Bundled MSYS2 DLLs:", ", ".join(sorted(p.name for p in dest.glob("*.dll"))))
 
 def collect_notices(firmware, simulator, dest, msys2):
@@ -96,8 +108,8 @@ def main():
         if windows:
             copy_windows_runtime(binary, dest, args.msys2)
             (dest / "Start-A4.cmd").write_text(
-                '@echo off\ncd /d "%~dp0"\nset "CROSSPOINT_SIM_SD=%~dp0fs_"\n'
-                '"%~dp0KoboLogicPuzzles-A4.exe"\n', encoding="utf-8"
+                '@echo off\nsetlocal\ncd /d "%~dp0" || exit /b 1\nset "CROSSPOINT_SIM_SD=%~dp0fs_"\n'
+                '"%~dp0KoboLogicPuzzles-A4.exe"\nexit /b %errorlevel%\n', encoding="utf-8"
             )
         else:
             executable.chmod(0o755)
@@ -109,13 +121,13 @@ def main():
         (dest / "README.txt").write_text(
             "KoboLogicPuzzles EEGOREAD A4 desktop simulator (not flashable firmware).\n"
             "Extract the complete archive to a writable folder.\n"
-            + ("Run Start-A4.cmd on 64-bit Windows 10/11; curl.exe must be available.\n" if windows
+            + ("Run Start-A4.cmd on 64-bit Windows 10/11; curl.exe must be available.\nSDL2, SDL3 and their UCRT64 runtime DLLs are bundled. Do not copy just the EXE.\n" if windows
                else "On Ubuntu 24.04 x64 install libsdl2-2.0-0, libssl3t64 and curl; run ./start-a4.sh.\n")
             + "Use the mouse for taps/swipes, Up/Down for page buttons, P for Power, H for Home and S for sleep.\n"
             "Select Logic Puzzles on Home (grid icon in cover-grid layout).\n"
             "The fs_ directory is the virtual SD card. Keep it when updating desktop builds.\n"
             "The host simulator cannot flash or validate electrical timing, memory or e-ink behaviour.\n"
-            "The experimental puzzle demo is local only; server sync is a future milestone.\n",
+            "Reading and the puzzle demo work offline. For puzzle downloads and sync, configure a KoboLogicPuzzles server.\n",
             encoding="utf-8")
         if windows:
             with zipfile.ZipFile(args.output / (basename + ".zip"), "w", zipfile.ZIP_DEFLATED) as z:
@@ -128,3 +140,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

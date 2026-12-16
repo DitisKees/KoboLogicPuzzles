@@ -5,8 +5,8 @@
 
 namespace klp {
 class LibraryActivity final : public Activity {
-  enum class Screen { Library, Catalog, Detail, Settings, Confirm };
-  enum class Task { None, Catalog, Next, Download, Sync, KeepLocal, UseServer };
+  enum class Screen { Library, Catalog, Detail, Settings, Confirm, Filters, Sources, Solvability };
+  enum class Task { None, Catalog, Next, Download, Sync, KeepLocal, UseServer, SyncAll, Sources, Restore };
   enum class Confirm { None, Remove, KeepLocal, UseServer };
   Screen screen=Screen::Library;
   Task task=Task::None;
@@ -14,10 +14,20 @@ class LibraryActivity final : public Activity {
   ServerConfig config;
   std::vector<LibrarySummary> library;
   CatalogPage catalog;
-  std::string selected, message, order="newest";
+  Preferences preferences;
+  std::vector<std::pair<std::string,std::string>> sources;
+  std::vector<size_t> visible;
+  size_t sourcePage=0,restoreOffset=0;
+  std::string game="fill-a-pix";
+  std::string selected, message;
   size_t page=0;
   bool busy=false, libraryOk=true, ownsWifi=false;
   void reload();
+  void updateVisible();
+  bool savePrefs(Preferences next);
+  void editFilter(int field);
+  void syncAll(PuzzleServer& server);
+  void restoreStarted(PuzzleServer& server);
   void openNetwork(Task task);
   void runNetwork();
   void play(bool demo);
