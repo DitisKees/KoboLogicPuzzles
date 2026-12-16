@@ -1,5 +1,6 @@
 #include "LibraryActivity.h"
 #include "PuzzleActivity.h"
+#include "HashiActivity.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include "activities/network/WifiSelectionActivity.h"
@@ -8,6 +9,13 @@
 
 namespace klp {
 namespace {
+std::string nextGame(const std::string& game) {return game=="fill-a-pix"?"nonogram":game=="nonogram"?"hashi":"fill-a-pix";}
+const std::vector<std::pair<std::string,std::string>>& ratingOptions(std::string_view game,bool difficulty) {
+  static const std::vector<std::pair<std::string,std::string>> difficulties={{"easy","Easy"},{"medium","Medium"},{"hard","Hard"},{"expert","Expert"}};
+  static const std::vector<std::pair<std::string,std::string>> hashi={{"basic_logic","Basic logic"},{"advanced_logic","Advanced logic"},{"bounded_lookahead","Bounded lookahead"},{"requires_search","Requires search"},{"unknown","Unknown"}};
+  static const std::vector<std::pair<std::string,std::string>> nonogram={{"1","Trivial"},{"2","Line logic"},{"3","Moderate lookahead"},{"4","Deep lookahead"},{"5","Some guessing"},{"6","Much guessing"}};
+  return difficulty?difficulties:game=="hashi"?hashi:nonogram;
+}
 constexpr int perPage=5;
 struct Layout {
   int w,h;
@@ -94,7 +102,7 @@ void LibraryActivity::editFilter(int field) {
         updated.queue=std::atoi(value.c_str());
       } else {
         std::string normalized;
-        if(!normalizeFilter(static_cast<FilterField>(field),key->text,normalized)) {message="Invalid filter; previous value kept.";return;}
+        if(!normalizeGameFilter(game,static_cast<FilterField>(field),key->text,normalized)) {message="Invalid filter; previous value kept.";return;}
         updated.values[field]=std::move(normalized);
       }
       savePrefs(std::move(next));
@@ -138,7 +146,8 @@ void LibraryActivity::play(bool demo) {
   else {
     SavedBoard b;
     if(!loadBoard(selected,b)) {RenderLock lock(*this);message="Cannot read saved puzzle.";requestUpdate();return;}
-    activity=std::make_unique<PuzzleActivity>(renderer,mappedInput,std::move(b));
+    if(b.definition.hashi()) activity=std::make_unique<HashiActivity>(renderer,mappedInput,std::move(b));
+    else activity=std::make_unique<PuzzleActivity>(renderer,mappedInput,std::move(b));
   }
   startActivityForResult(std::move(activity),[this](const ActivityResult&) {
     RenderLock lock(*this);reload(); screen=Screen::Library;message.clear();
@@ -242,7 +251,7 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
   bool queueIncomplete=false;
   if(!listBoards(stock)) {++failed;queueIncomplete=true;}
   else if(failed==0) {
-    for(const std::string type:{"fill-a-pix","nonogram"}) {
+    for(const std::string type:games) {
       const auto& f=preferences.forGame(type);
       // Ramp the target one at a time; each request normally returns at most
       // one definition, avoiding a large allocation on the ESP32.
@@ -259,7 +268,7 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
           if(duplicate!=stock.end() || !addBoard(b)) {++failed;queueIncomplete=true;persisted=false;break;}
           const auto& d=b.definition;
           stock.push_back({d.id,d.key,d.title,d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
-            b.marks.find_first_not_of('.')!=std::string::npos,true,d.game,b.revision,d.difficultyQuarter,d.solvability});
+            b.marks.find_first_not_of('.')!=std::string::npos,true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.hashiDifficulty,d.hashiSolvability});
           ++added;
           if(b.completed || !b.revision.empty()) {queueIncomplete=true;persisted=false;break;}
         }
@@ -383,7 +392,7 @@ void LibraryActivity::goBack() {
   if(screen==Screen::Library) onGoHome(HomeMenuItem::LOGIC_PUZZLES);
   else {
     RenderLock lock(*this);
-    screen=screen==Screen::Confirm?Screen::Detail:screen==Screen::Filters?Screen::Catalog:(screen==Screen::Sources || screen==Screen::Solvability)?Screen::Filters:Screen::Library;message.clear();requestUpdate();
+    screen=screen==Screen::Confirm?Screen::Detail:screen==Screen::Filters?Screen::Catalog:(screen==Screen::Sources || screen==Screen::Solvability || screen==Screen::Difficulty)?Screen::Filters:Screen::Library;message.clear();requestUpdate();
   }
 }
 void LibraryActivity::loop() {
@@ -409,7 +418,7 @@ void LibraryActivity::loop() {
       break;
     case Screen::Catalog:
       if(l.half(0).contains(p)) {
-        {RenderLock lock(*this);game=game=="nonogram"?"fill-a-pix":"nonogram";catalog={};}
+        {RenderLock lock(*this);game=nextGame(game);catalog={};}
         openNetwork(Task::Catalog);return;
       }
       if(l.half(1).contains(p)) {RenderLock lock(*this);screen=Screen::Filters;message.clear();break;}
@@ -451,24 +460,28 @@ void LibraryActivity::loop() {
       for(int i=0;i<5;++i) {
         if(!l.row(i).contains(p)) continue;
         if(i==4) {openNetwork(Task::Sources);return;}
-        if(i==3 && game=="nonogram") {RenderLock lock(*this);screen=Screen::Solvability;sourcePage=0;message.clear();break;}
-        if(i<2 || game=="nonogram") {editFilter(i);return;}
+        if((i==3 && game!="fill-a-pix") || (i==2 && game=="hashi")) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
+        if(i<2 || game!="fill-a-pix") {editFilter(i);return;}
       }
       if(l.footer(0).contains(p)) {
         RenderLock lock(*this);auto next=preferences;next.forGame(game).values={};savePrefs(std::move(next));
       } else if(l.footer(1).contains(p)) {editFilter(5);return;}
       else if(l.footer(2).contains(p)) {openNetwork(Task::Catalog);return;}
       break;
-    case Screen::Solvability:
-      if(l.top(1).contains(p)) {editFilter(3);return;}
-      if(l.top(2).contains(p)) {RenderLock lock(*this);auto next=preferences;next.nonogram.values[3].clear();savePrefs(std::move(next));}
+    case Screen::Difficulty:case Screen::Solvability: {
+      const bool difficulty=screen==Screen::Difficulty;
+      const int field=difficulty?2:3;
+      const auto& options=ratingOptions(game,difficulty);
+      if(l.top(1).contains(p) && game=="nonogram") {editFilter(field);return;}
+      if(l.top(2).contains(p)) {RenderLock lock(*this);auto next=preferences;next.forGame(game).values[field].clear();savePrefs(std::move(next));}
       else if(l.footer(0).contains(p) && sourcePage>0) {RenderLock lock(*this);--sourcePage;}
-      else if(l.footer(2).contains(p) && sourcePage==0) {RenderLock lock(*this);++sourcePage;}
-      else for(int i=0;i<perPage;++i) if(sourcePage*perPage+i<6 && l.row(i).contains(p)) {
-        RenderLock lock(*this);auto next=preferences;auto& value=next.nonogram.values[3];
-        value=toggleSource(value,std::to_string(sourcePage*perPage+i+1));savePrefs(std::move(next));break;
+      else if(l.footer(2).contains(p) && (sourcePage+1)*perPage<options.size()) {RenderLock lock(*this);++sourcePage;}
+      else for(int i=0;i<perPage;++i) if(sourcePage*perPage+i<options.size() && l.row(i).contains(p)) {
+        RenderLock lock(*this);auto next=preferences;auto& value=next.forGame(game).values[field];
+        value=toggleSource(value,options[sourcePage*perPage+i].first);savePrefs(std::move(next));break;
       }
       break;
+    }
     case Screen::Sources:
       if(l.top(1).contains(p)) {editFilter(4);return;}
       if(l.top(2).contains(p)) {
@@ -508,7 +521,7 @@ void LibraryActivity::render(RenderLock&&) {
     const auto& order=preferences.forGame(game).order;
     button(renderer,l.top(1),order=="newest"?"Newest first":order=="oldest"?"Oldest first":order=="balanced"?"Balanced random":"Random",!busy);button(renderer,l.top(2),"Refresh",!busy);
     line(renderer,l.headline(),std::string(gameName(game))+" catalog",UI_12_FONT_ID,true);
-    button(renderer,l.half(0),game=="nonogram"?"Switch: Fill-a-Pix":"Switch: Nonogram",!busy);
+    button(renderer,l.half(0),std::string("Switch: ")+gameName(nextGame(game)),!busy);
     button(renderer,l.half(1),"Filters",!busy);
     for(size_t i=0;i<catalog.puzzles.size();++i) entry(renderer,l.row(static_cast<int>(i)),catalog.puzzles[i]);
     button(renderer,l.footer(2),"Next",!catalog.beforeId.empty()&&!busy);
@@ -525,6 +538,12 @@ void LibraryActivity::render(RenderLock&&) {
           std::string difficulty=it->difficultyQuarter?std::to_string(it->difficultyQuarter/4)+
             std::array<const char*,4>{"",".25",".5",".75"}[it->difficultyQuarter%4]:"Unrated";
           line(renderer,l.demo(),"Difficulty: "+difficulty+" | "+levels[it->solvability],SMALL_FONT_ID);
+        } else if(it->game=="hashi") {
+          auto label=[&](bool difficulty,const std::string& value) {
+            for(const auto& option:ratingOptions("hashi",difficulty)) if(option.first==value) return option.second;
+            return std::string("Unrated");
+          };
+          line(renderer,l.demo(),label(true,it->hashiDifficulty)+" | "+label(false,it->hashiSolvability),SMALL_FONT_ID);
         } else line(renderer,l.demo(),it->origin,SMALL_FONT_ID);
       }
     }
@@ -539,9 +558,9 @@ void LibraryActivity::render(RenderLock&&) {
     const auto& f=preferences.forGame(game);
     button(renderer,l.top(1),"Source IDs",!busy);
     line(renderer,l.headline(),std::string(gameName(game))+" filters",UI_12_FONT_ID,true);
-    const char* labels[]={"Width","Height","Difficulty (1-5)","Solvability (1-6)","Sources"};
+    const char* labels[]={"Width","Height",game=="hashi"?"Difficulty":"Difficulty (1-5)",game=="hashi"?"Solvability":"Solvability (1-6)","Sources"};
     for(int i=0;i<5;++i) {
-      const bool enabled=i<2 || i==4 || game=="nonogram";
+      const bool enabled=i<2 || i==4 || game!="fill-a-pix";
       const auto r=l.row(i);
       if(enabled) {
         renderer.drawRect(r.x,r.y,r.w,r.h);
@@ -551,15 +570,17 @@ void LibraryActivity::render(RenderLock&&) {
     }
     button(renderer,l.footer(0),"Reset");button(renderer,l.footer(1),"Queue: "+std::to_string(f.queue));
     button(renderer,l.footer(2),"Apply",!busy);
-  } else if(screen==Screen::Solvability) {
-    button(renderer,l.top(1),"Enter levels");button(renderer,l.top(2),"All levels");
-    line(renderer,l.headline(),"Solvability (multiple)",UI_12_FONT_ID,true);
-    const char* labels[]={"Trivial","Line logic","Moderate lookahead","Deep lookahead","Some guessing","Much guessing"};
-    for(int i=0;i<perPage;++i) if(sourcePage*perPage+i<6) {
-      auto index=sourcePage*perPage+i;
-      button(renderer,l.row(i),std::string(selectedSource(preferences.nonogram.values[3],std::to_string(index+1))?"[x] ":"[ ] ")+labels[index]);
+  } else if(screen==Screen::Difficulty || screen==Screen::Solvability) {
+    const bool difficulty=screen==Screen::Difficulty;
+    const auto& options=ratingOptions(game,difficulty);
+    if(game=="nonogram") button(renderer,l.top(1),"Enter levels");
+    button(renderer,l.top(2),"All levels");
+    line(renderer,l.headline(),difficulty?"Difficulty (multiple)":"Solvability (multiple)",UI_12_FONT_ID,true);
+    for(int i=0;i<perPage;++i) if(sourcePage*perPage+i<options.size()) {
+      const auto& option=options[sourcePage*perPage+i];
+      button(renderer,l.row(i),std::string(selectedSource(preferences.forGame(game).values[difficulty?2:3],option.first)?"[x] ":"[ ] ")+option.second);
     }
-    button(renderer,l.footer(0),"Previous",sourcePage>0);button(renderer,l.footer(2),"Next",sourcePage==0);
+    button(renderer,l.footer(0),"Previous",sourcePage>0);button(renderer,l.footer(2),"Next",(sourcePage+1)*perPage<options.size());
   } else if(screen==Screen::Sources) {
     button(renderer,l.top(1),"Enter IDs");button(renderer,l.top(2),"All sources");
     line(renderer,l.headline(),"Select sources (multiple)",UI_12_FONT_ID,true);

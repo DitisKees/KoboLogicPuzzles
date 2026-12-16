@@ -274,8 +274,61 @@ void testFilters() {
   CatalogFilters f;assert(f.valid("fill-a-pix") && f.value(0)=="1-50");
   f.values[2]="3.5";assert(f.valid("nonogram") && !f.valid("fill-a-pix"));
 }
+void testHashi() {
+  using namespace klp;
+  FillDefinition d;d.game="hashi";d.width=d.height=5;
+  d.id=d.key="hashi-local-"+std::string(64,'a');
+  d.clues="2...2...............2...2";d.solution="1111";
+  assert(d.valid() && identityMatches(d.id,d.key,"hashi"));
+  auto g=d.hashiGraph();assert(g.islands.size()==4 && g.edges.size()==4);
+  assert(g.edgeBetween(0,1)==0 && g.edgeBetween(0,2)==1 && g.edgeBetween(1,3)==2 && g.edgeBetween(2,3)==3);
+  assert(g.validMarks("2..2") && !g.validMarks("2..2",true));
+  auto closed=g.analyze("2..2");assert(closed.groups==2 && closed.closedGroups==2 && closed.degreesMatch && !closed.complete);
+  HashiBoard b(g,d.solution,g.blank());assert(b.edit(0,HashiMode::Bridge) && b.marks=="1...");
+  assert(b.edit(0,HashiMode::Bridge) && b.marks=="2..." && b.firstError()==0);
+  assert(b.undo() && b.marks=="1..." && b.redo() && b.marks=="2...");
+  assert(b.edit(0,HashiMode::NoBridge) && b.marks=="x..." && b.firstError()==0);
+  assert(b.edit(0,HashiMode::Clear) && b.marks=="....");
+  assert(b.replace("1111") && b.state.complete);
+  assert(b.undo() && !b.state.complete && b.redo() && b.state.complete);
+  SavedBoard saved{d,"http://localhost",blankMarks(d),"","",false,false,false};
+  assert(saved.valid() && saved.updateMarks(b.marks,b.state.complete) && saved.dirty && saved.valid());
+  auto rev=std::string(32,'b');
+  assert(!applyPull(saved,{"2..2",rev,true,true},true));
+  assert(applyPull(saved,{"1x..",rev,false,true},true) && saved.valid() && saved.marks=="1x..");
+  auto wrong=saved;wrong.definition.key="hashi-local-"+std::string(64,'c');assert(!wrong.valid());
+  HashiGraph cross;
+  std::string grid(25,'.');for(int pos:{2,10,14,22}) grid[pos]='1';
+  assert(cross.build(5,5,grid) && cross.edges.size()==2 && cross.crosses(0,1));
+  HashiBoard crossing(cross,"",cross.blank());assert(crossing.edit(0,HashiMode::Bridge));
+  assert(!crossing.edit(1,HashiMode::Bridge) && !cross.validMarks("11"));
+  assert(crossing.edit(1,HashiMode::NoBridge) && crossing.marks=="1x");
+  CatalogFilters f;f.values[2]="easy,hard";f.values[3]="basic_logic,unknown";assert(f.valid("hashi") && !f.valid("nonogram"));
+  f.values[2]="2.5";assert(!f.valid("hashi"));
+  // Large valid rectangular graph: a chain of 50 islands.
+  HashiGraph longBoard;std::string chain(50,'2');chain.front()=chain.back()='1';
+  assert(longBoard.build(50,1,chain) && longBoard.validSolution(std::string(49,'1')));
+  // The maximum generated sizes can contain many more edges than cells
+  // on a small demo. All analysis/history stays bounded, even with 625 islands.
+  HashiGraph dense;std::string layout(2500,'.');
+  for(int x=0;x<50;x+=2) for(int y=0;y<50;y+=2) layout[y*50+x]='2';
+  layout[0]=layout[48*50+48]='1';
+  assert(dense.build(50,50,layout) && dense.islands.size()==625 && dense.edges.size()==1200);
+  std::string solution;
+  for(auto edge:dense.edges) {
+    auto a=dense.islands[edge.first],b=dense.islands[edge.second];
+    solution+=(a.x==b.x || (a.y==b.y && a.y==((a.x/2)%2==0?48:0)))?'1':'0';
+  }
+  assert(dense.validSolution(solution));
+  HashiBoard large(dense,solution,dense.blank());
+  for(int i=0;i<20;++i) assert(large.edit(i,HashiMode::NoBridge));
+  int undos=0;while(large.undo()) ++undos;
+  assert(undos>0 && undos<=10);
+
+}
 int main() {
   testLibrary();
+  testHashi();
   testNonogram();
   testFilters();
   testGrid();
@@ -300,5 +353,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, save/restore, geometry, OTA manifest tests passed\n";
 }

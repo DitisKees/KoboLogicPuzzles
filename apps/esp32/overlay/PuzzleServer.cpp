@@ -37,14 +37,58 @@ std::string source(JsonVariantConst v) {
   auto name=str(v["metadata"]["sourceName"]);
   if(name.empty()) name=str(v["metadata"]["source"]);
   if(name.empty() && v["game"]=="nonogram") name="WebPBN";
+  if(name.empty() && v["game"]=="hashi") name="Bridges";
   return displayText(name,100);
+}
+constexpr size_t hashiDefinitionCap=100000,hashiProgressCap=80000;
+void hashiRatings(JsonVariantConst metadata,FillDefinition& d) {
+  for(auto field:{FilterField::Difficulty,FilterField::Solvability}) {
+    auto value=str(metadata[field==FilterField::Difficulty?"difficulty":"solvability"]);
+    auto& target=field==FilterField::Difficulty?d.hashiDifficulty:d.hashiSolvability;
+    if(!normalizeGameFilter("hashi",field,value,target) || value.find(',')!=std::string::npos) target.clear();
+  }
+}
+bool decodeHashiMarks(JsonVariantConst value,size_t count,std::string& result) {
+  if(!value.is<JsonArrayConst>() || value.size()>count) return false;
+  result.assign(count,'.');
+  for(auto item:value.as<JsonArrayConst>()) {
+    if(!item["edge"].is<int>() || !item["count"].is<int>() || !item["noBridge"].is<bool>()) return false;
+    int edge=item["edge"].as<int>(),n=item["count"].as<int>();bool no=item["noBridge"].as<bool>();
+    if(edge<0 || static_cast<size_t>(edge)>=count || result[edge]!='.' || (no?n!=0:(n<1 || n>2))) return false;
+    result[edge]=no?'x':static_cast<char>('0'+n);
+  }
+  return true;
 }
 bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
   d.game=str(v["game"]);
   if(!supportedGame(d.game) || v["schemaVersion"]!=1 || !v["width"].is<int>() || !v["height"].is<int>()) return false;
   d.id=str(v["id"]); d.key=str(v["progressKey"]); d.width=v["width"].as<int>(); d.height=v["height"].as<int>();
-  if(!safeId(d.id) || !validKey(d.key) || !validDimensions(d.width,d.height)) return false;
-  if(d.nonogram()) {
+  if(!identityMatches(d.id,d.key,d.game) || !validDimensions(d.width,d.height)) return false;
+  if(d.hashi()) {
+    auto islands=v["islands"].as<JsonArrayConst>();auto edges=v["edges"].as<JsonArrayConst>();
+    if(islands.size()<2 || islands.size()>maxHashiIslands || edges.size()>maxHashiEdges) return false;
+    d.clues.assign(d.width*d.height,'.');int previous=-1;
+    for(auto island:islands) {
+      if(!island["x"].is<int>() || !island["y"].is<int>() || !island["clue"].is<int>()) return false;
+      int x=island["x"].as<int>(),y=island["y"].as<int>(),n=island["clue"].as<int>();
+      if(x<0 || x>=d.width || y<0 || y>=d.height || n<1 || n>8 || x*d.height+y<=previous) return false;
+      previous=x*d.height+y;d.clues[y*d.width+x]=static_cast<char>('0'+n);
+    }
+    auto graph=d.hashiGraph();if(graph.edges.size()!=edges.size()) return false;
+    size_t i=0;
+    for(auto edge:edges) {
+      if(!edge["first"].is<int>() || !edge["second"].is<int>() || edge["first"].as<int>()!=graph.edges[i].first ||
+          edge["second"].as<int>()!=graph.edges[i].second) return false;
+      ++i;
+    }
+    auto solution=v["solution"].as<JsonArrayConst>();
+    if(solution.size()!=edges.size()) return false;
+    for(auto n:solution) {
+      if(!n.is<int>() || n.as<int>()<0 || n.as<int>()>2) return false;
+      d.solution+=static_cast<char>('0'+n.as<int>());
+    }
+    hashiRatings(v["metadata"],d);
+  } else if(d.nonogram()) {
     if(!decodeRuns(v["rowClues"],d.height,d.width,d.rowClues) ||
        !decodeRuns(v["columnClues"],d.width,d.height,d.columnClues)) return false;
   } else {
@@ -57,7 +101,7 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
     else return false;
   }
   }
-  d.title=title(v);d.source=source(v);d.solution=str(v["solution"]);
+  d.title=title(v);d.source=source(v);if(!d.hashi()) d.solution=str(v["solution"]);
   d.originalTitle=str(v["title"]);
   if(d.originalTitle.size()>1024) d.originalTitle.clear();
   if(d.nonogram()) {
@@ -97,13 +141,20 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
   http.addHeader("Accept","application/json");
   if(!config.token.empty()) http.addHeader("Authorization","Bearer "+config.token);
   if(!body.empty()) http.addHeader("Content-Type","application/json");
-  bool oversized=false,invalidStream=false;size_t received=0;
+  bool oversized=false,invalidStream=false,lowMemory=false;size_t received=0;
   const auto start=millis();
   const int status=http.sendRequest(body.empty()?"GET":"POST",
         reinterpret_cast<const uint8_t*>(body.data()),body.size(),
         [&](const uint8_t* bytes,size_t len) {
           if(http.getStatus()<200 || http.getStatus()>=300) return false;
           if(len>cap-received) {oversized=true;return false;}
+#ifndef SIMULATOR
+          // Hashi arrays require more decoder space than compact grid strings.
+          // Refuse the large response before growing the buffer if the free
+          // heap cannot accommodate its parser and the reader's reserve.
+          if(cap>=hashiProgressCap && !consume &&
+             ESP.getFreeHeap()<40000+3*(received+len)) {lowMemory=true;return false;}
+#endif
           received+=len;
           if(consume) {if(!consume(bytes,len)) {invalidStream=true;return false;}return true;}
           response.append(reinterpret_cast<const char*>(bytes),len);return true;
@@ -111,6 +162,7 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
   if(status==401 || status==403) message="Server rejected credentials.";
   else if(status==429) message="Rate limited. Retry later.";
   else if(status>=300 && status<400) message="Redirect refused. Use final URL.";
+  else if(lowMemory) message="Not enough memory for this puzzle response.";
   else if(oversized) message="Server response too large.";
   else if(invalidStream) message="Invalid streamed response.";
   else if(status<200 || status>=300 || !http.responseComplete()) message="Request failed ("+std::to_string(status)+").";
@@ -121,7 +173,7 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
 bool PuzzleServer::catalog(const std::string& game,const CatalogFilters& filters,bool hideSolved,const CatalogPage& cursor,CatalogPage& result) {
   if(!filters.valid(game)) {message="Invalid catalog filters.";return false;}
   std::string path="/puzzles?game="+game+"&limit=5&unsolvedFirst=true&order="+filters.order;
-  if(game=="nonogram") path+="&includeCollections=true";
+  if(game!="fill-a-pix") path+="&includeCollections=true";
   for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i).empty())
     path+="&"+std::string(filterNames[i])+"="+urlEncode(filters.value(i));
   if(!cursor.beforeId.empty())
@@ -140,7 +192,7 @@ bool PuzzleServer::catalog(const std::string& game,const CatalogFilters& filters
     p.id=str(v["id"]);p.title=title(v);p.source=source(v);p.origin=config.origin;
     p.width=v["width"].as<int>();p.height=v["height"].as<int>();
     const auto status=str(v["status"]);p.completed=status=="solved";p.started=status=="started";
-    if(str(v["game"])!=game || !safeId(p.id) || !validDimensions(p.width,p.height) ||
+    if(str(v["game"])!=game || gameOfId(p.id)!=game || !validDimensions(p.width,p.height) ||
        (status!="solved" && status!="started" && status!="unstarted") || ++received>5) return false;
     lastId=p.id;
     if(hideSolved && p.completed) {reachedSolved=true;continue;}
@@ -181,19 +233,19 @@ bool PuzzleServer::queue(const std::string& game,const CatalogFilters& filters,i
     const std::vector<LibrarySummary>& library,std::vector<SavedBoard>& result,int& remaining) {
   if(!filters.valid(game) || target<1 || target>filters.queue) {message="Invalid queue target.";return false;}
   JsonDocument req;req["game"]=game;req["targetCount"]=target;req["order"]=filters.order;
-  if(game=="nonogram") req["includeCollections"]=true;
+  if(game!="fill-a-pix") req["includeCollections"]=true;
   for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i).empty()) req[filterNames[i]]=filters.value(i);
   auto cached=req["cachedUnstartedPuzzleIds"].to<JsonArray>();
   auto excluded=req["excludedPuzzleIds"].to<JsonArray>();
   for(const auto& item:library) {
-    if((item.id.substr(0,9)=="nonogram-")!=(game=="nonogram")) continue;
+    if(gameOfId(item.id)!=game) continue;
     if(item.readable && item.origin==config.origin && !item.started && !item.completed && !item.dirty && !item.conflict) cached.add(item.id);
     else excluded.add(item.id);
   }
   std::vector<SavedBoard> next;
   {
     std::string raw;
-    if(!request("/offline-queue",encode(req),32000,raw)) return false;
+    if(!request("/offline-queue",encode(req),game=="hashi"?hashiDefinitionCap:32000,raw)) return false;
     JsonDocument doc;
     if(deserializeJson(doc,raw) || !doc["puzzles"].is<JsonArrayConst>() ||
        !doc["remaining"].is<int>() || doc["remaining"].as<int>()<0 ||
@@ -204,7 +256,7 @@ bool PuzzleServer::queue(const std::string& game,const CatalogFilters& filters,i
     for(auto v:doc["puzzles"].as<JsonArrayConst>()) {
       SavedBoard b;b.origin=config.origin;
       if(!decodeDefinition(v,b.definition) || b.definition.game!=game) {message="Invalid queue puzzle.";return false;}
-      b.marks.assign(b.definition.width*b.definition.height,'.');
+      b.marks=blankMarks(b.definition);
       next.push_back(std::move(b));
     }
   }
@@ -256,6 +308,7 @@ bool PuzzleServer::refreshMetadata(const std::vector<std::string>& ids) {
       d.difficultyQuarter=rating(metadata["difficulty"],4,1,5);
       d.solvability=rating(metadata["solvability"],1,1,6);
     }
+    if(d.hashi()) hashiRatings(metadata,d);
     d.metadataFingerprint=fingerprint;
     if(!saveBoard(b)) return false;
   }
@@ -290,7 +343,7 @@ bool PuzzleServer::progressIndex(const std::function<void(const IndexEntry&)>& v
           IndexEntry entry{str(doc["puzzleId"]),str(doc["progressKey"]),str(doc["revision"])};
           if(entry.id.empty() || entry.key.empty() || entry.revision.empty() || !validRevision(entry.revision)) return false;
           if(safeId(entry.id)) {
-            if(!validKey(entry.key) || (entry.id.substr(0,9)=="nonogram-")!=(entry.key.substr(0,9)=="nonogram-")) return false;
+            if(!identityMatches(entry.id,entry.key,gameOfId(entry.id))) return false;
             visit(entry);
           }
           state=State::Separator;row.clear();
@@ -330,7 +383,7 @@ bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
   started=false;
   JsonDocument req;req["boards"][0]["puzzleId"]=entry.id;
   std::string raw;
-  if(!request("/progress/read",encode(req),16000,raw)) return false;
+  if(!request("/progress/read",encode(req),gameOfId(entry.id)=="hashi"?hashiProgressCap:16000,raw)) return false;
   JsonDocument doc;
   if(deserializeJson(doc,raw) || !doc["boards"].is<JsonArrayConst>() || doc["boards"].size()!=1) {
     message="Invalid restore response.";return false;
@@ -340,6 +393,12 @@ bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
   if(p.isNull()) return true;
   if(str(p["puzzleId"])!=entry.id || p["schemaVersion"]!=1 || !p["completed"].is<bool>() ||
      str(p["revision"]).empty() || !validRevision(str(p["revision"]))) return false;
+  if(gameOfId(entry.id)=="hashi") {
+    std::string marks;
+    if(!decodeHashiMarks(p["marks"],maxHashiEdges,marks)) return false;
+    started=!p["completed"].as<bool>() && marks.find_first_not_of('.')!=std::string::npos;
+    return true;
+  }
   auto marks=str(p["marks"]);
   if(marks.empty() || marks.find_first_not_of("#x.")!=std::string::npos) return false;
   started=!p["completed"].as<bool>() && marks.size()<=static_cast<size_t>(maxGridSide*maxGridSide) &&
@@ -350,7 +409,7 @@ bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
 bool PuzzleServer::readProgress(const SavedBoard& b,RemoteProgress& result) {
   JsonDocument req; req["boards"][0]["puzzleId"]=b.definition.id;
   std::string raw;
-  if(!request("/progress/read",encode(req),12000,raw)) return false;
+  if(!request("/progress/read",encode(req),b.definition.hashi()?hashiProgressCap:12000,raw)) return false;
   JsonDocument doc;
   message="Invalid progress response.";
   if(deserializeJson(doc,raw) || !doc["boards"].is<JsonArrayConst>() || doc["boards"].size()!=1) return false;
@@ -362,15 +421,12 @@ bool PuzzleServer::readProgress(const SavedBoard& b,RemoteProgress& result) {
   auto p=row["progress"];
   if(!p.isNull()) {
     r.exists=true;r.marks=str(p["marks"]);r.revision=str(p["revision"]);
-    FillAPix::Board marks;
+    if(b.definition.hashi() && !decodeHashiMarks(p["marks"],b.definition.hashiGraph().edges.size(),r.marks)) return false;
     if(str(p["puzzleId"])!=b.definition.id || p["schemaVersion"]!=1 || !p["completed"].is<bool>() ||
         r.revision.empty() || !validRevision(r.revision) ||
-        !FillAPix::parseApiMarks(r.marks,b.definition.width*b.definition.height,marks)) return false;
+        !validBoardMarks(b.definition,r.marks,p["completed"].as<bool>())) return false;
     r.completed=p["completed"].as<bool>();
-    if(r.completed) {
-      FillAPix puzzle(b.definition); puzzle.load(marks);
-      if(!puzzle.solved()) return false;
-    }
+
   }
   result=std::move(r);return true;
 }
@@ -380,22 +436,34 @@ bool PuzzleServer::download(const std::string& id,SavedBoard& result) {
   SavedBoard next; next.origin=config.origin;
   {
     std::string raw;
-    if(!request("/puzzles/"+id+"?includeSolution=true","",32000,raw)) return false;
+    if(!request("/puzzles/"+id+"?includeSolution=true","",gameOfId(id)=="hashi"?hashiDefinitionCap:32000,raw)) return false;
     JsonDocument doc;
     if(deserializeJson(doc,raw) || !decodeDefinition(doc.as<JsonVariantConst>(),next.definition) || next.definition.id!=id) {
       message="Unsupported or invalid puzzle.";return false;
     }
   }
-  next.marks.assign(next.definition.width*next.definition.height,'.');
+  next.marks=blankMarks(next.definition);
   RemoteProgress remote;
   if(!readProgress(next,remote) || !applyPull(next,remote) || !next.valid()) return false;
   result=std::move(next); message="Downloaded for offline play.";return true;
 }
 
 bool PuzzleServer::upload(SavedBoard& b,const std::string& baseRevision) {
+#ifndef SIMULATOR
+  if(b.definition.hashi()) {
+    size_t decided=0;for(char m:b.marks) decided+=m!='.';
+    if(ESP.getFreeHeap()<40000+120*decided) {message="Not enough memory for progress upload. Local copy kept.";return false;}
+  }
+#endif
   JsonDocument req;req["schemaVersion"]=1;
   auto row=req["boards"].to<JsonArray>().add<JsonObject>();
-  row["puzzleId"]=b.definition.id;row["marks"]=b.marks;row["completed"]=b.completed;
+  row["puzzleId"]=b.definition.id;row["completed"]=b.completed;
+  if(b.definition.hashi()) {
+    auto marks=row["marks"].to<JsonArray>();
+    for(size_t i=0;i<b.marks.size();++i) if(b.marks[i]!='.') {
+      auto m=marks.add<JsonObject>();m["edge"]=i;m["count"]=bridges(b.marks[i]);m["noBridge"]=b.marks[i]=='x';
+    }
+  } else row["marks"]=b.marks;
   if(baseRevision.empty()) row["baseRevision"]=nullptr;
   else row["baseRevision"]=baseRevision;
   std::string raw;

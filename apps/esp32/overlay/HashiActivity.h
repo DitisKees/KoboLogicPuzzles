@@ -1,0 +1,40 @@
+#pragma once
+#include "activities/Activity.h"
+#include "LibraryStore.h"
+#include "PuzzleUi.h"
+
+namespace klp {
+class HashiActivity final : public Activity {
+  enum class Dialog { None, Tools, Check, Island, Checkpoint, Restart, Notice };
+  SavedBoard saved;
+  HashiBoard board;
+  std::string basePath,checkpoint,notice,status;
+  GridViewport viewport;
+  TouchMotion motion;
+  HashiMode mode=HashiMode::Bridge;
+  Dialog dialog=Dialog::None;
+  int selected=-1,error=-1;
+  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false,fullRefresh=true;
+  unsigned edits=0;
+  bool flush();
+  void changed(bool);
+  int islandAt(const GridView&,Point) const;
+  int edgeAt(const GridView&,Point) const;
+  void edit(int);
+  void tap(Point,const PuzzleLayout&);
+  void action(Action,const PuzzleLayout&);
+  void modalTap(Point,const PuzzleLayout&);
+  void renderBoard(const GridView&,bool);
+  void renderModal();
+  bool enabled(Action) const;
+ public:
+  HashiActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b):
+    Activity("Logic Puzzles",g,input),saved(std::move(b)),
+    board(saved.definition.hashiGraph(),saved.definition.solution,saved.marks),basePath(boardPath(saved.definition.id)) {}
+  void onEnter() override;
+  void onExit() override;
+  void prepareForSleep() override;
+  void loop() override;
+  void render(RenderLock&&) override;
+};
+}

@@ -64,8 +64,9 @@ bool loadPreferences(Preferences& out) {
   if(!read(preferencesPath,8192,raw) || deserializeJson(doc,raw) || doc["version"]!=1 ||
       !doc["hideSolved"].is<bool>()) return false;
   Preferences next;next.hideSolved=doc["hideSolved"].as<bool>();
-  for(const std::string game:{"fill-a-pix","nonogram"}) {
+  for(const std::string game:games) {
     auto entry=doc[game];auto& filters=next.forGame(game);
+    if(game=="hashi" && entry.isNull()) continue; // phase 4 migration
     if(!entry.is<JsonObjectConst>() || !entry["queue"].is<int>()) return false;
     filters.order=str(entry["order"]);filters.queue=entry["queue"].as<int>();
     for(size_t i=0;i<filterNames.size();++i) filters.values[i]=str(entry[filterNames[i]]);
@@ -75,7 +76,7 @@ bool loadPreferences(Preferences& out) {
 }
 bool savePreferences(const Preferences& prefs) {
   JsonDocument doc;doc["version"]=1;doc["hideSolved"]=prefs.hideSolved;
-  for(const std::string game:{"fill-a-pix","nonogram"}) {
+  for(const std::string game:games) {
     const auto& f=prefs.forGame(game);
     if(!f.valid(game)) return false;
     auto entry=doc[game].to<JsonObject>();
@@ -112,6 +113,7 @@ bool loadBoard(const std::string& id,SavedBoard& out) {
   d.clues=str(doc["clues"]); d.solution=str(doc["solution"]);
   d.originalTitle=str(doc["originalTitle"]);d.metadataFingerprint=str(doc["metadataFingerprint"]);
   d.difficultyQuarter=doc["difficultyQuarter"].as<int>();d.solvability=doc["solvability"].as<int>();
+  d.hashiDifficulty=str(doc["hashiDifficulty"]);d.hashiSolvability=str(doc["hashiSolvability"]);
   // Phase 3 records had no game tag. Preserve their original format.
   if(!doc["game"].isNull()) d.game=str(doc["game"]);
   if(!validDimensions(d.width,d.height)) return false;
@@ -132,6 +134,7 @@ bool saveBoard(const SavedBoard& b) {
   doc["width"]=d.width; doc["height"]=d.height; doc["clues"]=d.clues; doc["solution"]=d.solution;
   doc["game"]=d.game;doc["originalTitle"]=d.originalTitle;doc["metadataFingerprint"]=d.metadataFingerprint;
   doc["difficultyQuarter"]=d.difficultyQuarter;doc["solvability"]=d.solvability;
+  if(d.hashi()) {doc["hashiDifficulty"]=d.hashiDifficulty;doc["hashiSolvability"]=d.hashiSolvability;}
   if(d.nonogram()) {
     encodeRuns(doc["rowClues"].to<JsonArray>(),d.rowClues);
     encodeRuns(doc["columnClues"].to<JsonArray>(),d.columnClues);
@@ -150,7 +153,7 @@ bool listBoards(std::vector<LibrarySummary>& out) {
     if(!loadBoard(id,b)) { LibrarySummary s; s.id=id;s.title=id;s.readable=false;out.push_back(std::move(s));continue; }
     const auto& d=b.definition;
     out.push_back({id,d.key,d.title,d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
-        b.marks.find_first_not_of('.')!=std::string::npos,true,d.game,b.revision,d.difficultyQuarter,d.solvability});
+        b.marks.find_first_not_of('.')!=std::string::npos,true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.hashiDifficulty,d.hashiSolvability});
   }
   return true;
 }

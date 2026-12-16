@@ -11,6 +11,7 @@ struct LibrarySummary {
   bool dirty=false,conflict=false,completed=false,started=false,readable=true;
   std::string game="fill-a-pix",revision{};
   int difficultyQuarter=0,solvability=0;
+  std::string hashiDifficulty{},hashiSolvability{};
 };
 
 bool atomicWrite(const std::string& path,const std::string& data);

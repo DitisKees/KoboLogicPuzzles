@@ -357,7 +357,7 @@ def phase_four(binary, out, sd):
                     "janko": {"name": "Janko"}, "webpbn": {"name": "WebPBN"}}}})
             if path.path == "/api/v2/progress":
                 # Large mixed-game index must not be allocated as a single string.
-                other = [{"puzzleId": "hashi-local-"+f"{i:064x}", "progressKey": "hashi-local-"+f"{i:064x}",
+                other = [{"puzzleId": "slitherlink-local-"+f"{i:064x}", "progressKey": "slitherlink-local-"+f"{i:064x}",
                           "revision": "a"*32} for i in range(220)]
                 return self.respond({"boards": other + [
                     {"puzzleId": ident, "progressKey": definitions[ident]["progressKey"],
@@ -587,6 +587,115 @@ def mixed_nonogram(binary, out, sd):
     print("Mixed Nonogram: 35x50 one/two-digit clues at three zoom levels passed")
 
 
+def phase_five(binary, out, sd):
+    """Hashi catalog, touch gameplay, cross-device progress and queue."""
+    out.mkdir(parents=True)
+    root = sd / ".crosspoint/klp"
+    root.mkdir(parents=True)
+    (sd / ".crosspoint/settings.json").write_text(json.dumps({"uiTheme": 1, "pluginsEnabled": 0}))
+    ids = ["hashi-local-"+f"{i:064x}" for i in range(1,4)]
+    def definition(ident):
+        return {"id":ident,"progressKey":ident,"game":"hashi","schemaVersion":1,"title":"Bridges",
+                "width":5,"height":5,"islands":[{"x":x,"y":y,"clue":2} for x in (0,4) for y in (0,4)],
+                "edges":[{"first":a,"second":b} for a,b in ((0,1),(0,2),(1,3),(2,3))],
+                "solution":[1,1,1,1],"metadata":{"source":"bridges","difficulty":"hard","solvability":"basic_logic"}}
+    def progress(ident, marks, revision, completed=False):
+        return {"puzzleId":ident,"schemaVersion":1,"marks":marks,"completed":completed,"revision":f"{revision:032x}"}
+    remote = {ids[0]:progress(ids[0],[{"edge":0,"count":1,"noBridge":False}],1),
+              ids[2]:progress(ids[2],[{"edge":0,"count":0,"noBridge":True}],2)}
+    counts={"upload":0,"queue":0}
+    errors=[]
+    filters={"widthFilter":"5","heightFilter":"5","difficultyFilter":"hard","solvabilityFilter":"basic_logic",
+             "sourceFilter":"bridges","order":"oldest"}
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*_): pass
+        def respond(self,obj,status=200):
+            raw=json.dumps(obj).encode()
+            self.send_response(status);self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(raw)));self.end_headers();self.wfile.write(raw)
+        def do_GET(self):
+            path=urlparse(self.path)
+            if path.path=="/api/v2/puzzles":
+                q=parse_qs(path.query)
+                if q.get("game")!=["hashi"]: return self.respond({"puzzles":[],"nextBeforeId":None})
+                expected={k:[v] for k,v in filters.items()}
+                expected["includeCollections"]=["true"]
+                if any(q.get(k)!=v for k,v in expected.items()): errors.append(f"Hashi browse filters: {q}")
+                return self.respond({"puzzles":[dict(definition(ids[0]),status="started")],"nextBeforeId":None})
+            if path.path=="/api/v2/progress":
+                return self.respond({"boards":[{"puzzleId":i,"progressKey":i,"revision":p["revision"]} for i,p in remote.items()]})
+            if path.path.startswith("/api/v2/puzzles/"):
+                return self.respond(definition(path.path.rsplit("/",1)[1]))
+            return self.respond({},404)
+        def do_POST(self):
+            data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path=="/api/v2/puzzles/metadata":
+                return self.respond({"records":{i:{"status":"changed","fingerprint":"b"*64,
+                    "metadata":{"difficulty":"expert","solvability":"advanced_logic"}} for i in data["versions"]}})
+            if self.path=="/api/v2/offline-queue":
+                counts["queue"]+=1
+                if any(data.get(k)!=v for k,v in dict(filters,includeCollections=True,game="hashi").items()):
+                    errors.append(f"Hashi queue filters: {data}")
+                if ids[0] not in data["excludedPuzzleIds"]: errors.append("Started Hashi not excluded")
+                return self.respond({"puzzles":[definition(ids[1])],"remaining":0})
+            b=data["boards"][0];ident=b["puzzleId"]
+            if self.path=="/api/v2/progress/read":
+                return self.respond({"boards":[{"puzzleId":ident,"progressKey":ident,"progress":remote.get(ident)}]})
+            if self.path=="/api/v2/progress":
+                counts["upload"]+=1
+                expected=[{"edge":0,"count":1,"noBridge":False},{"edge":1,"count":1,"noBridge":False},
+                          {"edge":2,"count":0,"noBridge":True}]
+                if b["marks"]!=expected or b["baseRevision"]!=remote[ident]["revision"] or b["completed"]:
+                    errors.append(f"Incorrect Hashi progress upload: {b}")
+                remote[ident]=progress(ident,b["marks"],3)
+                return self.respond({"boards":[{"puzzleId":ident,"progressKey":ident,"revision":remote[ident]["revision"],"status":"saved"}]})
+            return self.respond({},404)
+    http=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+    Thread(target=http.serve_forever,daemon=True).start()
+    try:
+        (root/"server.json").write_text(json.dumps({"version":1,"origin":f"http://127.0.0.1:{http.server_port}","token":""}))
+        (root/"preferences.json").write_text(json.dumps({"version":1,"hideSolved":False,
+            "fill-a-pix":{"order":"newest","queue":0},"nonogram":{"order":"newest","queue":0},
+            "hashi":dict(filters,queue=1)}))
+        log=run(binary,sd,out,"0:WAIT:KLP_SIM_HOME list;350:QUIT","home")
+        hx,hy=map(int,re.search(HOME,log).groups()[1:3])
+        start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}"]
+        def sequence(name,actions):
+            run(binary,sd,out,";".join(start+actions+["600:QUIT"]),name)
+            assert not errors, errors
+        sequence("play",[
+            "500:WAIT:KLP_SIM_LIBRARY 0 0 0 0","500:TAP:276,50","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0",
+            "500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0","500:TAP:150,142",
+            "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0","500:TAP:276,209","750:WAIT:KLP_SIM_LIBRARY 2 1 1 0",
+            "500:TAP:276,261","500:WAIT:KLP_SIM_HASHI 1... 3 0 0","350:SHOT:restored.bmp",
+            "500:TAP:148,241","500:TAP:404,241","500:WAIT:KLP_SIM_HASHI 11.. 2 0 0",
+            "500:TAP:377,736","500:WAIT:KLP_SIM_HASHI 1... 3 0 0",
+            "500:SWIPE:148,241,404,241,750","1100:WAIT:KLP_SIM_HASHI 11.. 2 0 0",
+            "500:TAP:108,736","500:TAP:148,497","500:TAP:404,497","500:WAIT:KLP_SIM_HASHI 11x.",
+            "500:TAP:242,736","500:TAP:148,241","350:SHOT:groups.bmp",
+            "500:TAP:512,736","500:WAIT:KLP_SIM_VIEW 1 ","500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
+        ])
+        for name in ("restored","groups"): screenshot(out,name)
+        saved=root/(ids[0]+".json")
+        assert json.loads(saved.read_text())["marks"]=="11x."
+        sequence("sync",[
+            "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,209","500:WAIT:KLP_SIM_LIBRARY 2 1 0 0",
+            "500:TAP:276,326","750:WAIT:KLP_SIM_LIBRARY 2 1 0 0","500:TAP:85,50",
+            "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,718","750:WAIT:KLP_SIM_LIBRARY 0 2 0 0",
+        ])
+        assert counts=={"upload":1,"queue":1},counts
+        record=json.loads(saved.read_text())
+        assert not record["dirty"] and record["revision"]==f"{3:032x}" and record["hashiDifficulty"]=="expert"
+        assert json.loads((root/(ids[1]+".json")).read_text())["marks"]=="...."
+        sequence("restore",[
+            "500:WAIT:KLP_SIM_LIBRARY 0 2 0 0","500:TAP:445,50","500:WAIT:KLP_SIM_LIBRARY 3 2 0 0",
+            "500:TAP:276,391","750:WAIT:KLP_SIM_LIBRARY 3 3 0 0",
+        ])
+        assert json.loads((root/(ids[2]+".json")).read_text())["marks"]=="x..."
+    finally:
+        http.shutdown();http.server_close()
+    print("Hashi: catalog filters, server pull, tap/drag, undo, no-bridge, groups, zoom, sync, queue and restore passed")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -600,5 +709,6 @@ def main():
         phase_four(binary, artifacts / "phase4", Path(temp) / "phase4")
         dense_nonogram(binary, artifacts / "dense", Path(temp) / "dense")
         mixed_nonogram(binary, artifacts / "mixed", Path(temp) / "mixed")
+        phase_five(binary, artifacts / "phase5", Path(temp) / "phase5")
 if __name__ == "__main__":
     main()
