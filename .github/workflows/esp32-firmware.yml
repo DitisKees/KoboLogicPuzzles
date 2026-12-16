@@ -120,7 +120,8 @@ jobs:
           update: true
           install: >-
             mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-sdl2-compat
+            mingw-w64-ucrt-x86_64-sdl3
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-pkgconf
       - name: Add UCRT64 tools to PATH
@@ -148,12 +149,8 @@ jobs:
         if: matrix.host == 'linux'
         run: |
           xvfb-run -a python apps/esp32/simulator/smoke.py crosspoint-upstream/.pio/build/simulator_eego_a4/program simulator-qa
-      - name: Exercise A4 touch and saved progress on Windows
-        if: matrix.host == 'windows'
-        env:
-          SDL_VIDEODRIVER: dummy
-          SDL_RENDER_DRIVER: software
-        run: python apps/esp32/simulator/smoke.py crosspoint-upstream/.pio/build/simulator_eego_a4/program.exe simulator-qa
+      - name: Test Windows runtime dependency collection
+        run: python apps/esp32/simulator/test_package.py
       - name: Package native executable
         env:
           HOST: ${{ matrix.host }}
@@ -162,6 +159,9 @@ jobs:
           args=(--host "$HOST")
           if [ "$HOST" = windows ]; then args+=(--msys2 "$MSYS2_LOCATION"); fi
           python apps/esp32/simulator/package.py crosspoint-upstream simulator-upstream simulator-dist "${args[@]}"
+      - name: Verify the shipped Windows ZIP without MSYS2 on PATH
+        if: matrix.host == 'windows'
+        run: python apps/esp32/simulator/verify_windows_package.py simulator-dist simulator-qa
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: a4-simulator-${{ matrix.host }}-x64
@@ -214,3 +214,4 @@ jobs:
               --title "EEGOREAD A4 OTA channel" --notes "Machine-readable update manifest. Firmware is in the versioned ESP32 releases."
           fi
           gh release upload esp32-ota esp32-dist/manifest-eego_a4.txt --clobber
+

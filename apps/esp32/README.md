@@ -171,10 +171,12 @@ From PR or manually dispatched workflow runs, download one of these artifacts:
 | Artifact | Target | Launch |
 | --- | --- | --- |
 | `a4-simulator-linux-x64` | Ubuntu 24.04-compatible 64-bit Linux | Extract the tar.gz, install `libsdl2-2.0-0 libssl3t64 curl`, run `./start-a4.sh` |
-| `a4-simulator-windows-x64` | Windows 10/11 x64 | Extract the zip and open `Start-A4.cmd` (includes needed MSYS2 DLLs) |
+| `a4-simulator-windows-x64` | Windows 10/11 x64 | Extract the zip and open `Start-A4.cmd` (includes SDL2/SDL3 and other runtime DLLs) |
 | `a4-simulator-qa-linux` / `a4-simulator-qa-windows` | QA evidence | BMP screenshots and logs from automated gameplay |
 
-Extract the complete archive to a writable folder. Place unprotected EPUBs
+Extract the complete archive to a writable folder; on Windows, do not run the
+EXE from inside the ZIP or copy it without the accompanying DLLs. No MSYS2
+installation is needed to run the Windows package. Place unprotected EPUBs
 in the included `fs_/books/` directory. That folder and the rest of `fs_`
 act as the virtual SD card, including puzzle progress and reading settings.
 Keep a backup, and copy the folder to a new simulator build to retain your
@@ -210,13 +212,19 @@ cd crosspoint-upstream
 pio run -e simulator_eego_a4 -t run_simulator
 ```
 
-On Windows use UCRT64 MSYS2 GCC, SDL2, OpenSSL and pkgconf as configured in
+On Windows use UCRT64 MSYS2 GCC, sdl2-compat, SDL3, OpenSSL and pkgconf as configured in
 CI, put the UCRT64 bin directory first in PATH, set PYTHONUTF8=1 and run the
 preparation command with `--host windows --msys2 C:/msys64` (adjust for the
 actual MSYS2 installation). Use the same pinned PlatformIO core as the
 firmware. A second target `simulator_eego_a4_no_frontlight` models the
 lightless A4 variant. The simulator config is generated from the pinned host
 sample; preparation refuses to replace an unrelated platformio.local.ini.
+
+On Windows, CI extracts the final distributable ZIP into a fresh directory,
+launches Start-A4.cmd and runs the same gameplay smoke tests against the
+packaged executable with PATH restricted to Windows system directories. This
+prevents build-machine SDL3 or other MSYS2 dependencies from masking missing
+DLLs in the actual artifact.
 
 CI drives the native app through real scripted taps, long presses and swipes
 rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
@@ -269,3 +277,4 @@ versioned release tag.
 - Validate Phase 4’s queue, sync and clue visibility on physical hardware; tune the 50×50 and 40-download limits using actual free memory.
 - Add other puzzle types with small-screen touch layouts, zoom/pan, and
   e-ink-aware rendering. Keep reading the default use case.
+
