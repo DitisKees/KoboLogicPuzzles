@@ -6,6 +6,7 @@
 #include <iostream>
 
 #include "../overlay/PuzzleUi.h"
+#include "../overlay/LoopView.h"
 
 void testGrid() {
   using namespace klp;
@@ -326,9 +327,80 @@ void testHashi() {
   assert(undos>0 && undos<=10);
 
 }
+void testLoop() {
+  using namespace klp;
+  LoopGraph g;
+  g.vertices={{0,0},{0,10},{10,0},{10,10}};
+  g.edges={{0,1},{0,2},{1,2},{1,3},{2,3}};
+  g.faces={{3,3,2,{0,1,2}},{7,7,2,{2,3,4}}};
+  assert(g.valid() && g.validSolution("##.##") && g.validMarks("##x##",true));
+  assert(!g.validMarks("###..",true) && !g.validMarks("##..",false));
+  auto state=g.analyze("##...");
+  assert(state.faceState[0]==1 && state.fulfilledEdge[2] && state.groups.size()==1 && state.groups[0].length==2);
+  assert(state.groups[0].endpoints==2 && !state.complete);
+  auto junction=g.analyze("#.##.");assert(junction.junctions==1);
+  auto bad=g.analyze("###..");assert(bad.badFaces==1);
+  LoopGraph restored;assert(restored.restore(g.compact()) && restored.compact()==g.compact());
+  assert(!restored.restore(g.compact()+"99,"));
+  LoopBoard board(g,"#....");assert(board.replace("##...") && board.undo() && board.marks=="#....");
+  assert(board.redo() && board.replace("##x##") && board.state.complete);
+  assert(LoopGraph::label(0)=="A" && LoopGraph::label(25)=="Z" && LoopGraph::label(26)=="AA");
+  // Two disconnected closed loops must never be accepted as solved.
+  LoopGraph disconnected=g;
+  disconnected.vertices.insert(disconnected.vertices.end(),{{20,0},{20,10},{30,0},{30,10}});
+  disconnected.edges.insert(disconnected.edges.end(),{{4,5},{4,6},{5,6},{5,7},{6,7}});
+  disconnected.faces.push_back({23,3,2,{5,6,7}});disconnected.faces.push_back({27,7,2,{7,8,9}});
+  assert(disconnected.valid() && !disconnected.validMarks("##.####.##",true));
+  auto ranked=disconnected.analyze("#....##...");
+  assert(ranked.groups.size()==2 && ranked.groups[ranked.edgeGroup[5]].rank==0 && ranked.groups[ranked.edgeGroup[0]].rank==1);
+  FillDefinition d;d.game="slitherlink";d.id="slitherlink-"+std::string(64,'a');d.key="slitherlink:"+std::string(64,'b');
+  d.width=d.height=1;d.loop=g;d.loopTiling="triangular";d.solution="##.##";
+  assert(d.valid() && identityMatches(d.id,d.key,d.game));
+  SavedBoard saved{d,"http://localhost",g.blank(),"","",false,false,false};
+  assert(saved.valid() && applyPull(saved,{"##x##",std::string(32,'a'),true,true}) && saved.completed);
+  CatalogFilters f;f.values[2]="normal,hard";f.values[3]="triangular,altair";
+  assert(f.valid("slitherlink") && !f.valid("hashi") && std::string(filterName("slitherlink",3))=="tilingFilter");
+}
+void testLargeLoop() {
+  using namespace klp;
+  LoopGraph g;
+  constexpr int n=50,stride=n+1;
+  for(int x=0;x<=n;++x) for(int y=0;y<=n;++y) g.vertices.push_back({x*10,y*10});
+  std::string solution;
+  for(int x=0;x<=n;++x) for(int y=0;y<=n;++y) {
+    auto v=static_cast<uint16_t>(x*stride+y);
+    if(y<n){g.edges.push_back({v,static_cast<uint16_t>(v+1)});solution+=(x==0||x==n)?'#':'.';}
+    if(x<n){g.edges.push_back({v,static_cast<uint16_t>(v+stride)});solution+=(y==0||y==n)?'#':'.';}
+  }
+  auto edge=[&](int a,int b) {
+    auto it=std::lower_bound(g.edges.begin(),g.edges.end(),LoopEdge{static_cast<uint16_t>(a),static_cast<uint16_t>(b)},[](auto l,auto r){return l.first<r.first||(l.first==r.first&&l.second<r.second);});
+    assert(it!=g.edges.end()&&it->first==a&&it->second==b);return static_cast<uint16_t>(it-g.edges.begin());
+  };
+  for(int x=0;x<n;++x) for(int y=0;y<n;++y) {
+    int a=x*stride+y;
+    LoopFace f{x*10+5,y*10+5,0,{edge(a,a+1),edge(a,a+stride),edge(a+1,a+stride+1),edge(a+stride,a+stride+1)}};
+    std::sort(f.edges.begin(),f.edges.end());
+    for(auto e:f.edges) f.clue+=solution[e]=='#';
+    g.faces.push_back(std::move(f));
+  }
+  assert(g.vertices.size()==2601&&g.edges.size()==5100&&g.faces.size()==2500);
+  assert(g.valid()&&g.validSolution(solution));
+  LoopGraph restored;assert(restored.restore(g.compact())&&restored.validSolution(solution));
+  Rect region{8,56,536,627};LoopViewport viewport(g);
+  auto fit=viewport.view(region);auto a=fit.screen({0,0}),b=fit.screen({500,500});
+  assert(a.x>=region.x&&b.x<region.x+region.w&&a.y>=region.y&&b.y<region.y+region.h);
+  viewport.zoomTo(region,5);viewport.reveal(region,{0,0});
+  auto zoom=viewport.view(region);
+  assert(zoom.scale>fit.scale);
+  a=zoom.screen({0,0});b=zoom.screen({500,500});
+  assert(zoom.clip(a,b)&&b.x<region.x+region.w&&b.y<region.y+region.h);
+  auto p=zoom.screen({0,5});assert(zoom.hit(g,{static_cast<int>(std::lround(p.x)),static_cast<int>(std::lround(p.y))},6)==0);
+}
 int main() {
+  testLargeLoop();
   testLibrary();
   testHashi();
+  testLoop();
   testNonogram();
   testFilters();
   testGrid();
@@ -353,5 +425,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, Nonogram, Hashi, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, save/restore, geometry, OTA manifest tests passed\n";
 }

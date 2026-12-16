@@ -1,6 +1,7 @@
 #include "LibraryActivity.h"
 #include "PuzzleActivity.h"
 #include "HashiActivity.h"
+#include "LoopActivity.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include "activities/network/WifiSelectionActivity.h"
@@ -9,11 +10,18 @@
 
 namespace klp {
 namespace {
-std::string nextGame(const std::string& game) {return game=="fill-a-pix"?"nonogram":game=="nonogram"?"hashi":"fill-a-pix";}
+std::string nextGame(const std::string& game) {return game=="fill-a-pix"?"nonogram":game=="nonogram"?"hashi":game=="hashi"?"slitherlink":"fill-a-pix";}
 const std::vector<std::pair<std::string,std::string>>& ratingOptions(std::string_view game,bool difficulty) {
   static const std::vector<std::pair<std::string,std::string>> difficulties={{"easy","Easy"},{"medium","Medium"},{"hard","Hard"},{"expert","Expert"}};
   static const std::vector<std::pair<std::string,std::string>> hashi={{"basic_logic","Basic logic"},{"advanced_logic","Advanced logic"},{"bounded_lookahead","Bounded lookahead"},{"requires_search","Requires search"},{"unknown","Unknown"}};
   static const std::vector<std::pair<std::string,std::string>> nonogram={{"1","Trivial"},{"2","Line logic"},{"3","Moderate lookahead"},{"4","Deep lookahead"},{"5","Some guessing"},{"6","Much guessing"}};
+  static const std::vector<std::pair<std::string,std::string>> loopDifficulty={{"easy","Easy"},{"normal","Normal"},{"tricky","Tricky"},{"hard","Hard"}};
+  static const auto tilings=[] {
+    std::vector<std::pair<std::string,std::string>> values;
+    for(auto tiling:loopTilings) values.emplace_back(std::string(tiling),std::string(tiling));
+    return values;
+  }();
+  if(game=="slitherlink") return difficulty?loopDifficulty:tilings;
   return difficulty?difficulties:game=="hashi"?hashi:nonogram;
 }
 constexpr int perPage=5;
@@ -146,7 +154,8 @@ void LibraryActivity::play(bool demo) {
   else {
     SavedBoard b;
     if(!loadBoard(selected,b)) {RenderLock lock(*this);message="Cannot read saved puzzle.";requestUpdate();return;}
-    if(b.definition.hashi()) activity=std::make_unique<HashiActivity>(renderer,mappedInput,std::move(b));
+    if(b.definition.slitherlink()) activity=std::make_unique<LoopActivity>(renderer,mappedInput,std::move(b));
+    else if(b.definition.hashi()) activity=std::make_unique<HashiActivity>(renderer,mappedInput,std::move(b));
     else activity=std::make_unique<PuzzleActivity>(renderer,mappedInput,std::move(b));
   }
   startActivityForResult(std::move(activity),[this](const ActivityResult&) {
@@ -268,7 +277,7 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
           if(duplicate!=stock.end() || !addBoard(b)) {++failed;queueIncomplete=true;persisted=false;break;}
           const auto& d=b.definition;
           stock.push_back({d.id,d.key,d.title,d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
-            b.marks.find_first_not_of('.')!=std::string::npos,true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.hashiDifficulty,d.hashiSolvability});
+            b.marks.find_first_not_of('.')!=std::string::npos,true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.hashiDifficulty,d.hashiSolvability,d.loopTiling,d.loopDifficulty});
           ++added;
           if(b.completed || !b.revision.empty()) {queueIncomplete=true;persisted=false;break;}
         }
@@ -460,7 +469,7 @@ void LibraryActivity::loop() {
       for(int i=0;i<5;++i) {
         if(!l.row(i).contains(p)) continue;
         if(i==4) {openNetwork(Task::Sources);return;}
-        if((i==3 && game!="fill-a-pix") || (i==2 && game=="hashi")) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
+        if((i==3 && game!="fill-a-pix") || (i==2 && (game=="hashi" || game=="slitherlink"))) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
         if(i<2 || game!="fill-a-pix") {editFilter(i);return;}
       }
       if(l.footer(0).contains(p)) {
@@ -544,7 +553,8 @@ void LibraryActivity::render(RenderLock&&) {
             return std::string("Unrated");
           };
           line(renderer,l.demo(),label(true,it->hashiDifficulty)+" | "+label(false,it->hashiSolvability),SMALL_FONT_ID);
-        } else line(renderer,l.demo(),it->origin,SMALL_FONT_ID);
+        } else if(it->game=="slitherlink") line(renderer,l.demo(),it->loopTiling+" | "+(it->loopDifficulty.empty()?"Unrated":it->loopDifficulty),SMALL_FONT_ID);
+        else line(renderer,l.demo(),it->origin,SMALL_FONT_ID);
       }
     }
   } else if(screen==Screen::Settings) {
@@ -558,7 +568,7 @@ void LibraryActivity::render(RenderLock&&) {
     const auto& f=preferences.forGame(game);
     button(renderer,l.top(1),"Source IDs",!busy);
     line(renderer,l.headline(),std::string(gameName(game))+" filters",UI_12_FONT_ID,true);
-    const char* labels[]={"Width","Height",game=="hashi"?"Difficulty":"Difficulty (1-5)",game=="hashi"?"Solvability":"Solvability (1-6)","Sources"};
+    const char* labels[]={"Width","Height",(game=="hashi" || game=="slitherlink")?"Difficulty":"Difficulty (1-5)",game=="slitherlink"?"Tiling":game=="hashi"?"Solvability":"Solvability (1-6)","Sources"};
     for(int i=0;i<5;++i) {
       const bool enabled=i<2 || i==4 || game!="fill-a-pix";
       const auto r=l.row(i);
@@ -575,7 +585,7 @@ void LibraryActivity::render(RenderLock&&) {
     const auto& options=ratingOptions(game,difficulty);
     if(game=="nonogram") button(renderer,l.top(1),"Enter levels");
     button(renderer,l.top(2),"All levels");
-    line(renderer,l.headline(),difficulty?"Difficulty (multiple)":"Solvability (multiple)",UI_12_FONT_ID,true);
+    line(renderer,l.headline(),difficulty?"Difficulty (multiple)":game=="slitherlink"?"Tiling (multiple)":"Solvability (multiple)",UI_12_FONT_ID,true);
     for(int i=0;i<perPage;++i) if(sourcePage*perPage+i<options.size()) {
       const auto& option=options[sourcePage*perPage+i];
       button(renderer,l.row(i),std::string(selectedSource(preferences.forGame(game).values[difficulty?2:3],option.first)?"[x] ":"[ ] ")+option.second);

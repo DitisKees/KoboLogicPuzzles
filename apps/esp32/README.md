@@ -6,7 +6,7 @@ CrossPoint Reader 2.1.0, pinned to commit
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.5.0 adds Hashi to the existing Fill-a-Pix and Nonogram library,
+on cover-grid home) opens the offline puzzle library. Version 0.6.0 adds Slitherlink to the existing Fill-a-Pix, Nonogram and Hashi library,
 with KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
@@ -26,7 +26,7 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    redirects. The native simulator uses host curl and its trust store
    instead. Never configure a public HTTP server.
 3. **Browse** lists five catalog puzzles at a time. Switch between Fill-a-Pix,
-   Nonogram and Hashi. All three support rectangular and square boards up to 50×50
+   Nonogram, Hashi and Slitherlink. All four support catalog dimensions up to 50×50
    on the A4. Tap the order control for newest first, oldest first, random,
    or balanced random; Next uses the matching server cursor. English
    translated titles are used when present and matched to the original.
@@ -34,9 +34,9 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    additionally support difficulty (1–5, quarter-star increments) and
    solvability (the six KOReader levels). Hashi supports Easy, Medium, Hard
    and Expert difficulty and Basic logic, Advanced logic, Bounded lookahead,
-   Requires search and Unknown solvability, plus multiple source selection. Dimension and difficulty fields
+   Requires search and Unknown solvability. Slitherlink supports Easy, Normal, Tricky and Hard difficulty and all 23 supported tiling filters. Dimension and numerical difficulty fields
    accept exact numbers, comma-separated lists and inclusive ranges
-   (e.g. `10,20-30` or `2.5,3-4.25`). Source and solvability lists
+   (e.g. `10,20-30` or `2.5,3-4.25`). Source, tiling and solvability lists
    support multiple selections. Blank values mean any; the hardware cap
    always applies. Filters and order are saved separately for each game.
    Nonogram includes WebPBN and additional collections; Hashi includes both
@@ -62,7 +62,7 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    revisions. If the index fails, it falls back to individual checks. Dirty
    boards always use revision-aware uploads. Conflicts require an explicit
    choice; no other board is overwritten. Conditional metadata refresh updates
-   known original titles and Nonogram/Hashi difficulty/solvability without changing
+   known original titles and Nonogram/Hashi difficulty/solvability and Slitherlink difficulty/tiling without changing
    marks. Failed requests are retried on a later explicit sync.
 7. In each game's Filters screen set **Queue** to 0–20 matching unstarted
    puzzles (default 0, disabled). Sync all refills after syncing pending
@@ -90,8 +90,7 @@ credentials. The simulator can also be preconfigured by writing
 `{"version":1,"origin":"http://192.168.1.4:8080","token":""}`.
 A current API v2 server is required; no server or KOReader update is
 needed for this firmware release. Filters and queue targets are in
-`preferences.json` beside `server.json`. Phase 3 and 4 records and preferences are readable
-without migration; the new Hashi filters default to Any and a disabled queue. For older translated titles whose original title was
+`preferences.json` beside `server.json`. Earlier records and preferences are readable without migration; the new Slitherlink filters default to Any and a disabled queue. For older translated titles whose original title was
 not stored, the client only changes them if the original can be verified.
 HTTP requests have bounded response sizes and timeouts; Wi-Fi is used
 only when requested, with the reader's existing Wi-Fi connection UI.
@@ -154,6 +153,21 @@ on release; an interrupted drag does not change marks. Local bridge
 history is bounded by both move count and board size. Hashi uses the
 existing API's edge-indexed progress format, so progress can be continued
 on KOReader without translation of layouts or loss of exclusions.
+
+**Slitherlink:** Draw, Cross and Clear operate on canonical edges; taps and
+edge strokes work for square and irregular tilings alike. A stroke is one
+undoable move. Completed clues are struck through, their unused edges are
+lightened, and inconsistent clues and junctions are flagged. Trace highlights
+a connected wall sequence, fading other groups. Matching endpoint labels
+rank sequences by length (A for the longest); Tools can switch to circles or
+turn them off. Closed disconnected loops are not accepted as solved; a
+single loop must fulfill all clues. Tools also provides Check, redo, checkpoint,
+restart and fit. The overview, zoom and pan use the actual vertex geometry.
+The stored edge order and progress key match the existing KOReader API.
+The client bounds boards to 4,000 vertices, 6,000 edges and 3,000 faces,
+with bounded response and local storage sizes. Large or complex boards can
+be rejected on low-memory hardware; the limits still require physical A4
+validation.
 
 Every committed change is saved through the existing temporary-file/replace
 mechanism. Downloaded boards save their definition, marks, revision and pending/conflict flags in a single per-ID JSON record. Viewport and checkpoint are independent local files. The original `/.crosspoint/klp/heart-v1.state` encoding is unchanged,
@@ -270,7 +284,7 @@ rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
 homes, marking, clearing, undo/redo and saved progress. The extended list-mode
 sequence also checks cycle, drag-as-one-move, error location, clue inspection,
 checkpoint restore, confirmed restart, zoom, panning, overview navigation, and
-restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. A Hashi loopback scenario checks filters, bridge pulls and uploads, tap/drag, undo, exclusions, group highlighting, zoom, queue refill and restoration. Each test has its own virtual SD card; logs and screenshots
+restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. A Hashi loopback scenario checks filters, bridge pulls and uploads, tap/drag, undo, exclusions, group highlighting, zoom, queue refill and restoration. A Slitherlink loopback scenario checks irregular-grid edge selection, fulfilled clues, trace, overview, filters, sync, metadata refresh, queue and restoration. Each test has its own virtual SD card; logs and screenshots
 are retained even on failure. Run locally after building (under Xvfb on
 headless Linux):
 

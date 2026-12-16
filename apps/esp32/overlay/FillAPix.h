@@ -1,6 +1,7 @@
 #pragma once
 #include "GridMarks.h"
 #include "Hashi.h"
+#include "Loop.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -102,12 +103,16 @@ struct FillDefinition {
   std::string originalTitle{},metadataFingerprint{};
   int difficultyQuarter=0,solvability=0;
   std::string hashiDifficulty{},hashiSolvability{};
+  LoopGraph loop{};
+  std::string loopTiling{},loopDifficulty{};
+  bool slitherlink() const {return game=="slitherlink";}
   bool hashi() const {return game=="hashi";}
   HashiGraph hashiGraph() const {HashiGraph g;g.build(width,height,clues);return g;}
   bool nonogram() const {return game=="nonogram";}
   bool valid() const {
     if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
     if(solvability<0 || solvability>6) return false;
+    if(slitherlink()) return validDimensions(width,height) && validLoopTiling(loopTiling) && loop.valid() && (solution.empty() || loop.validSolution(solution));
     if(hashi()) {
       HashiGraph g;return rowClues.empty() && columnClues.empty() && g.build(width,height,clues) && g.validSolution(solution);
     }
