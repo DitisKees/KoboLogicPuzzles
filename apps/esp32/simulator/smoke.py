@@ -498,7 +498,9 @@ def dense_nonogram(binary, out, sd):
     def runs(line):
         return [len(group) for group in line.split(".") if group]
     saved=root / (ident+".json")
-    (root / "library-index.txt").write_text("KLP-INDEX-1\n"+ident+"\n")
+    # Match the firmware's on-disk format byte for byte. Text-mode writes
+    # translate LF to CRLF on Windows and make this strict index unreadable.
+    (root / "library-index.txt").write_bytes(("KLP-INDEX-1\n"+ident+"\n").encode("ascii"))
     saved.write_text(json.dumps({
         "version":1,"id":ident,"key":"nonogram-collection-"+("f"*64),"title":"Dense 30 x 30",
         "game":"nonogram","source":"WebPBN","origin":"http://localhost","width":30,"height":30,
