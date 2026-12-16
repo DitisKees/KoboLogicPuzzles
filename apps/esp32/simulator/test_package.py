@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from package import copy_windows_runtime
+from verify_windows_package import clean_windows_environment
 
 
 class WindowsRuntimeTest(unittest.TestCase):
@@ -64,6 +65,25 @@ class WindowsRuntimeTest(unittest.TestCase):
         (self.bin / "libiconv-2.dll").unlink()
         with self.assertRaisesRegex(RuntimeError, "Unresolved Windows runtime dependency libiconv-2.dll"):
             self.collect()
+
+
+class WindowsEnvironmentTest(unittest.TestCase):
+    def test_windows_environment_key_casing_and_system_only_path(self):
+        windows = Path("C:/Windows")
+        for root_key in ("SYSTEMROOT", "SystemRoot", "systemroot"):
+            with self.subTest(root_key=root_key), patch.dict(os.environ, {
+                root_key: str(windows), "PATH": "msys64/ucrt64/bin",
+                "MSYSTEM": "UCRT64", "CROSSPOINT_SIM_SD": "unrelated",
+                "SDL_VIDEODRIVER": "unrelated", "OTHER": "preserved",
+            }, clear=True):
+                env = clean_windows_environment()
+                self.assertEqual(env["SYSTEMROOT"], str(windows))
+                self.assertEqual(env["PATH"], os.pathsep.join(
+                    str(p) for p in (windows / "System32", windows)))
+                self.assertNotIn("MSYSTEM", env)
+                self.assertNotIn("CROSSPOINT_SIM_SD", env)
+                self.assertEqual(env["SDL_VIDEODRIVER"], "dummy")
+                self.assertEqual(env["OTHER"], "preserved")
 
 
 if __name__ == "__main__":

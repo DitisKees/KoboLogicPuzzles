@@ -12,10 +12,11 @@ HERE = Path(__file__).resolve().parent
 
 
 def clean_windows_environment():
-    env = os.environ.copy()
+    # Windows environment keys are case-insensitive, but a normal dict is not.
+    env = {key.upper(): value for key, value in os.environ.items()}
     # Only use Windows' own runtime and curl.exe; the simulator must find
     # redistributable libraries next to its executable, not on the CI PATH.
-    windows = Path(env["SystemRoot"])
+    windows = Path(env["SYSTEMROOT"])
     env["PATH"] = os.pathsep.join(str(p) for p in (windows / "System32", windows))
     for key in list(env):
         if key.startswith(("CROSSPOINT_SIM_", "SDL_", "MSYS", "MINGW_")):
@@ -52,14 +53,15 @@ def verify(distribution, out):
         launch_env = dict(env, CROSSPOINT_SIM_INPUT_SCRIPT="0:WAIT:KLP_SIM_HOME list;350:QUIT",
                           CROSSPOINT_SIM_WAIT_TIMEOUT_MS="20000", CROSSPOINT_SIM_SCREEN_TEXT="1",
                           CROSSPOINT_SIM_WINDOW_SCALE="1")
-        cmd = Path(env["SystemRoot"]) / "System32/cmd.exe"
+        cmd = Path(env["SYSTEMROOT"]) / "System32/cmd.exe"
         log_path = out / "windows-package-launch.log"
         with log_path.open("wb") as log:
             result = subprocess.run([str(cmd), "/d", "/c", "Start-A4.cmd"],
                                     env=launch_env, cwd=root, stdout=log,
                                     stderr=subprocess.STDOUT, timeout=60)
-        if result.returncode or "KLP_SIM_HOME list" not in log_path.read_text(errors="replace"):
-            raise RuntimeError(f"Packaged launcher failed; see {log_path}")
+        output = log_path.read_text(errors="replace")
+        if result.returncode or "KLP_SIM_HOME list" not in output:
+            raise RuntimeError(f"Packaged launcher failed ({result.returncode}); see {log_path}\n{output[-3000:]}")
 
         # Run the existing full touch/storage/API suite on the extracted
         # executable rather than the build-tree program. Preserve the QA logs.
