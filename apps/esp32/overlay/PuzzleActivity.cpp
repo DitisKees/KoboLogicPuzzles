@@ -62,6 +62,44 @@ void clueDigit(const GfxRenderer& g, Rect r, int value, bool black) {
     if (patterns[number[i]-'0'] & (1u<<(14-y*3-x)))
       g.fillRect(left+(i*4+x)*scale,top+y*scale,scale,scale,black);
 }
+// Use the reader's Ubuntu Sans digits at a common scale, not a 3x5
+// fallback whose stroke weight/height changes between 1- and 2-digit clues.
+// All digits in this built-in face have the same baseline and advance.
+ClueTypography clueTypography(const GfxRenderer& g,int width,int height,int digits) {
+  int32_t advance=150;int top=12;
+  for(uint32_t c='0';c<='9';++c) {
+    int32_t a=0;int t=0;
+    if(g.getCodepointMetrics(SMALL_FONT_ID,c,EpdFontFamily::REGULAR,a,t)) {
+      advance=std::max(advance,a);top=std::max(top,t);
+    }
+  }
+  return ClueTypography::fit(advance,top,width,height,digits);
+}
+void nonogramNumber(const GfxRenderer& g,Rect r,int value,bool done,const ClueTypography& type) {
+  const auto number=std::to_string(value);
+  const int digits=static_cast<int>(number.size());
+  const int width=digits*type.advance+(digits-1)*type.gap;
+  const int left=r.x+(r.w-width)/2, top=r.y+(r.h-type.height)/2;
+  int x=left;
+  for(char digit:number)
+    x+=g.drawScaledCodepoint(SMALL_FONT_ID,static_cast<uint32_t>(digit),EpdFontFamily::REGULAR,
+                            x,top+type.height,type.scale)+type.gap;
+  if(done) {
+    // The regular 1-bit/fast-refresh surface can approximate gray without
+    // switching the whole screen into a slow grayscale refresh. Preserve
+    // miniature glyphs and always draw a clearly visible strike-through.
+    if(type.height>=10)
+      for(int y=top;y<top+type.height;++y) for(int px=left;px<left+width;++px)
+        if((px&1)==0 && (y&1)==0) g.drawPixel(px,y,false);
+    g.fillRect(left-1,top+type.height/2,width+2,1);
+  }
+}
+template<class Lines>
+int largestClue(const Lines& lines) {
+  int largest=0;
+  for(const auto& runs:lines) for(int n:runs) largest=std::max(largest,n);
+  return largest;
+}
 void ellipsis(const GfxRenderer& g,Rect r) {
   for (int x=-3;x<=3;x+=3) g.fillRect(r.center().x+x,r.center().y,2,2);
 }
@@ -411,44 +449,42 @@ Rect PuzzleActivity::boardArea(const PuzzleLayout& layout,bool inOverview) const
 }
 void PuzzleActivity::renderNonogramClues(const GridView& v,const PuzzleLayout& layout) {
   const auto g=gutters(layout,viewport.zoom);
+  const int largestRow=largestClue(puzzle.definition.rowClues);
+  const int largestCol=largestClue(puzzle.definition.columnClues);
+  const auto rowFit=clueTypography(renderer,g.rowWidth(largestRow),v.cell,largestRow>=10?2:1);
+  const auto colFit=clueTypography(renderer,v.cell,g.pitch,largestCol>=10?2:1);
+  const auto type=(rowFit.scale<colFit.scale ||
+                   (rowFit.scale==colFit.scale && rowFit.gap<=colFit.gap))?rowFit:colFit;
   // Clues retain their order and alignment while panning. A clipped list
   // has an ellipsis and tapping any gutter opens the complete clue list.
   for(int y=v.firstY;y<v.firstY+v.rows;++y) {
     const auto cell=v.cellRect({v.firstX,y});
     const auto& runs=puzzle.definition.rowClues[y];
+    const auto state=puzzle.lineClues(true,y);
     const auto window=NonogramGutters::window(runs,g.left-3,g.pitch,[&](int n){return g.rowWidth(n);});
     int x=v.bounds.x-3-window.used;
-    if(runs.empty()) clueDigit(renderer,{v.bounds.x-3-g.rowWidth(0),cell.y,g.rowWidth(0),v.cell},0,true);
+    if(runs.empty()) nonogramNumber(renderer,{v.bounds.x-3-g.rowWidth(0),cell.y,g.rowWidth(0),v.cell},0,state.complete,type);
     if(window.overflow) {ellipsis(renderer,{x,cell.y,g.pitch,v.cell});x+=g.pitch;}
     for(int i=window.first;i<static_cast<int>(runs.size());++i) {
       const int w=g.rowWidth(runs[i]);
-      clueDigit(renderer,{x,cell.y,w,v.cell},runs[i],true);x+=w;
+      nonogramNumber(renderer,{x,cell.y,w,v.cell},runs[i],state.done(i),type);x+=w;
     }
-    if (y%5==0) renderer.fillRect(v.bounds.x-g.left,cell.y,g.left,1);
-    else renderer.fillRectDither(v.bounds.x-g.left,cell.y,g.left,1,Color::LightGray);
-    const auto state=puzzle.lineState(true,y);
-    if(state==FillAPix::ClueState::Conflict)
-      renderer.drawRect(v.bounds.x-g.left,cell.y,g.left,v.cell,1);
-    else if(state==FillAPix::ClueState::Satisfied)
-      renderer.fillRectDither(v.bounds.x-g.left,cell.y+v.cell-2,g.left,1,Color::LightGray);
+    // A compact edge marker shows an impossible line without boxing or
+    // drawing horizontal/vertical rules through the clue numbers.
+    if(state.impossible) renderer.fillRect(v.bounds.x-3,cell.y+2,2,v.cell-4);
   }
   for(int x=v.firstX;x<v.firstX+v.columns;++x) {
     const auto cell=v.cellRect({x,v.firstY});
     const auto& runs=puzzle.definition.columnClues[x];
+    const auto state=puzzle.lineClues(false,x);
     const auto window=NonogramGutters::window(runs,g.top-3,g.pitch,[&](int){return g.pitch;});
     int y=v.bounds.y-3-window.used;
-    if(runs.empty()) clueDigit(renderer,{cell.x,v.bounds.y-3-g.pitch,v.cell,g.pitch},0,true);
+    if(runs.empty()) nonogramNumber(renderer,{cell.x,v.bounds.y-3-g.pitch,v.cell,g.pitch},0,state.complete,type);
     if(window.overflow) {ellipsis(renderer,{cell.x,y,v.cell,g.pitch});y+=g.pitch;}
     for(int i=window.first;i<static_cast<int>(runs.size());++i) {
-      clueDigit(renderer,{cell.x,y,v.cell,g.pitch},runs[i],true);y+=g.pitch;
+      nonogramNumber(renderer,{cell.x,y,v.cell,g.pitch},runs[i],state.done(i),type);y+=g.pitch;
     }
-    if (x%5==0) renderer.fillRect(cell.x,v.bounds.y-g.top,1,g.top);
-    else renderer.fillRectDither(cell.x,v.bounds.y-g.top,1,g.top,Color::LightGray);
-    const auto state=puzzle.lineState(false,x);
-    if(state==FillAPix::ClueState::Conflict)
-      renderer.drawRect(cell.x,v.bounds.y-g.top,v.cell,g.top,1);
-    else if(state==FillAPix::ClueState::Satisfied)
-      renderer.fillRectDither(cell.x+v.cell-2,v.bounds.y-g.top,1,g.top,Color::LightGray);
+    if(state.impossible) renderer.fillRect(cell.x+2,v.bounds.y-3,v.cell-4,2);
   }
 }
 void PuzzleActivity::renderGrid(const GridView& v) {
@@ -527,16 +563,16 @@ void PuzzleActivity::renderDialog() {
         auto show=[&](bool row,int index) {
           const auto& runs=(row?puzzle.definition.rowClues:puzzle.definition.columnClues)[index];
           auto title=std::string(row?"Row ":"Column ")+std::to_string(index+1);
-          auto state=puzzle.lineState(row,index);
-          if(state==FillAPix::ClueState::Conflict) title+=" - conflict";
+          const auto state=puzzle.lineClues(row,index);
+          if(state.impossible) title+=" - conflict";
           line(offset,title.c_str(),true);offset+=25;
-          std::string chunk;
-          if(runs.empty()) {line(offset,"0 (empty)");offset+=24;}
-          for(size_t i=0;i<runs.size();++i) {
-            if(!chunk.empty()) chunk+=' ';
-            chunk+=std::to_string(runs[i]);
-            if((i+1)%10==0 || i+1==runs.size()) {line(offset,chunk.c_str());offset+=24;chunk.clear();}
-          }
+          const int slot=(m.box.w-24)/10;
+          const auto type=clueTypography(renderer,slot,24,2);
+          const int count=std::max(1,static_cast<int>(runs.size()));
+          for(int i=0;i<count;++i)
+            nonogramNumber(renderer,{m.box.x+12+(i%10)*slot,m.box.y+offset+(i/10)*24,slot,24},
+                            runs.empty()?0:runs[i],state.done(i),type);
+          offset+=((count+9)/10)*24;
         };
         show(true,selected.y);show(false,selected.x);
         button(renderer,m.buttons[2],"Close");
@@ -633,6 +669,12 @@ void PuzzleActivity::render(RenderLock&&) {
           detail.columns,detail.rows,detail.cell,detail.bounds.x,detail.bounds.y);
   LOG_INF("KLP","KLP_SIM_UI %u %u %u %d",static_cast<unsigned>(mode),static_cast<unsigned>(overview),
           static_cast<unsigned>(dialog),checkTarget);
+  if(puzzle.definition.nonogram()) {
+    const auto r=puzzle.lineClues(true,selected.y),c=puzzle.lineClues(false,selected.x);
+    LOG_INF("KLP","KLP_SIM_CLUES %d %u %u %u %d %u %u %u",selected.y,
+      static_cast<unsigned>(r.fulfilled),static_cast<unsigned>(r.complete),static_cast<unsigned>(r.impossible),
+      selected.x,static_cast<unsigned>(c.fulfilled),static_cast<unsigned>(c.complete),static_cast<unsigned>(c.impossible));
+  }
 #endif
   fullRefresh=false;
 }

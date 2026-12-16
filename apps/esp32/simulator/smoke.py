@@ -456,6 +456,7 @@ def phase_four(binary, out, sd):
             "750:WAIT:KLP_SIM_LIBRARY 2 1 1 0", "500:TAP:276,261",
             "500:WAIT:KLP_SIM_VIEW 0 0 0 4 3 64", "350:SHOT:nonogram.bmp",
             "500:TAP:197,315", "500:WAIT:KLP_SIM_BOARD 10 1 0",
+            "500:WAIT:KLP_SIM_CLUES 0 1 1 0 0 0 0 0",
             "500:TAP:52,30", "500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
         ])
         prefs = json.loads((root / "preferences.json").read_text())
@@ -518,6 +519,12 @@ def dense_nonogram(binary, out, sd):
     run(binary,sd,out,";".join(start+[
         f"500:WAIT:{full}","350:SHOT:fit.bmp",
         "500:TAP:151,245","500:WAIT:KLP_SIM_BOARD 10 1 0",
+        "500:WAIT:KLP_SIM_CLUES 0 1 0 0 0 1 0 0","350:SHOT:fulfilled-clues.bmp",
+        # Undo and re-mark: these are partial lines, not fully crossed.
+        "500:TAP:377,736","500:WAIT:KLP_SIM_BOARD 00 0 0",
+        "500:WAIT:KLP_SIM_CLUES 0 0 0 0 0 0 0 0",
+        "500:TAP:151,245","500:WAIT:KLP_SIM_BOARD 10 1 0",
+        "500:WAIT:KLP_SIM_CLUES 0 1 0 0 0 1 0 0",
         "500:TAP:130,245","500:WAIT:KLP_SIM_UI 0 0 1 -1",
         "350:SHOT:dense-clues.bmp","500:TAP:276,512","500:WAIT:KLP_SIM_UI 0 0 0 -1",
         "500:TAP:512,736","500:WAIT:KLP_SIM_VIEW -1 0 0 27 30 15",
@@ -527,11 +534,58 @@ def dense_nonogram(binary, out, sd):
         "500:TAP:382,418",f"500:WAIT:{full}",
         "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","600:QUIT"
     ]),"dense")
-    for name in ("fit","dense-clues","dense-zoom","tools"):
+    for name in ("fit","fulfilled-clues","dense-clues","dense-zoom","tools"):
         screenshot(out,name)
     assert json.loads(saved.read_text())["marks"]=="#"+"."*899
     run(binary,sd,out,";".join(start+[f"500:WAIT:{full}","500:QUIT"]),"reopen")
-    print("Dense Nonogram: automatic fit, compact clues, inspection, zoom/pan, Tools Fit and persistence passed")
+    print("Dense Nonogram: automatic fit, individual fulfilled clues, undo, clue inspection, zoom/pan, Tools Fit and persistence passed")
+
+def mixed_nonogram(binary, out, sd):
+    """Screenshot a panned 35x50 puzzle with both single and double digits."""
+    out.mkdir(parents=True)
+    root=sd / ".crosspoint/klp"
+    root.mkdir(parents=True)
+    (sd / ".crosspoint/settings.json").write_text(json.dumps({"uiTheme":1,"pluginsEnabled":0}))
+    ident="nonogram-webpbn-1000"
+    w,h=35,50
+    def black(x,y):
+        if y<12 or 13<=y<=26 or 28<=y<=42:
+            return x<12 or 13<=x<=25 or x>=27
+        return (x+y)%5==0
+    solution="".join("#" if black(x,y) else "." for y in range(h) for x in range(w))
+    # Finish a complete run near the right edge on a few visible rows; leave
+    # the other runs unknown. The right edge fixes which clue is fulfilled.
+    marks="".join("#" if 24<=y<=26 and x>=27 else "." for y in range(h) for x in range(w))
+    def runs(line):
+        return [len(group) for group in line.split(".") if group]
+    (root / "library-index.txt").write_bytes(("KLP-INDEX-1\n"+ident+"\n").encode("ascii"))
+    (root / (ident+".json")).write_text(json.dumps({
+        "version":1,"id":ident,"key":"nonogram-collection-"+("e"*64),"title":"Mixed clues 35 x 50",
+        "game":"nonogram","source":"WebPBN","origin":"http://localhost","width":w,"height":h,
+        "clues":"","solution":solution,"marks":marks,"revision":"","conflictRevision":"",
+        "dirty":True,"conflict":False,"completed":False,
+        "rowClues":[runs(solution[y*w:(y+1)*w]) for y in range(h)],
+        "columnClues":[runs(solution[x::w]) for x in range(w)],
+    }))
+    (root / (ident+".view")).write_bytes(b"KLP-VIEW-1\n0 15 23\n")
+    log=run(binary,sd,out,"0:WAIT:KLP_SIM_HOME list;350:QUIT","home")
+    hx,hy=map(int,re.search(HOME,log).groups()[1:3])
+    start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}",
+           "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,209",
+           "500:WAIT:KLP_SIM_LIBRARY 2 1 0 0","500:TAP:276,261"]
+    run(binary,sd,out,";".join(start+[
+        "500:WAIT:KLP_SIM_VIEW 0 15 23 20 27 20 133 141","350:SHOT:mixed-clues.bmp",
+        "500:TAP:120,171","500:WAIT:KLP_SIM_UI 0 0 1 -1",
+        "500:WAIT:KLP_SIM_CLUES 24 4 0 0 15 0 0 0","350:SHOT:mixed-clue-inspect.bmp",
+        "500:TAP:276,512","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+        "500:TAP:445,736","500:WAIT:KLP_SIM_VIEW -1 ","350:SHOT:mixed-clues-small.bmp",
+        "500:TAP:445,736","500:WAIT:KLP_SIM_VIEW -2 ","350:SHOT:mixed-clues-minimum.bmp",
+        "600:QUIT"
+    ]),"mixed")
+    for name in ("mixed-clues","mixed-clue-inspect","mixed-clues-small","mixed-clues-minimum"):
+        screenshot(out,name)
+    print("Mixed Nonogram: 35x50 one/two-digit clues at three zoom levels passed")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -545,5 +599,6 @@ def main():
         network_library(binary, artifacts / "network", Path(temp) / "network")
         phase_four(binary, artifacts / "phase4", Path(temp) / "phase4")
         dense_nonogram(binary, artifacts / "dense", Path(temp) / "dense")
+        mixed_nonogram(binary, artifacts / "mixed", Path(temp) / "mixed")
 if __name__ == "__main__":
     main()

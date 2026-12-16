@@ -137,6 +137,12 @@ void testView() {
   const auto old=dense.view(compact.board,50,50);
   dense.zoomTo(2,old,compact.board,50,50,{40,40});
   assert(dense.view(compact.board,50,50).contains({40,40}));
+  for(int cell:{12,15,20,25,32,64}) {
+    const auto type=ClueTypography::fit(150,12,cell,16,2);
+    assert(type.scale>0 && type.scale<=256 && type.advance*2+type.gap+2<=cell);
+    assert(type.height+2<=16);
+  }
+  assert(ClueTypography::fit(150,12,20,16,2).scale==256);
   GridViewport large;
   const auto layout=PuzzleLayout::make(552,768);
   auto detail=large.view(layout.board,50,45);
@@ -195,6 +201,23 @@ void testNonogram() {
   assert(!safeId("nonogram-webpbn-0") && !safeId("nonogram-collection-../x"));
   assert(validKey(d.key));
   auto wrong=b;wrong.definition.key="fill-a-pix:"+std::string(64,'b');assert(!wrong.valid());
+  // The KOReader marks the first fixed run while the rest is unsolved.
+  auto partial=analyzeLine("##.....",{2,1});
+  assert(!partial.complete && !partial.impossible && partial.done(0) && !partial.done(1));
+  assert(analyzeLine("...##....",{2,2}).fulfilled==0); // run index is ambiguous
+  assert(analyzeLine("##....#",{2,1}).complete);
+  assert(analyzeLine(".......",{}).complete);
+  assert(analyzeLine("###....",{2,1}).impossible);
+  assert(!analyzeLine("###....",{2,1}).done(0));
+  assert(analyzeLine("##x....",{2,1}).done(0));
+  assert(analyzeLine(std::string(49,'.')+"#",{1,1}).done(1));
+  assert(analyzeLine(std::string(50,'.'),Runs(25,1)).fulfilled==0);
+  assert(analyzeLine(std::string(50,'#'),{50}).complete);
+  // Undo must immediately remove a strike; redo restores it.
+  FillAPix progress(d);
+  assert(progress.set(0,0,Mark::Black) && progress.lineClues(true,0).done(0));
+  assert(progress.undo() && !progress.lineClues(true,0).done(0));
+  assert(progress.redo() && progress.lineClues(true,0).done(0));
   // Brute force all partial 5-cell lines and every attainable clue pattern.
   for(int encoded=0;encoded<243;++encoded) {
     auto n=encoded;std::string partial;
@@ -203,6 +226,8 @@ void testNonogram() {
       std::string example;
       for(int i=0;i<5;++i) example+=(clueBits&(1<<i))?'#':'.';
       auto runs=blackRuns(example);bool expected=false;
+      uint32_t expectedDone=(uint32_t{1}<<runs.size())-1;
+      std::vector<int> starts(runs.size(),-1);
       for(int bits=0;bits<32;++bits) {
         std::string solution;bool compatible=true;
         for(int i=0;i<5;++i) {
@@ -210,9 +235,26 @@ void testNonogram() {
           solution+=black?'#':'.';
           if((partial[i]=='#' && !black) || (partial[i]=='x' && black)) compatible=false;
         }
-        expected|=compatible && blackRuns(solution)==runs;
+        if(compatible && blackRuns(solution)==runs) {
+          expected=true;
+          int run=0;
+          for(int i=0;i<5;++i) {
+            if(solution[i]!='#') continue;
+            const int first=i;
+            while(i+1<5 && solution[i+1]=='#') ++i;
+            if(starts[run]>=0 && starts[run]!=first) expectedDone&=~(uint32_t{1}<<run);
+            starts[run]=first;
+            for(int j=first;j<=i;++j)
+              if(partial[j]!='#') expectedDone&=~(uint32_t{1}<<run);
+            ++run;
+          }
+        }
       }
       assert(feasibleLine(partial,runs)==expected);
+      const auto status=analyzeLine(partial,runs);
+      assert(status.impossible==!expected);
+      assert(status.complete==(blackRuns(partial)==runs));
+      assert(status.fulfilled==(expected?expectedDone:0));
     }
   }
 }

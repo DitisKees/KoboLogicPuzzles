@@ -117,12 +117,17 @@ is removed. All toolbar buttons remain at least 44 pixels high.
 - **Overview / Grid**: see the whole picture and tap to jump to a region.
 - **Clue** (or hold a cell): inspect the Fill-a-Pix 3×3 clue and its
   current counts. Nonogram clue gutters adapt to zoom and actual clue
-  lengths, with compact digits, aligned separators and a cap on gutter size.
-  They stay attached to the visible grid while panning and zooming. Tap a
+  lengths, with consistently scaled native-font digits and a cap on gutter size.
+  Like KOReader, completed lines and individual runs whose placement is
+  logically fixed and fully filled have struck-through clues; a dithered
+  lighter digit is used when the font is large enough. Undecided white cells
+  do not prevent a matching line from being marked complete. This indication
+  does not alter any puzzle marks.
+  Clue gutters stay attached to the visible grid while panning and zooming. Tap a
   clue gutter, choose Clue, or
   hold a cell to inspect the full row and column clue lists, including any
-  that were truncated in the compact gutter. A framed line clue cannot
-  be satisfied with the current marks; completed lines are indicated.
+  that were truncated in the compact gutter. A small black marker next to the
+  grid indicates a row or column that cannot be satisfied with the current marks.
   Check can locate incorrect marks when a solution is available.
 - **Checkpoint**: save or replace a local checkpoint, or restore it as an
   undoable move.
@@ -244,7 +249,7 @@ rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
 homes, marking, clearing, undo/redo and saved progress. The extended list-mode
 sequence also checks cycle, drag-as-one-move, error location, clue inspection,
 checkpoint restore, confirmed restart, zoom, panning, overview navigation, and
-restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, compact clue inspection, zoom/pan, the Tools menu and saved progress. Each test has its own virtual SD card; logs and screenshots
+restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. Each test has its own virtual SD card; logs and screenshots
 are retained even on failure. Run locally after building (under Xvfb on
 headless Linux):
 

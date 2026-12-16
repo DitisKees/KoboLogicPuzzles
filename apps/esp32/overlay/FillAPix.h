@@ -21,29 +21,77 @@ inline Runs blackRuns(std::string_view line) {
   if(n) runs.push_back(n);
   return runs;
 }
-// Exact line feasibility; unknowns may be either white or black.
-// DP states are a consumed prefix and the number of completed clue runs.
-inline bool feasibleLine(std::string_view line,const Runs& runs) {
-  const size_t n=line.size();
-  if(n>maxGridSide || !validRuns(runs,static_cast<int>(n))) return false;
-  std::array<bool,maxGridSide+1> reachable{},next{};
-  reachable[0]=true;
-  for(size_t k=0;k<=runs.size();++k) {
-    for(size_t pos=0;pos<n;++pos)
-      if(reachable[pos] && line[pos]!='#') reachable[pos+1]=true;
-    if(k==runs.size()) return reachable[n];
-    next.fill(false);
-    for(size_t pos=0;pos<n;++pos) {
-      size_t end=pos+runs[k];
-      if(!reachable[pos] || end>n || (k+1<runs.size() && end==n)) continue;
-      bool ok=true;
-      for(size_t i=pos;i<end;++i) if(line[i]=='x') ok=false;
-      if(end<n && line[end]=='#') ok=false;
-      if(ok) next[end<n?end+1:end]=true;
-    }
-    reachable=next;
+// Each bit p records whether the first k runs can fit in the first p
+// cells. A line has at most 50 cells and 25 runs, so both forward and
+// reversed prefix tables fit in a few hundred bytes, including on the A4.
+inline constexpr int maxLineRuns=(maxGridSide+1)/2;
+using LinePrefixes=std::array<uint64_t,maxLineRuns+1>;
+inline bool prefixFits(uint64_t mask,int p) { return (mask & (uint64_t{1}<<p))!=0; }
+inline bool canPrecedeRun(uint64_t mask,std::string_view line,int first,bool reverse=false) {
+  return first==0 ? prefixFits(mask,0) :
+      line[reverse?line.size()-first:first-1]!='#' && prefixFits(mask,first-1);
+}
+inline LinePrefixes linePrefixes(std::string_view line,const Runs& runs,bool reverse=false) {
+  LinePrefixes prefixes{};
+  const int n=static_cast<int>(line.size()), m=static_cast<int>(runs.size());
+  std::array<int,maxGridSide+1> crossed{};
+  auto mark=[&](int pos){return line[reverse?n-1-pos:pos];};
+  prefixes[0]=1;
+  for(int p=1;p<=n;++p) {
+    crossed[p]=crossed[p-1]+(mark(p-1)=='x');
+    if(mark(p-1)!='#' && prefixFits(prefixes[0],p-1)) prefixes[0]|=uint64_t{1}<<p;
   }
-  return false;
+  for(int k=1;k<=m;++k) {
+    const int count=runs[reverse?m-k:k-1];
+    for(int p=1;p<=n;++p) {
+      const int first=p-count;
+      if((mark(p-1)!='#' && prefixFits(prefixes[k],p-1)) ||
+         (first>=0 && crossed[p]==crossed[first] && canPrecedeRun(prefixes[k-1],line,first,reverse)))
+        prefixes[k]|=uint64_t{1}<<p;
+    }
+  }
+  return prefixes;
+}
+inline bool feasibleLine(std::string_view line,const Runs& runs) {
+  if(line.size()>maxGridSide || !validRuns(runs,static_cast<int>(line.size()))) return false;
+  return prefixFits(linePrefixes(line,runs)[runs.size()],static_cast<int>(line.size()));
+}
+struct LineClues {
+  bool complete=false, impossible=false;
+  uint32_t fulfilled=0;
+  bool done(size_t index) const { return complete || (index<maxLineRuns && (fulfilled & (uint32_t{1}<<index))); }
+};
+// Match the KOReader rule: all matching black runs complete a line even
+// with undecided white cells. Otherwise a single clue is fulfilled only
+// when EVERY compatible placement locates that run at the same fully
+// black segment. Never consult the solution or cross additional cells.
+inline LineClues analyzeLine(std::string_view line,const Runs& runs) {
+  const int n=static_cast<int>(line.size()), m=static_cast<int>(runs.size());
+  if(n>maxGridSide || !validRuns(runs,n)) return {false,true,0};
+  if(blackRuns(line)==runs) return {true,false,(uint32_t{1}<<m)-1};
+  const auto prefix=linePrefixes(line,runs);
+  if(!prefixFits(prefix[m],n)) return {false,true,0};
+  if(line.find('#')==std::string_view::npos) return {};
+  const auto suffix=linePrefixes(line,runs,true);
+  std::array<int,maxGridSide+1> crossed{},filled{};
+  for(int p=1;p<=n;++p) {
+    crossed[p]=crossed[p-1]+(line[p-1]=='x');
+    filled[p]=filled[p-1]+(line[p-1]=='#');
+  }
+  LineClues result;
+  for(int k=0;k<m;++k) {
+    bool found=false,done=false;
+    const int count=runs[k];
+    for(int first=0;first+count<=n;++first) {
+      const int end=first+count;
+      if(crossed[end]!=crossed[first] || !canPrecedeRun(prefix[k],line,first) ||
+         !canPrecedeRun(suffix[m-k-1],line,n-end,true)) continue;
+      if(found || filled[end]-filled[first]!=count) {done=false;break;}
+      found=done=true;
+    }
+    if(done) result.fulfilled|=uint32_t{1}<<k;
+  }
+  return result;
 }
 struct FillDefinition {
   int width=10, height=10;
@@ -152,6 +200,9 @@ class FillAPix : public GridMarks {
       result+=m==Black?'#':m==White?'x':'.';
     }
     return result;
+  }
+  LineClues lineClues(bool row,int index) const {
+    return analyzeLine(line(row,index),(row?definition.rowClues:definition.columnClues)[index]);
   }
   ClueState lineState(bool row,int index) const {
     const auto& clues=(row?definition.rowClues:definition.columnClues)[index];

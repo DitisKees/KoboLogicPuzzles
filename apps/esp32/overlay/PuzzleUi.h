@@ -65,6 +65,25 @@ struct ToolsLayout {
   }
 };
 
+// A single native digit scale for every clue in an orientation, including
+// two-digit values. Font advances are 12.4 fixed point, scale is 8.8.
+struct ClueTypography {
+  int scale=256,advance=1,height=1,gap=1;
+  static ClueTypography fit(int advanceFP,int top,int maxWidth,int maxHeight,int digits) {
+    // Prefer the unscaled native glyphs whenever they fit. In a 20px
+    // column two native digits fit using their built-in side bearings.
+    const int nativeAdvance=(advanceFP+8)/16;
+    if(top<=maxHeight-2 && digits*nativeAdvance<=maxWidth-2)
+      return {256,nativeAdvance,top,digits*nativeAdvance+digits-1<=maxWidth-2?1:0};
+    // At reduced scales reserve an extra pixel between digits, since
+    // rounded glyph advances can otherwise touch.
+    int scale=std::max(1,std::min({256,(maxWidth-2-(digits-1))*4096/(digits*advanceFP),
+                                  (maxHeight-2)*256/top}));
+    auto advance=[&](){return std::max(1,(advanceFP*scale+2048)/4096);};
+    while(scale>1 && digits*advance()+digits-1>maxWidth-2) --scale;
+    return {scale,advance(),std::max(1,(top*scale+255)/256),1};
+  }
+};
 // Fit dense run lists without hiding the grid behind oversized clue gutters.
 // Keep gutter sizes stable while panning and recalculate only for a zoom level.
 struct ClueWindow { int first=0, used=0; bool overflow=false; };
