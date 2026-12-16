@@ -14,7 +14,28 @@ HOME = r"KLP_SIM_HOME (list|grid) (\d+) (\d+) (\d+) (\d+)"
 def marks(first_two):
     return first_two + "0" * 98
 
+def validate_touch_schedule(script):
+    # The upstream simulator treats times as absolute since the latest
+    # matched WAIT, NOT delays relative to the preceding action. Two
+    # contacts scheduled at the same time can replace one another.
+    last_contact_end = -1
+    for step in script.split(";"):
+        time, action = step.split(":", 1)
+        time = int(time)
+        if action.startswith("WAIT:"):
+            last_contact_end = -1
+        elif action.startswith(("TAP:", "SWIPE:")):
+            kind, coordinates = action.split(":", 1)
+            parts = coordinates.split(",")
+            duration = int(parts[-1]) if len(parts) == (3 if kind == "TAP" else 5) else (
+                80 if kind == "TAP" else 750)
+            if time <= last_contact_end:
+                raise ValueError(f"Overlapping touch actions before next WAIT: {step}")
+            last_contact_end = time + duration
+
+
 def run(binary, sd, out, script, name):
+    validate_touch_schedule(script)
     env = os.environ.copy()
     # Do not let user scripts or an existing SD card affect the test.
     for key in list(env):
@@ -667,12 +688,17 @@ def phase_five(binary, out, sd):
             "500:WAIT:KLP_SIM_LIBRARY 0 0 0 0","500:TAP:276,50","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0",
             "500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0","500:TAP:150,142",
             "750:WAIT:KLP_SIM_LIBRARY 1 0 1 0","500:TAP:276,209","750:WAIT:KLP_SIM_LIBRARY 2 1 1 0",
-            "500:TAP:276,261","500:WAIT:KLP_SIM_HASHI 1... 3 0 0","350:SHOT:restored.bmp",
-            "500:TAP:148,241","500:TAP:404,241","500:WAIT:KLP_SIM_HASHI 11.. 2 0 0",
-            "500:TAP:377,736","500:WAIT:KLP_SIM_HASHI 1... 3 0 0",
-            "500:SWIPE:148,241,404,241,750","1100:WAIT:KLP_SIM_HASHI 11.. 2 0 0",
-            "500:TAP:108,736","500:TAP:148,497","500:TAP:404,497","500:WAIT:KLP_SIM_HASHI 11x.",
-            "500:TAP:242,736","500:TAP:148,241","350:SHOT:groups.bmp",
+            "500:TAP:276,261",r"500:WAIT:KLP_SIM_HASHI 1\.\.\. 3 0 0","350:SHOT:restored.bmp",
+            # Wait for the first island selection before the second tap.
+            "500:TAP:148,241","500:WAIT:KLP_SIM_HASHI_UI 0 0 0",
+            "500:TAP:404,241",r"500:WAIT:KLP_SIM_HASHI 11\.\. 2 0 0",
+            "500:TAP:377,736",r"500:WAIT:KLP_SIM_HASHI 1\.\.\. 3 0 0",
+            "500:SWIPE:148,241,404,241,750",r"1400:WAIT:KLP_SIM_HASHI 11\.\. 2 0 0",
+            "500:TAP:108,736","500:WAIT:KLP_SIM_HASHI_UI 1 -1 0",
+            "500:TAP:148,497","500:WAIT:KLP_SIM_HASHI_UI 1 1 0",
+            "500:TAP:404,497",r"500:WAIT:KLP_SIM_HASHI 11x\.",
+            "500:TAP:242,736","500:WAIT:KLP_SIM_HASHI_UI 3 -1 0",
+            "500:TAP:148,241","500:WAIT:KLP_SIM_HASHI_UI 3 0 0","350:SHOT:groups.bmp",
             "500:TAP:512,736","500:WAIT:KLP_SIM_VIEW 1 ","500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
         ])
         for name in ("restored","groups"): screenshot(out,name)

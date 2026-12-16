@@ -360,6 +360,7 @@ void HashiActivity::render(RenderLock&&) {
   renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
 #ifdef SIMULATOR
   LOG_INF("KLP","KLP_SIM_HASHI %s %d %d %d",board.marks.substr(0,16).c_str(),board.state.groups,board.state.closedGroups,static_cast<int>(board.state.complete));
+  LOG_INF("KLP","KLP_SIM_HASHI_UI %d %d %d",static_cast<int>(mode),selected,static_cast<int>(overview));
   LOG_INF("KLP","KLP_SIM_VIEW %d %d %d %d %d %d %d %d",viewport.zoom,detail.firstX,detail.firstY,detail.columns,detail.rows,detail.cell,detail.bounds.x,detail.bounds.y);
 #endif
   fullRefresh=false;
