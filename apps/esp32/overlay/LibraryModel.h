@@ -5,6 +5,8 @@
 
 namespace klp {
 inline bool safeId(std::string_view id) {
+  if(id.substr(0,9)=="galaxies-") return id.size()==73 && id.substr(9).find_first_not_of("0123456789abcdef")==std::string_view::npos;
+  if(id.substr(0,12)=="slitherlink-") return id.size()==76 && id.substr(12).find_first_not_of("0123456789abcdef")==std::string_view::npos;
   if(id.substr(0,12)=="hashi-local-") return id.size()==76 && id.substr(12).find_first_not_of("0123456789abcdef")==std::string_view::npos;
   if(id.substr(0,16)=="nonogram-webpbn-")
     return id.size()>16 && id.size()<=26 && id[16]!='0' && id.substr(16).find_first_not_of("0123456789")==std::string_view::npos &&
@@ -19,6 +21,8 @@ inline bool validRevision(std::string_view revision) {
       revision.find_first_not_of("0123456789abcdef")==std::string_view::npos);
 }
 inline bool validKey(std::string_view key) {
+  if(key.substr(0,9)=="galaxies-") return safeId(key);
+  if(key.substr(0,12)=="slitherlink:") {auto tail=key.substr(12);return (tail.size()==64 && tail.find_first_not_of("0123456789abcdef")==std::string_view::npos) || (tail.substr(0,12)=="slitherlink-" && safeId(tail));}
   if(key.substr(0,12)=="hashi-local-") return safeId(key);
   if(key.substr(0,20)=="nonogram-collection-") return safeId(key);
   return key.size()>11 && key.size()<=110 && key.substr(0,11)=="fill-a-pix:" &&
@@ -26,16 +30,18 @@ inline bool validKey(std::string_view key) {
 }
 inline std::string gameOfId(std::string_view id) {
   if(!safeId(id)) return "";
-  return id.substr(0,12)=="hashi-local-"?"hashi":id.substr(0,9)=="nonogram-"?"nonogram":"fill-a-pix";
+  return id.substr(0,9)=="galaxies-"?"galaxies":id.substr(0,12)=="slitherlink-"?"slitherlink":id.substr(0,12)=="hashi-local-"?"hashi":id.substr(0,9)=="nonogram-"?"nonogram":"fill-a-pix";
 }
 inline bool identityMatches(std::string_view id,std::string_view key,const std::string& game) {
-  return gameOfId(id)==game && validKey(key) && (game=="hashi"?id==key:
+  return gameOfId(id)==game && validKey(key) && (game=="slitherlink"?key.substr(0,12)=="slitherlink:":(game=="hashi"||game=="galaxies")?id==key:
       game=="nonogram"?key.substr(0,20)=="nonogram-collection-":key.substr(0,11)=="fill-a-pix:");
 }
 inline std::string blankMarks(const FillDefinition& d) {
-  return d.hashi()?d.hashiGraph().blank():std::string(d.width*d.height,'.');
+  return d.galaxies()?d.galaxy.blank():d.slitherlink()?d.loop.blank():d.hashi()?d.hashiGraph().blank():std::string(d.width*d.height,'.');
 }
 inline bool validBoardMarks(const FillDefinition& d,std::string_view marks,bool completed=false) {
+  if(d.galaxies()) return d.galaxy.validMarks(marks,completed);
+  if(d.slitherlink()) return d.loop.validMarks(marks,completed);
   if(d.hashi()) return d.hashiGraph().validMarks(marks,completed);
   FillAPix::Board board;
   if(!FillAPix::parseApiMarks(marks,d.width*d.height,board)) return false;
