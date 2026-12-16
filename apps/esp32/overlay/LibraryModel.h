@@ -5,6 +5,7 @@
 
 namespace klp {
 inline bool safeId(std::string_view id) {
+  if(id.substr(0,12)=="hashi-local-") return id.size()==76 && id.substr(12).find_first_not_of("0123456789abcdef")==std::string_view::npos;
   if(id.substr(0,16)=="nonogram-webpbn-")
     return id.size()>16 && id.size()<=26 && id[16]!='0' && id.substr(16).find_first_not_of("0123456789")==std::string_view::npos &&
       (id.size()<26 || id.substr(16)<="2147483647");
@@ -18,9 +19,28 @@ inline bool validRevision(std::string_view revision) {
       revision.find_first_not_of("0123456789abcdef")==std::string_view::npos);
 }
 inline bool validKey(std::string_view key) {
+  if(key.substr(0,12)=="hashi-local-") return safeId(key);
   if(key.substr(0,20)=="nonogram-collection-") return safeId(key);
   return key.size()>11 && key.size()<=110 && key.substr(0,11)=="fill-a-pix:" &&
       key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-:")==std::string_view::npos;
+}
+inline std::string gameOfId(std::string_view id) {
+  if(!safeId(id)) return "";
+  return id.substr(0,12)=="hashi-local-"?"hashi":id.substr(0,9)=="nonogram-"?"nonogram":"fill-a-pix";
+}
+inline bool identityMatches(std::string_view id,std::string_view key,const std::string& game) {
+  return gameOfId(id)==game && validKey(key) && (game=="hashi"?id==key:
+      game=="nonogram"?key.substr(0,20)=="nonogram-collection-":key.substr(0,11)=="fill-a-pix:");
+}
+inline std::string blankMarks(const FillDefinition& d) {
+  return d.hashi()?d.hashiGraph().blank():std::string(d.width*d.height,'.');
+}
+inline bool validBoardMarks(const FillDefinition& d,std::string_view marks,bool completed=false) {
+  if(d.hashi()) return d.hashiGraph().validMarks(marks,completed);
+  FillAPix::Board board;
+  if(!FillAPix::parseApiMarks(marks,d.width*d.height,board)) return false;
+  if(!completed) return true;
+  FillAPix puzzle(d);puzzle.load(board);return puzzle.solved();
 }
 inline bool validOrigin(std::string_view url) {
   const size_t start=url.substr(0,8)=="https://"?8:url.substr(0,7)=="http://"?7:0;
@@ -50,18 +70,16 @@ struct SavedBoard {
   std::string origin, marks, revision, conflictRevision;
   bool dirty=false, conflict=false, completed=false;
   bool valid() const {
-    FillAPix::Board board;
-    return definition.valid() && safeId(definition.id) && validKey(definition.key) &&
-        (definition.nonogram()==(definition.id.substr(0,9)=="nonogram-")) &&
-        (definition.nonogram()==(definition.key.substr(0,9)=="nonogram-")) &&
+    return definition.valid() && identityMatches(definition.id,definition.key,definition.game) &&
         validOrigin(origin) && validRevision(revision) && validRevision(conflictRevision) &&
         (!conflict || dirty) && (conflict || conflictRevision.empty()) &&
         (dirty || !revision.empty() || (!completed && marks.find_first_not_of('.')==std::string::npos)) &&
-        FillAPix::parseApiMarks(marks,definition.width*definition.height,board);
+        validBoardMarks(definition,marks,completed);
   }
   bool updateMarks(const FillAPix& puzzle) {
-    auto next=FillAPix::apiMarks(puzzle.marks);
-    bool solved=puzzle.solved();
+    return updateMarks(FillAPix::apiMarks(puzzle.marks),puzzle.solved());
+  }
+  bool updateMarks(std::string next,bool solved) {
     if(next==marks && solved==completed) return false;
     marks=std::move(next); completed=solved; dirty=true; return true;
   }
@@ -82,12 +100,11 @@ inline bool applyPull(SavedBoard& local,const RemoteProgress& remote,bool resolv
   if(local.dirty && !resolve) return false;
   if(!remote.exists && !local.revision.empty() && !resolve) return false;
   if(!remote.exists) {
-    local.marks.assign(local.definition.width*local.definition.height,'.');
+    local.marks=blankMarks(local.definition);
     local.completed=false;
   } else {
-    FillAPix::Board parsed;
     if(remote.revision.empty() || !validRevision(remote.revision) ||
-        !FillAPix::parseApiMarks(remote.marks,local.definition.width*local.definition.height,parsed)) return false;
+        !validBoardMarks(local.definition,remote.marks,remote.completed)) return false;
     local.marks=remote.marks; local.completed=remote.completed;
   }
   local.acknowledge(remote.revision);

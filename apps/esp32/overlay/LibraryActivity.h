@@ -5,7 +5,7 @@
 
 namespace klp {
 class LibraryActivity final : public Activity {
-  enum class Screen { Library, Catalog, Detail, Settings, Confirm, Filters, Sources, Solvability };
+  enum class Screen { Library, Catalog, Detail, Settings, Confirm, Filters, Sources, Solvability, Difficulty };
   enum class Task { None, Catalog, Next, Download, Sync, KeepLocal, UseServer, SyncAll, Sources, Restore };
   enum class Confirm { None, Remove, KeepLocal, UseServer };
   Screen screen=Screen::Library;

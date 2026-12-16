@@ -5,8 +5,9 @@
 #include <cstdlib>
 
 namespace klp {
-inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram";}
-inline const char* gameName(const std::string& game) {return game=="nonogram"?"Nonogram":"Fill-a-Pix";}
+inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram" || game=="hashi";}
+inline const char* gameName(const std::string& game) {return game=="hashi"?"Hashi":game=="nonogram"?"Nonogram":"Fill-a-Pix";}
+inline constexpr std::array<const char*,3> games={"fill-a-pix","nonogram","hashi"};
 inline bool validOrder(const std::string& value) {
   return value=="newest" || value=="oldest" || value=="random" || value=="balanced";
 }
@@ -59,16 +60,35 @@ inline bool normalizeFilter(FilterField field,std::string input,std::string& res
   }
   return result.size()<=512;
 }
+inline bool normalizeGameFilter(const std::string& game,FilterField field,std::string input,std::string& result) {
+  if(game!="hashi" || (field!=FilterField::Difficulty && field!=FilterField::Solvability))
+    return normalizeFilter(field,input,result);
+  if(input.size()>512) return false;
+  input=trim(input);result.clear();
+  if(input.empty()) return true;
+  size_t start=0;
+  while(start<=input.size()) {
+    auto end=input.find(',',start);auto term=trim(input.substr(start,end==std::string::npos?end:end-start));
+    if(field==FilterField::Difficulty) {
+      if(term!="easy" && term!="medium" && term!="hard" && term!="expert") return false;
+    } else if(term!="basic_logic" && term!="advanced_logic" && term!="bounded_lookahead" && term!="requires_search" && term!="unknown") return false;
+    if(!result.empty()) result+=',';
+    result+=term;
+    if(end==std::string::npos) break;
+    start=end+1;
+  }
+  return true;
+}
 struct CatalogFilters {
   std::array<std::string,5> values{};
   std::string order="newest";
   int queue=0;  // Opt in, never silently consume scarce SD/library capacity.
   bool valid(const std::string& game) const {
     if(!supportedGame(game) || !validOrder(order) || queue<0 || queue>20) return false;
-    if(game!="nonogram" && (!values[2].empty() || !values[3].empty())) return false;
+    if(game=="fill-a-pix" && (!values[2].empty() || !values[3].empty())) return false;
     for(size_t i=0;i<values.size();++i) {
       std::string normalized;
-      if(!normalizeFilter(static_cast<FilterField>(i),values[i],normalized) || normalized!=values[i]) return false;
+      if(!normalizeGameFilter(game,static_cast<FilterField>(i),values[i],normalized) || normalized!=values[i]) return false;
     }
     return true;
   }
@@ -78,9 +98,9 @@ struct CatalogFilters {
   }
 };
 struct Preferences {
-  CatalogFilters fill,nonogram;
+  CatalogFilters fill,nonogram,hashi;
   bool hideSolved=false;
-  CatalogFilters& forGame(const std::string& game) {return game=="nonogram"?nonogram:fill;}
-  const CatalogFilters& forGame(const std::string& game) const {return game=="nonogram"?nonogram:fill;}
+  CatalogFilters& forGame(const std::string& game) {return game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
+  const CatalogFilters& forGame(const std::string& game) const {return game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
 };
 }

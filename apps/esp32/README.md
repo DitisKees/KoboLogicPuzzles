@@ -6,9 +6,9 @@ CrossPoint Reader 2.1.0, pinned to commit
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.4.0 adds Nonograms, KOReader-compatible catalog filters,
-whole-library sync, offline queue replenishment, and restoring started server
-puzzles to the Fill-a-Pix library. The original 10×10 Heart demo is
+on cover-grid home) opens the offline puzzle library. Version 0.5.0 adds Hashi to the existing Fill-a-Pix and Nonogram library,
+with KOReader-compatible catalog filters, whole-library sync, offline queue
+replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
 
 ### Connect to a puzzle server
@@ -25,19 +25,23 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    server with the pinned SDK's CA/hostname validation and refuses
    redirects. The native simulator uses host curl and its trust store
    instead. Never configure a public HTTP server.
-3. **Browse** lists five catalog puzzles at a time. Switch between Fill-a-Pix
-   and Nonogram. Both support rectangular and square boards up to 50×50
+3. **Browse** lists five catalog puzzles at a time. Switch between Fill-a-Pix,
+   Nonogram and Hashi. All three support rectangular and square boards up to 50×50
    on the A4. Tap the order control for newest first, oldest first, random,
    or balanced random; Next uses the matching server cursor. English
    translated titles are used when present and matched to the original.
    Open **Filters** to set width, height and multiple sources. Nonograms
    additionally support difficulty (1–5, quarter-star increments) and
-   solvability (the six KOReader levels). Dimension and difficulty fields
+   solvability (the six KOReader levels). Hashi supports Easy, Medium, Hard
+   and Expert difficulty and Basic logic, Advanced logic, Bounded lookahead,
+   Requires search and Unknown solvability, plus multiple source selection. Dimension and difficulty fields
    accept exact numbers, comma-separated lists and inclusive ranges
    (e.g. `10,20-30` or `2.5,3-4.25`). Source and solvability lists
    support multiple selections. Blank values mean any; the hardware cap
    always applies. Filters and order are saved separately for each game.
-   Nonogram includes WebPBN and additional collections.
+   Nonogram includes WebPBN and additional collections; Hashi includes both
+   generated and collection puzzles. Use matching width and height filters
+   to request square sizes.
 4. Tap a puzzle to download its definition, optional solution, and
    newest saved progress. The server must answer both requests before
    adding a new board. Equivalent layouts using the same progress key
@@ -58,7 +62,7 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    revisions. If the index fails, it falls back to individual checks. Dirty
    boards always use revision-aware uploads. Conflicts require an explicit
    choice; no other board is overwritten. Conditional metadata refresh updates
-   known original titles and Nonogram difficulty/solvability without changing
+   known original titles and Nonogram/Hashi difficulty/solvability without changing
    marks. Failed requests are retried on a later explicit sync.
 7. In each game's Filters screen set **Queue** to 0–20 matching unstarted
    puzzles (default 0, disabled). Sync all refills after syncing pending
@@ -86,8 +90,8 @@ credentials. The simulator can also be preconfigured by writing
 `{"version":1,"origin":"http://192.168.1.4:8080","token":""}`.
 A current API v2 server is required; no server or KOReader update is
 needed for this firmware release. Filters and queue targets are in
-`preferences.json` beside `server.json`. Phase 3 records are readable
-without migration. For older translated titles whose original title was
+`preferences.json` beside `server.json`. Phase 3 and 4 records and preferences are readable
+without migration; the new Hashi filters default to Any and a disabled queue. For older translated titles whose original title was
 not stored, the client only changes them if the original can be verified.
 HTTP requests have bounded response sizes and timeouts; Wi-Fi is used
 only when requested, with the reader's existing Wi-Fi connection UI.
@@ -134,21 +138,38 @@ is removed. All toolbar buttons remain at least 44 pixels high.
 - **Library**: return to the offline library without losing progress. The reader's
   standard Home key and edge light controls remain available.
 
+**Hashi:** use the same compact layout, with dedicated Bridge, No br. (no
+bridge), Clear, Groups, Pan, Undo and zoom controls. Tap two neighboring
+islands, drag from one island to the other, or tap an unambiguous segment.
+Bridge cycles one, two, then no bridge; No br. toggles an explicit
+exclusion. Bridges cannot cross. Fulfilled islands have a struck-through
+clue and a lighter ring; overfilled islands are outlined. In Groups mode
+tap an island to highlight its connected component with thicker dark
+bridges, fading the other groups; closed components are flagged and
+matching island counts alone do not declare a disconnected puzzle solved.
+The Tools menu includes Island details, Check (locate a wrong mark),
+checkpoint, restart, redo and fit. Overview and pan allow larger boards
+to remain playable without shrinking all clues. Hashi drags commit only
+on release; an interrupted drag does not change marks. Local bridge
+history is bounded by both move count and board size. Hashi uses the
+existing API's edge-indexed progress format, so progress can be continued
+on KOReader without translation of layouts or loss of exclusions.
+
 Every committed change is saved through the existing temporary-file/replace
 mechanism. Downloaded boards save their definition, marks, revision and pending/conflict flags in a single per-ID JSON record. Viewport and checkpoint are independent local files. The original `/.crosspoint/klp/heart-v1.state` encoding is unchanged,
 so 0.1.0 progress remains readable. Separate `heart-v1.view` and
 `heart-v1.checkpoint` files store viewport and checkpoint; undo/redo history
-is bounded in memory and resets when the board is reopened. A drag interrupted
+is bounded in memory and resets when the board is reopened. A grid-marking drag interrupted
 by going Home or sleeping commits its current marks. Slow e-ink rendering is
 limited to changed drag previews with a final refresh at release, and panning
-updates at release. The board completes when every numerical clue or Nonogram run matches;
+updates at release. Fill-a-Pix or Nonogram completes when every numerical clue or run matches;
 explicitly crossing all white cells is optional, as in the KOReader plugin.
 
 The reusable `GridMarks.h` and `PuzzleUi.h` components separate grid history,
 stroke input, toolbar geometry, and viewport calculations from each game’s
 clue rules and display/storage integration. Future grid-based games can
-reuse these components, while edge/graph games will need their own rules
-and renderers. The A4 client uses single-touch input; multi-touch zoom and
+reuse these components; Hashi adds reusable bounded graph topology, history
+and connectivity rules with a dedicated renderer. The A4 client uses single-touch input; multi-touch zoom and
 auto-scrolling while drawing at the edge are not supported yet. The history budget is shared across runtime-sized boards: larger puzzles have fewer undo snapshots (up to 100 for the demo).
 
 ## Build and test
@@ -249,7 +270,7 @@ rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
 homes, marking, clearing, undo/redo and saved progress. The extended list-mode
 sequence also checks cycle, drag-as-one-move, error location, clue inspection,
 checkpoint restore, confirmed restart, zoom, panning, overview navigation, and
-restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. Each test has its own virtual SD card; logs and screenshots
+restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. A Hashi loopback scenario checks filters, bridge pulls and uploads, tap/drag, undo, exclusions, group highlighting, zoom, queue refill and restoration. Each test has its own virtual SD card; logs and screenshots
 are retained even on failure. Run locally after building (under Xvfb on
 headless Linux):
 
@@ -292,7 +313,7 @@ versioned release tag.
 
 - Validate reading EPUBs, touch, sleep/wake, saving, Wi-Fi, first USB flash,
   OTA, interrupted downloads and recovery on the actual A4.
-- Validate Phase 4’s queue, sync and clue visibility on physical hardware; tune the 50×50 and 40-download limits using actual free memory.
+- Validate the queue, sync, clue visibility and Hashi touch targets on physical hardware; tune the 50×50 and 40-download limits using actual free memory. Hashi additionally caps definitions at 750 islands / 1500 possible edges (covering generated 50×50 stock); especially large collections may exceed the cap. Very large payloads are refused when free heap is low; existing local progress is retained. Test the largest boards over HTTPS on physical hardware.
 - Add other puzzle types with small-screen touch layouts, zoom/pan, and
   e-ink-aware rendering. Keep reading the default use case.
 
