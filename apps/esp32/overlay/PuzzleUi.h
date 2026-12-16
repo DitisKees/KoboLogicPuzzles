@@ -25,7 +25,7 @@ struct PuzzleLayout {
   static constexpr int margin = 8, gap = 4, headerHeight = 44, buttonHeight = 48;
   Rect title, status, board;
   std::array<Button, 11> buttons{};
-  static PuzzleLayout make(int w, int h) {
+  static PuzzleLayout make(int w, int h, bool includeCycle=true) {
     PuzzleLayout result;
     const int usable = w-2*margin;
     const int bottom = h-margin-buttonHeight;
@@ -38,11 +38,15 @@ struct PuzzleLayout {
     const int boardTop=margin+headerHeight+gap;
     result.board = {margin,boardTop,usable,result.status.y-gap-boardTop};
     const int span=usable+gap;
-    for (std::size_t i=0;i<playActions.size();++i) {
-      const int left=static_cast<int>(i)*span/static_cast<int>(playActions.size());
-      const int right=static_cast<int>(i+1)*span/static_cast<int>(playActions.size())-gap;
-      result.buttons[3+i]={playActions[i],{margin+left,bottom,right-left,buttonHeight}};
+    const int count=static_cast<int>(playActions.size())-(includeCycle?0:1);
+    int i=0;
+    for(auto action:playActions) {
+      if(!includeCycle&&action==Action::Cycle)continue;
+      const int left=i*span/count,right=(i+1)*span/count-gap;
+      result.buttons[3+i]={action,{margin+left,bottom,right-left,buttonHeight}};
+      ++i;
     }
+    if(!includeCycle)result.buttons.back()={Action::None,{}};
     return result;
   }
   Action hit(Point p) const {

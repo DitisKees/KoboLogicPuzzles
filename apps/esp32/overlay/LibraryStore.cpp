@@ -66,7 +66,7 @@ bool loadPreferences(Preferences& out) {
   Preferences next;next.hideSolved=doc["hideSolved"].as<bool>();
   for(const std::string game:games) {
     auto entry=doc[game];auto& filters=next.forGame(game);
-    if((game=="hashi" || game=="slitherlink" || game=="galaxies") && entry.isNull()) continue; // phase 4 migration
+    if((game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix") && entry.isNull()) continue; // phase 4 migration
     if(!entry.is<JsonObjectConst>() || !entry["queue"].is<int>()) return false;
     filters.order=str(entry["order"]);filters.queue=entry["queue"].as<int>();if(game=="galaxies") filters.variant=str(entry["variant"]);
     for(size_t i=0;i<filterNames.size();++i) filters.values[i]=str(entry[filterName(game,i)]);
@@ -106,7 +106,7 @@ void encodeRuns(JsonArray array,const std::vector<Runs>& lines) {
 bool loadBoard(const std::string& id,SavedBoard& out) {
   if(!safeId(id)) return false;
   std::string raw; JsonDocument doc;
-  if(!read(boardPath(id)+".json",gameOfId(id)=="slitherlink"?maxLoopRecordBytes:gameOfId(id)=="galaxies"?maxGalaxyRecordBytes:16000,raw) || deserializeJson(doc,raw) || doc["version"]!=1) return false;
+  if(!read(boardPath(id)+".json",gameOfId(id)=="slitherlink"?maxLoopRecordBytes:gameOfId(id)=="galaxies"?maxGalaxyRecordBytes:gameOfId(id)=="link-a-pix"?maxLinkRecordBytes:16000,raw) || deserializeJson(doc,raw) || doc["version"]!=1) return false;
   SavedBoard b; auto& d=b.definition;
   d.id=str(doc["id"]); d.key=str(doc["key"]); d.title=str(doc["title"]); d.source=str(doc["source"]);
   d.width=doc["width"].as<int>(); d.height=doc["height"].as<int>();
@@ -116,8 +116,9 @@ bool loadBoard(const std::string& id,SavedBoard& out) {
 
   // Phase 3 records had no game tag. Preserve their original format.
   if(!doc["game"].isNull()) d.game=str(doc["game"]);
-  d.namedDifficulty=str(doc[d.galaxies()?"namedDifficulty":"hashiDifficulty"]);d.namedSolvability=str(doc[d.galaxies()?"namedSolvability":"hashiSolvability"]);
+  d.namedDifficulty=str(doc[(d.galaxies()||d.linkapix())?"namedDifficulty":"hashiDifficulty"]);d.namedSolvability=str(doc[(d.galaxies()||d.linkapix())?"namedSolvability":"hashiSolvability"]);
   if(!validDimensions(d.width,d.height)) return false;
+  if(d.linkapix() && !d.link.restore(d.width,d.height,str(doc["linkClues"]))) return false;
   if(d.galaxies() && (!doc["galaxyPicture"].is<bool>() || !d.galaxy.restore(d.width,d.height,doc["galaxyPicture"].as<bool>(),str(doc["galaxyCenters"])))) return false;
   if(d.slitherlink()) {d.loopTiling=str(doc["loopTiling"]);d.loopDifficulty=str(doc["loopDifficulty"]);if(!d.loop.restore(str(doc["loopGraph"]))) return false;}
   if(d.nonogram() && (!decodeRuns(doc["rowClues"],d.height,d.width,d.rowClues) ||
@@ -138,8 +139,9 @@ bool saveBoard(const SavedBoard& b) {
   doc["game"]=d.game;doc["originalTitle"]=d.originalTitle;doc["metadataFingerprint"]=d.metadataFingerprint;
   doc["difficultyQuarter"]=d.difficultyQuarter;doc["solvability"]=d.solvability;
   if(d.slitherlink()) {doc["loopTiling"]=d.loopTiling;doc["loopDifficulty"]=d.loopDifficulty;doc["loopGraph"]=d.loop.compact();}
+  if(d.linkapix()) doc["linkClues"]=d.link.compact();
   if(d.galaxies()) {doc["galaxyPicture"]=d.galaxy.picture;doc["galaxyCenters"]=d.galaxy.compact();}
-  if(d.hashi() || d.galaxies()) {doc[d.galaxies()?"namedDifficulty":"hashiDifficulty"]=d.namedDifficulty;doc[d.galaxies()?"namedSolvability":"hashiSolvability"]=d.namedSolvability;}
+  if(d.hashi() || d.galaxies() || d.linkapix()) {doc[(d.galaxies()||d.linkapix())?"namedDifficulty":"hashiDifficulty"]=d.namedDifficulty;doc[(d.galaxies()||d.linkapix())?"namedSolvability":"hashiSolvability"]=d.namedSolvability;}
   if(d.nonogram()) {
     encodeRuns(doc["rowClues"].to<JsonArray>(),d.rowClues);
     encodeRuns(doc["columnClues"].to<JsonArray>(),d.columnClues);
@@ -147,7 +149,7 @@ bool saveBoard(const SavedBoard& b) {
   doc["origin"]=b.origin; doc["marks"]=b.marks; doc["revision"]=b.revision;
   doc["conflictRevision"]=b.conflictRevision; doc["dirty"]=b.dirty; doc["conflict"]=b.conflict; doc["completed"]=b.completed;
   std::string raw; serializeJson(doc,raw);
-  return raw.size()<=(d.slitherlink()?maxLoopRecordBytes:d.galaxies()?maxGalaxyRecordBytes:16000) && atomicWrite(boardPath(d.id)+".json",raw);
+  return raw.size()<=(d.slitherlink()?maxLoopRecordBytes:d.galaxies()?maxGalaxyRecordBytes:d.linkapix()?maxLinkRecordBytes:16000) && atomicWrite(boardPath(d.id)+".json",raw);
 }
 bool listBoards(std::vector<LibrarySummary>& out) {
   std::vector<std::string> list;

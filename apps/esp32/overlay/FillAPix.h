@@ -3,6 +3,7 @@
 #include "Hashi.h"
 #include "Loop.h"
 #include "Galaxies.h"
+#include "LinkAPix.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -107,6 +108,8 @@ struct FillDefinition {
   LoopGraph loop{};
   std::string loopTiling{},loopDifficulty{};
   GalaxyGraph galaxy{};
+  LinkGraph link{};
+  bool linkapix() const {return game=="link-a-pix";}
   bool galaxies() const {return game=="galaxies";}
   bool slitherlink() const {return game=="slitherlink";}
   bool hashi() const {return game=="hashi";}
@@ -115,6 +118,7 @@ struct FillDefinition {
   bool valid() const {
     if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
     if(solvability<0 || solvability>6) return false;
+    if(linkapix()) return validDimensions(width,height) && link.width==width && link.height==height && link.valid() && (solution.empty() || link.validSolution(solution));
     if(galaxies()) return validDimensions(width,height) && galaxy.width==width && galaxy.height==height && galaxy.valid() && (solution.empty() || galaxy.validSolution(solution));
     if(slitherlink()) return validDimensions(width,height) && validLoopTiling(loopTiling) && loop.valid() && (solution.empty() || loop.validSolution(solution));
     if(hashi()) {
