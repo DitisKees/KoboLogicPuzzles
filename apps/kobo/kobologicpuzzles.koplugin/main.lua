@@ -114,11 +114,17 @@ function LogicPuzzles:showHome()
         onExit = function() self.home = nil end,
     }
     UIManager:show(self.home)
+    local messages = {}
+    if self.store.recoveryNotice then
+        messages[#messages + 1] = self.store.recoveryNotice
+        self.store.recoveryNotice = nil
+    end
     if self.store.skipped then
-        notice(string.format("%d local puzzle files could not be read.\n\nUse Sync now to look for backed-up progress.",
-            self.store.skipped))
+        messages[#messages + 1] = string.format("%d local puzzle files could not be read.\n\nUse Sync now to look for backed-up progress.",
+            self.store.skipped)
         self.store.skipped = nil
     end
+    if #messages > 0 then notice(table.concat(messages, "\n\n")) end
 end
 
 function LogicPuzzles:updateHome()
@@ -307,11 +313,26 @@ local function input(title, value, hint, save, numeric, description, secret)
 end
 
 function LogicPuzzles:editServer()
-    input("Home server URL", self.store.settings.server, "https://puzzles.example.com", function(value)
+    local current = self.store.settings.server
+    local credential = self.store:serverCredential()
+    -- Settings may have been lost but the independently stored token may
+    -- survive. Suggest its validated HTTPS origin; the user must confirm
+    -- the full URL (including a possible deployment path).
+    local suggested = current
+    if current == "" and credential and TLS.origin(credential.origin) == credential.origin then
+        suggested = credential.origin
+    end
+    input("Home server URL", suggested, "https://puzzles.example.com", function(value)
         local address = API.normalize(value)
         if not address then return nil, "Enter a valid http:// LAN address or https:// DNS hostname." end
         if address == self.store.settings.server then return true end
-        if TLS.origin(address) ~= TLS.origin(self.store.settings.server) then
+        local nextOrigin = TLS.origin(address)
+        local credential = self.store:serverCredential()
+        local recovering = self.store.settings.server == "" and nextOrigin
+            and credential and credential.origin == nextOrigin
+        local changedOrigin = nextOrigin ~= TLS.origin(self.store.settings.server)
+        local mismatchedCredential = credential and credential.origin ~= nextOrigin
+        if (changedOrigin or mismatchedCredential) and not recovering then
             local cleared, clearError = self.store:clearServerCredential()
             if not cleared then return nil, clearError end
         end

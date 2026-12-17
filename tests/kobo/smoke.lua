@@ -2058,6 +2058,19 @@ local function testGameUI()
     assert(plugin.store:serverCredential().token == token)
     assert(not io.open(plugin.store.root .. "/server-token.txt", "rb"))
     UI:close(UI:getTopmostVisibleWidget())
+    -- Re-entering the same HTTPS origin after settings loss preserves
+    -- its separate credential. A different origin must still clear it.
+    assert(plugin.store:updateSettings({ server = "" }))
+    homeButton(plugin, "settings").callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Home server URL").callback()
+    for widget in UI:topdown_widgets_iter() do
+        if widget.title == "Home server URL" then
+            assert(widget:getInputText() == "https://puzzles.example.test")
+            break
+        end
+    end
+    enterValue("Home server URL", "https://puzzles.example.test/subpath")
+    assert(plugin.store:serverCredential().token == token)
     homeButton(plugin, "settings").callback()
     settingsButton(UI:getTopmostVisibleWidget(), "Home server URL").callback()
     enterValue("Home server URL", "https://other.example.test")
@@ -3835,6 +3848,7 @@ end
 testBoard()
 dofile(arg[0]:match("^(.*[/\\])") .. "assists.lua")
 testSaveRecovery()
+assert(loadfile(arg[0]:match("^(.*[/\\])") .. "settings-recovery.lua"))(home)
 testSync()
 testMetadataUriLimit()
 testConditionalMetadata()
