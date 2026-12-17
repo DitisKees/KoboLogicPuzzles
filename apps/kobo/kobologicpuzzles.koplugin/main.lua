@@ -1,3 +1,4 @@
+local Board = require("kobologicpuzzles/board")
 local Display = require("kobologicpuzzles/displayprofile")
 local LogicGame = require("kobologicpuzzles/logicgame")
 local API = require("kobologicpuzzles/api")
@@ -741,7 +742,27 @@ function LogicPuzzles:gameSettings(game)
             end }})
     end
     if game == "nonogram" then
-        toggle("nonogramAutoTrivial", "Auto fill unique lines")
+        local labels = { off = "Off", start = "At puzzle start", every_move = "After every move" }
+        local current = self.store.settings.nonogramAutoTrivial
+        table.insert(buttons, #buttons, {{ text = "Auto fill trivial lines  ·  " .. labels[current], callback = function()
+            UIManager:close(dialog)
+            local picker, choices
+            choices = {}
+            for _, mode in ipairs(Board.trivialLineModes) do
+                local value = mode
+                choices[#choices + 1] = {{ text = labels[value] .. (current == value and "  ✓" or ""), callback = function()
+                    UIManager:close(picker)
+                    local ok, err = self.store:updateSettings({ nonogramAutoTrivial = value })
+                    if not ok then notice(err) else self:gameSettings(game) end
+                end }}
+            end
+            choices[#choices + 1] = {{ text = "Cancel", callback = function()
+                UIManager:close(picker)
+                self:gameSettings(game)
+            end }}
+            picker = ButtonDialog:new{ title = "Auto fill trivial lines", modal = true, buttons = choices }
+            UIManager:show(picker)
+        end }})
     elseif game == "fill-a-pix" then
         toggle("fillAutoZeros", "Auto cross zeros")
         toggle("fillAutoMax", "Auto fill full neighborhoods")

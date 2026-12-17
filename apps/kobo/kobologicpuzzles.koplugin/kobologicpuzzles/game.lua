@@ -822,7 +822,7 @@ function Game:onButton(action)
                 local board = self.board
                 local initial = board.initialMarks and board.initialMarks(board.puzzle) or string.rep(".", #board.cells)
                 local changes = board:restoreCheckpoint(initial)
-                if board.assists then changes = board:withAssists(changes) end
+                if board.assists then changes = board:withAssists(changes, true) end
                 self:changed(changes, true)
             end,
         })

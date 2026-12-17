@@ -32,6 +32,7 @@ class PuzzleActivity final : public Activity {
   void finishMotion(const PuzzleLayout& layout);
   void changed(bool committed);
   void commitStroke();
+  bool isNewNonogram() const;
   void followChange(const PuzzleLayout& layout, const FillAPix::Board& before);
   bool buttonEnabled(Action action) const;
   void onAction(Action action, const PuzzleLayout& layout);

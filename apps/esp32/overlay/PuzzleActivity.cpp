@@ -185,7 +185,10 @@ void PuzzleActivity::onEnter() {
     notice="Game settings unreadable; defaults in use.";
     dialog=Dialog::Notice;
   }
-  if(!saveFailed) changed(puzzle.applyAssists(assists));
+  if(!saveFailed) {
+    if(!puzzle.definition.nonogram()) changed(puzzle.applyAssists(assists));
+    else if(isNewNonogram()) changed(puzzle.applyAssists(assists,true));
+  }
   requestUpdate();
 }
 void PuzzleActivity::onExit() {
@@ -198,6 +201,12 @@ void PuzzleActivity::prepareForSleep() {
   commitStroke();
   motion.reset();
   flush();
+}
+bool PuzzleActivity::isNewNonogram() const {
+  // A downloaded blank board with a saved revision or unsynced edits is
+  // resumed progress, even if the player has cleared every cell.
+  return puzzle.definition.nonogram() && downloaded && !saved.dirty && !saved.completed &&
+      saved.revision.empty() && saved.marks.find_first_not_of('.')==std::string::npos;
 }
 void PuzzleActivity::commitStroke() {
   if(!puzzle.finishStroke()) return;
@@ -333,16 +342,25 @@ void PuzzleActivity::onDialogTap(Point p) {
     return;
   }
   if(dialog==Dialog::Settings) {
-    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),puzzle.definition.nonogram());
+    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
     if(m.close.contains(p)) {dialog=Dialog::None;return;}
     for(int i=0;i<m.count;++i) if(m.toggles[i].contains(p)) {
       auto next=assists;
-      bool& option=puzzle.definition.nonogram()?next.nonogramAutoTrivial:
-          i==0?next.fillAutoZeros:i==1?next.fillAutoMax:next.fillAutoMatched;
-      option=!option;
+      const bool nonogram=puzzle.definition.nonogram();
+      bool apply=false;
+      if(nonogram) {
+        next.nonogramAutoTrivial=static_cast<NonogramAssistMode>(i);
+        // The ESP32 settings are accessible from the board itself. Allow
+        // choosing a start mode before the first move on a fresh board.
+        apply=isNewNonogram() && next.nonogramAutoTrivial!=NonogramAssistMode::Off;
+      } else {
+        bool& option=i==0?next.fillAutoZeros:i==1?next.fillAutoMax:next.fillAutoMatched;
+        option=!option;
+        apply=option;
+      }
       if(saveGridAssists(next)) {
         assists=next;
-        if(option) changed(puzzle.applyAssists(assists));
+        if(apply) changed(puzzle.applyAssists(assists,nonogram));
       } else {
         notice="Game settings could not be saved.";
         dialog=Dialog::Notice;
@@ -370,7 +388,7 @@ void PuzzleActivity::onDialogTap(Point p) {
     case Dialog::Restart:
       if (which==1) {
         const bool reset=puzzle.replace(puzzle.blank());
-        const bool automatic=puzzle.applyAssists(assists);
+        const bool automatic=puzzle.applyAssists(assists,true);
         changed(reset || automatic);
         dialog=Dialog::None;
       } else if (which==2) dialog=Dialog::None;
@@ -584,16 +602,19 @@ void PuzzleActivity::renderDialog() {
   }
   if(dialog==Dialog::Settings) {
     const bool nonogram=puzzle.definition.nonogram();
-    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),nonogram);
+    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
     renderer.fillRect(m.box.x,m.box.y,m.box.w,m.box.h,false);
     renderer.drawRect(m.box.x,m.box.y,m.box.w,m.box.h,2);
-    text(renderer,{m.box.x+12,m.box.y+4,m.box.w-24,30},"Game settings",true,UI_10_FONT_ID,true);
+    text(renderer,{m.box.x+12,m.box.y+4,m.box.w-24,30},nonogram?"Auto fill trivial lines":"Game settings",true,UI_10_FONT_ID,true);
+    const char* modes[]={"Off","At puzzle start","After every move"};
     const char* labels[]={"Auto cross zeros","Auto fill full neighborhoods","Auto cross matched clues"};
     const bool values[]={assists.fillAutoZeros,assists.fillAutoMax,assists.fillAutoMatched};
     for(int i=0;i<m.count;++i) {
-      const std::string label=std::string(nonogram?"Auto fill unique lines":labels[i])+
-          ((nonogram?assists.nonogramAutoTrivial:values[i])?"  - On":"  - Off");
-      button(renderer,m.toggles[i],label.c_str());
+      if(nonogram) button(renderer,m.toggles[i],modes[i],static_cast<NonogramAssistMode>(i)==assists.nonogramAutoTrivial);
+      else {
+        const std::string label=std::string(labels[i])+(values[i]?"  - On":"  - Off");
+        button(renderer,m.toggles[i],label.c_str());
+      }
     }
     button(renderer,m.close,"Close");
     return;

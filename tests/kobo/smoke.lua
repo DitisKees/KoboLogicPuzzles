@@ -2092,9 +2092,22 @@ local function testGameUI()
     assert(settings.buttons[4][1].text:find("Off", 1, true))
     settings.buttons[4][1].callback()
     assert(assert(Store.open(plugin.store.root)).settings.nonogramNumbers)
-    settingsButton(UI:getTopmostVisibleWidget(), "Auto fill unique lines").callback()
-    assert(assert(Store.open(plugin.store.root)).settings.nonogramAutoTrivial)
-    settingsButton(UI:getTopmostVisibleWidget(), "Auto fill unique lines").callback()
+    local legacyRoot = home .. "/legacy-trivial-lines"
+    assert(Store.open(legacyRoot))
+    for _, legacy in ipairs({ true, false }) do
+        local file = assert(io.open(legacyRoot .. "/settings.json", "wb"))
+        assert(file:write(require("json").encode({ format = 1, nonogramAutoTrivial = legacy })))
+        assert(file:close())
+        assert(assert(Store.open(legacyRoot)).settings.nonogramAutoTrivial == (legacy and "every_move" or "off"))
+    end
+    for _, mode in ipairs({
+        {"At puzzle start", "start"}, {"After every move", "every_move"}, {"Off", "off"},
+    }) do
+        settingsButton(UI:getTopmostVisibleWidget(), "Auto fill trivial lines").callback()
+        assert(UI:getTopmostVisibleWidget().title == "Auto fill trivial lines")
+        settingsButton(UI:getTopmostVisibleWidget(), mode[1]).callback()
+        assert(assert(Store.open(plugin.store.root)).settings.nonogramAutoTrivial == mode[2])
+    end
     UI:close(UI:getTopmostVisibleWidget())
     plugin:gameSettings("fill-a-pix")
     for _, option in ipairs({

@@ -41,7 +41,7 @@ for n = 1, 6 do
 end
 
 local two = { width = 2, height = 2, rowClues = {{1},{1}}, columnClues = {{1},{1}} }
-local nonogram = Board:new(two, nil, { nonogramAutoTrivial = true })
+local nonogram = Board:new(two, nil, { nonogramAutoTrivial = "every_move" })
 assert(nonogram:marks() == "....")
 nonogram:beginStroke(1, 1, "x")
 assert(#nonogram:finishStroke() == 4 and nonogram:marks() == "x##x" and nonogram:isComplete())
@@ -51,8 +51,31 @@ assert(nonogram:redoStroke() and nonogram:marks() == "x...")
 assert(nonogram:redoStroke() and nonogram:marks() == "x##x")
 assert(Board:new(two, "x...", {}):marks() == "x...")
 local tight = { width = 3, height = 2, rowClues = {{1,1},{1}}, columnClues = {{1},{1},{1}} }
-assert(Board:new(tight, nil, {nonogramAutoTrivial = true}):marks() == "#x#x#x")
+assert(Board:new(tight, nil, {nonogramAutoTrivial = "every_move"}):marks() == "#x#x#x")
 assert(Board:new(tight, nil, {}):marks() == "......")
+assert(Board.trivialLineMode(true) == "every_move" and Board.trivialLineMode(false) == "off")
+assert(Board.trivialLineMode("invalid") == "off")
+assert(Board:new(tight, nil, {nonogramAutoTrivial = "start"}):marks() == "#x#x#x")
+assert(Board:new(tight, nil, {nonogramAutoTrivial = "off"}):marks() == "......")
+for _, mode in ipairs({ "off", "start", "every_move" }) do
+    -- Reopening saved progress must never run the start pass.
+    local resumed = Board:new(two, "x...", {nonogramAutoTrivial = mode})
+    assert(resumed:marks() == "x..." and #resumed.undo == 0)
+end
+local start = Board:new(two, nil, {nonogramAutoTrivial = "start"})
+start:beginStroke(1, 1, "x")
+assert(#start:finishStroke() == 1 and start:marks() == "x...")
+local off = Board:new(two, nil, {nonogramAutoTrivial = "off"})
+off:beginStroke(1, 1, "x")
+assert(#off:finishStroke() == 1 and off:marks() == "x...")
+local restarted = Board:new(tight, "......", {nonogramAutoTrivial = "start"})
+assert(restarted:marks() == "......")
+assert(restarted:withAssists(restarted:restoreCheckpoint("......"), true))
+assert(restarted:marks() == "#x#x#x")
+assert(restarted:undoStroke() and restarted:marks() == "......")
+-- The mode is not re-run by undo, redo or restoring a checkpoint.
+assert(restarted:redoStroke() and restarted:marks() == "#x#x#x")
+assert(restarted:restoreCheckpoint("......") and restarted:marks() == "......")
 
 local function fill(width, height, numbered)
     local clues = {}

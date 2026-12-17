@@ -1,6 +1,16 @@
 local Board = {}
 Board.__index = Board
 
+-- Preserve the previous boolean preference when upgrading.
+Board.trivialLineModes = { "off", "start", "every_move" }
+function Board.trivialLineMode(value)
+    if value == true then return "every_move" end
+    for _, mode in ipairs(Board.trivialLineModes) do
+        if value == mode then return mode end
+    end
+    return "off"
+end
+
 local function positiveInteger(value, limit)
     return type(value) == "number" and value >= 1 and value <= limit and value == math.floor(value)
 end
@@ -187,7 +197,7 @@ function Board:new(puzzle, marks, assists)
         if automatic then board:pushUndo(automatic) end
     end
     board.assists = assists
-    board:applyAssists()
+    if not marks then board:applyAssists(true) end
     return board
 end
 
@@ -294,8 +304,9 @@ end
 
 -- Automatic deductions are a separate undoable action, never a replay
 -- of the solution. Only unknown cells may be changed.
-function Board:deduce(stroke)
-    if not self.assists.nonogramAutoTrivial then return end
+function Board:deduce(stroke, atStart)
+    local mode = Board.trivialLineMode(self.assists.nonogramAutoTrivial)
+    if mode ~= "every_move" and not (mode == "start" and atStart) then return end
     local width, height = self.width, self.height
     local queue, pending, head = {}, {}, 1
     local function enqueue(key)
@@ -332,10 +343,10 @@ function Board:deduce(stroke)
     end
 end
 
-function Board:applyAssists()
+function Board:applyAssists(atStart)
     if not self.assists then return nil end
     local stroke = { changes = {} }
-    self:deduce(stroke)
+    self:deduce(stroke, atStart)
     if #stroke.changes == 0 then return nil end
     self:refreshClues(stroke.changes)
     self:pushUndo(stroke)
@@ -352,8 +363,8 @@ function Board:finishStroke(skipAutoCross)
     return self:withAssists(changes)
 end
 
-function Board:withAssists(changes)
-    local automatic = self:applyAssists()
+function Board:withAssists(changes, atStart)
+    local automatic = self:applyAssists(atStart)
     if not automatic then return changes end
     -- Do not append into the manual stroke's undo entry.
     local all = {}

@@ -1,3 +1,4 @@
+local Board = require("kobologicpuzzles/board")
 local Display = require("kobologicpuzzles/displayprofile")
 local Puzzle = require("kobologicpuzzles/puzzle")
 local Viewport = require("kobologicpuzzles/viewport")
@@ -96,7 +97,8 @@ function Store.open(root)
         settings.slitherlinkEndpoints = "off"
     end
     settings.nonogramNumbers = settings.nonogramNumbers == true
-    for _, key in ipairs({ "nonogramAutoTrivial", "fillAutoZeros", "fillAutoMax", "fillAutoMatched" }) do
+    settings.nonogramAutoTrivial = Board.trivialLineMode(settings.nonogramAutoTrivial)
+    for _, key in ipairs({ "fillAutoZeros", "fillAutoMax", "fillAutoMatched" }) do
         settings[key] = settings[key] == true
     end
     settings.hideSolved = settings.hideSolved == true
@@ -167,6 +169,9 @@ end
 function Store:updateSettings(patch)
     if patch.displayProfile ~= nil and Display.normalize(patch.displayProfile) ~= patch.displayProfile then
         return nil, "Invalid display profile."
+    end
+    if patch.nonogramAutoTrivial ~= nil and Board.trivialLineMode(patch.nonogramAutoTrivial) ~= patch.nonogramAutoTrivial then
+        return nil, "Invalid trivial-line mode."
     end
     local settings = copy(self.settings)
     local changed = false

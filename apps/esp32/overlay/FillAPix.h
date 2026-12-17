@@ -86,8 +86,17 @@ inline std::string uniqueLine(std::string_view line,const Runs& runs) {
   }
   return pattern;
 }
+enum class NonogramAssistMode : uint8_t { Off, AtStart, EveryMove };
+inline NonogramAssistMode parseNonogramAssistMode(std::string_view value) {
+  return value=="start"?NonogramAssistMode::AtStart:
+      value=="every_move"?NonogramAssistMode::EveryMove:NonogramAssistMode::Off;
+}
+inline const char* nonogramAssistModeName(NonogramAssistMode mode) {
+  return mode==NonogramAssistMode::AtStart?"start":mode==NonogramAssistMode::EveryMove?"every_move":"off";
+}
 struct GridAssists {
-  bool nonogramAutoTrivial=false, fillAutoZeros=false, fillAutoMax=false, fillAutoMatched=false;
+  NonogramAssistMode nonogramAutoTrivial=NonogramAssistMode::Off;
+  bool fillAutoZeros=false, fillAutoMax=false, fillAutoMatched=false;
 };
 struct LineClues {
   bool complete=false, impossible=false;
@@ -262,11 +271,12 @@ class FillAPix : public GridMarks {
   }
   // Deductions only write unknown cells; a whole automatic batch has its own
   // history snapshot. Undo/redo and checkpoint restoration never invoke it.
-  bool applyAssists(const GridAssists& options) {
+  bool applyAssists(const GridAssists& options,bool atStart=false) {
     if(strokeActive()) return false;
     bool changed=false;
     if(definition.nonogram()) {
-      if(!options.nonogramAutoTrivial) return false;
+      if(options.nonogramAutoTrivial!=NonogramAssistMode::EveryMove &&
+         !(atStart && options.nonogramAutoTrivial==NonogramAssistMode::AtStart)) return false;
       std::array<bool,maxGridSide*2> pending{};
       std::fill_n(pending.begin(),height+width,true);
       for(;;) {
