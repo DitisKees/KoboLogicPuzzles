@@ -66,7 +66,31 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
   if(!supportedGame(d.game) || v["schemaVersion"]!=1 || !v["width"].is<int>() || !v["height"].is<int>()) return false;
   d.id=str(v["id"]); d.key=str(v["progressKey"]); d.width=v["width"].as<int>(); d.height=v["height"].as<int>();
   if(!identityMatches(d.id,d.key,d.game) || !validDimensions(d.width,d.height)) return false;
-  if(d.shading()) {
+  if(d.objects()) {
+    auto& g=d.object;g.width=d.width;g.height=d.height;g.kind=objectKind(d.game);
+    if(g.kind==ObjectKind::Akari) {
+      auto values=v["clues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
+      g.givens.reserve(values.size());
+      for(auto n:values){if(!n.is<int>()||n.as<int>()< -2||n.as<int>()>4)return false;int c=n.as<int>();g.givens+=c==-2?'.':c==-1?'#':static_cast<char>('0'+c);}
+    } else {
+      auto totals=[](JsonVariantConst v,int count,int maximum,std::vector<int>& out) {
+        if(!v.is<JsonArrayConst>()||v.size()!=static_cast<size_t>(count))return false;
+        for(auto line:v.as<JsonArrayConst>()) {
+          if(!line.is<JsonArrayConst>()||line.size()>1)return false;
+          if(line.size()==0)out.push_back(-1);
+          else {if(!line[0].is<int>()||line[0].as<int>()<0||line[0].as<int>()>maximum)return false;out.push_back(line[0].as<int>());}
+        }return true;
+      };
+      g.givens=str(v["givens"]);
+      if(!totals(v["rowClues"],d.height,d.width,g.rows)||!totals(v["columnClues"],d.width,d.height,g.columns))return false;
+      if(g.kind==ObjectKind::Battleships) {
+        auto fleet=v["fleet"].as<JsonArrayConst>();if(fleet.size()>static_cast<size_t>(std::max(d.width,d.height)))return false;
+        for(auto n:fleet){if(!n.is<int>())return false;g.fleet.push_back(n.as<int>());}
+      }
+    }
+    if(!g.valid()||(!v["solution"].isNull()&&!v["solution"].is<const char*>()))return false;
+    namedRatings(v["metadata"],d);
+  } else if(d.shading()) {
     auto clues=v["clues"].as<JsonArrayConst>();auto& g=d.shade;
     g.width=d.width;g.height=d.height;g.kind=shadeKind(d.game);
     if(clues.size()!=static_cast<size_t>(d.width*d.height))return false;
@@ -400,7 +424,7 @@ bool PuzzleServer::refreshMetadata(const std::vector<std::string>& ids) {
       d.difficultyQuarter=rating(metadata["difficulty"],4,1,5);
       d.solvability=rating(metadata["solvability"],1,1,6);
     }
-    if(d.hashi() || d.galaxies() || d.linkapix() || d.shading()) namedRatings(metadata,d);
+    if(d.hashi() || d.galaxies() || d.linkapix() || d.shading() || d.objects()) namedRatings(metadata,d);
     if(d.slitherlink()) {auto n=str(metadata["difficulty"]);if(!normalizeGameFilter("slitherlink",FilterField::Difficulty,n,d.loopDifficulty) || n.find(',')!=std::string::npos) d.loopDifficulty.clear();}
     d.metadataFingerprint=fingerprint;
     if(!saveBoard(b)) return false;

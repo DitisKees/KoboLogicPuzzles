@@ -634,7 +634,51 @@ void testShading() {
   large.clues[0]=2499;std::string answer(2500,'x');answer.back()='#';
   assert(large.valid()&&large.validMarks(answer,true));
 }
+void testObjects() {
+  using namespace klp;
+  ObjectGrid tents{4,2,ObjectKind::Tents,"t#.t....",{1,-1},{0,1,-1,1},{}};
+  assert(tents.valid()&&tents.blank()==".#......"&&tents.validMarks(".#.....#",true));
+  assert(!tents.validMarks("##.....#")&&!tents.validMarks(".#....#.",true));
+  auto ta=tents.analyze(".#......");
+  assert(ta.rows[0]==ObjectState::Matched&&ta.rows[1]==ObjectState::Open&&ta.columns[0]==ObjectState::Matched&&ta.columns[2]==ObjectState::Open);
+  ObjectGrid ambiguous{5,2,ObjectKind::Tents,"t.t.......",{-1,-1},{-1,-1,-1,-1,-1},{}};
+  assert(ambiguous.valid()&&ambiguous.hasMatching(".#...#....")); // augmenting path changes first assignment
+  assert(!ambiguous.hasMatching("...#.....#"));
+  ObjectGrid ships{4,2,ObjectKind::Battleships,"w..x....",{2,-1},{1,1,0,-1},{1,1}};
+  assert(ships.valid()&&ships.blank()=="#..x...."&&ships.validMarks("##.x...#",true));
+  assert(!ships.validMarks("#..x..##",true)&&!ships.validMarks("#.#x...#",true));
+  assert(ships.shipShape(0,"##.x...#")=='w'&&ships.shipShape(1,"##.x...#")=='e');
+  auto sa=ships.analyze("##xx...#");assert(sa.solved&&sa.fleetRemaining==std::vector<int>({0,0}));
+  ObjectGrid bent{3,3,ObjectKind::Battleships,".........",{-1,-1,-1},{-1,-1,-1},{0,0,1}};
+  assert(bent.valid()&&!bent.validMarks("##.#.....",true)&&bent.analyze("##.#.....").conflicts>0);
+  ObjectGrid ends{3,2,ObjectKind::Battleships,"e.....",{-1,-1},{-1,-1,-1},{0,1}};
+  assert(ends.valid()&&!ends.validMarks("##....",true)); // fixed east end cannot be west end
+  ObjectGrid akari{4,2,ObjectKind::Akari,".1#.....",{},{},{}};
+  assert(akari.valid()&&akari.validMarks("#......#",true)&&akari.validMarks("#..xxxx#",true));
+  assert(!akari.validMarks("##.....#")&&!akari.validMarks("#...#..#",true));
+  auto aa=akari.analyze("#.......");assert(aa.unlit==4&&aa.lit[0]&&aa.lit[4]&&!aa.lit[3]&&aa.cells[1]==ObjectState::Matched);
+  assert(akari.analyze("#...#..#").conflicts>0);
+  ObjectGrid one{1,1,ObjectKind::Akari,".",{},{},{}};assert(one.valid()&&one.validMarks("#",true));
+  ObjectGrid large{50,50,ObjectKind::Akari,std::string(2500,'.'),{},{},{}};
+  std::string lamps(2500,'.');for(int i=0;i<50;++i)lamps[i*50+i]='#';assert(large.valid()&&large.validMarks(lamps,true));
+  for(const auto& item:std::array<std::pair<std::string,ObjectGrid>,3>{{{"tents",tents},{"battleships",ships},{"akari",akari}}}) {
+    FillDefinition d;d.game=item.first;d.width=4;d.height=2;d.object=item.second;
+    d.id=d.key=d.game+"-"+std::string(64,'a');
+    d.solution=d.game=="tents"?".#.....#":d.game=="battleships"?"##.x...#":"#......#";
+    assert(d.valid()&&identityMatches(d.id,d.key,d.game)&&supportedGame(d.game));
+    FillAPix board(d);assert(FillAPix::apiMarks(board.marks)==blankMarks(d));
+    const int locked=d.game=="akari"?1:0;assert(!board.beginStroke({locked,0},InputMode::Clear)&&!board.set(locked,0,Mark::White));
+    FillAPix::Board marks;assert(FillAPix::parseApiMarks(d.solution,8,marks));
+    board.replace(marks);assert(board.solved());
+    assert(board.replace(board.blank())&&!board.solved()&&board.undo()&&board.solved());
+    SavedBoard b{d,"http://localhost",blankMarks(d),"","",false,false,false};
+    assert(b.valid()&&applyPull(b,{d.solution,std::string(32,'a'),true,true})&&b.valid());
+    assert(!applyPull(b,{"........",std::string(32,'b'),true,true}));
+    CatalogFilters f;f.values[2]="easy,hard";f.values[3]="basic_logic";assert(f.valid(d.game));
+  }
+}
 int main() {
+  testObjects();
   testShading();
   testLinkAPix();
   testGalaxies();
@@ -667,5 +711,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, save/restore, geometry, OTA manifest tests passed\n";
 }

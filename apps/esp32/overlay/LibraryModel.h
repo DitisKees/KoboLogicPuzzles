@@ -5,7 +5,7 @@
 
 namespace klp {
 inline bool safeId(std::string_view id) {
-  for(std::string_view game:{"nurikabe","tapa","heyawake"})
+  for(std::string_view game:{"nurikabe","tapa","heyawake","tents","battleships","akari"})
     if(id.substr(0,game.size())==game && id.size()==game.size()+65 && id[game.size()]=='-')
       return id.substr(game.size()+1).find_first_not_of("0123456789abcdef")==std::string_view::npos;
   if(id.substr(0,11)=="link-a-pix-") return id.size()==75 && id.substr(11).find_first_not_of("0123456789abcdef")==std::string_view::npos;
@@ -25,6 +25,7 @@ inline bool validRevision(std::string_view revision) {
       revision.find_first_not_of("0123456789abcdef")==std::string_view::npos);
 }
 inline bool validKey(std::string_view key) {
+  if(key.substr(0,6)=="tents-"||key.substr(0,12)=="battleships-"||key.substr(0,6)=="akari-")return safeId(key);
   if(key.substr(0,9)=="nurikabe-"||key.substr(0,5)=="tapa-"||key.substr(0,9)=="heyawake-")return safeId(key);
   if(key.substr(0,11)=="link-a-pix-") return safeId(key);
   if(key.substr(0,9)=="galaxies-") return safeId(key);
@@ -36,17 +37,18 @@ inline bool validKey(std::string_view key) {
 }
 inline std::string gameOfId(std::string_view id) {
   if(!safeId(id)) return "";
-  for(std::string_view game:{"nurikabe","tapa","heyawake"})if(id.substr(0,game.size())==game)return std::string(game);
+  for(std::string_view game:{"nurikabe","tapa","heyawake","tents","battleships","akari"})if(id.substr(0,game.size())==game)return std::string(game);
   return id.substr(0,11)=="link-a-pix-"?"link-a-pix":id.substr(0,9)=="galaxies-"?"galaxies":id.substr(0,12)=="slitherlink-"?"slitherlink":id.substr(0,12)=="hashi-local-"?"hashi":id.substr(0,9)=="nonogram-"?"nonogram":"fill-a-pix";
 }
 inline bool identityMatches(std::string_view id,std::string_view key,const std::string& game) {
-  return gameOfId(id)==game && validKey(key) && (game=="slitherlink"?key.substr(0,12)=="slitherlink:":(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game))?id==key:
+  return gameOfId(id)==game && validKey(key) && (game=="slitherlink"?key.substr(0,12)=="slitherlink:":(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game))?id==key:
       game=="nonogram"?key.substr(0,20)=="nonogram-collection-":key.substr(0,11)=="fill-a-pix:");
 }
 inline std::string blankMarks(const FillDefinition& d) {
-  return d.shading()?d.shade.blank():d.galaxies()?d.galaxy.blank():d.slitherlink()?d.loop.blank():d.hashi()?d.hashiGraph().blank():std::string(d.width*d.height,'.');
+  return d.objects()?d.object.blank():d.shading()?d.shade.blank():d.galaxies()?d.galaxy.blank():d.slitherlink()?d.loop.blank():d.hashi()?d.hashiGraph().blank():std::string(d.width*d.height,'.');
 }
 inline bool validBoardMarks(const FillDefinition& d,std::string_view marks,bool completed=false) {
+  if(d.objects())return d.object.validMarks(marks,completed);
   if(d.shading())return d.shade.validMarks(marks,completed);
   if(d.linkapix()) return d.link.validMarks(marks,completed);
   if(d.galaxies()) return d.galaxy.validMarks(marks,completed);
