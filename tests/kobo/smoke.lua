@@ -3885,6 +3885,9 @@ testGalaxiesVariantFilter()
 testGalaxies()
 testExtraCollections()
 testHomeUI()
+local batteryTests = arg[0]:match("^(.*[/\\])")
+dofile(batteryTests .. "battery-policy.lua")
+assert(loadfile(batteryTests .. "battery-ui.lua"))(pluginRoot, home, smallPuzzle, hashiSquare)
 -- Compare placement redraws on KOReader's real blitbuffer at the Aura H2O resolution.
 do
     local BB = require("ffi/blitbuffer")

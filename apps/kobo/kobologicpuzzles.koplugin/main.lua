@@ -1,3 +1,5 @@
+local Battery = require("kobologicpuzzles/battery")
+local Device = require("device")
 local Board = require("kobologicpuzzles/board")
 local Display = require("kobologicpuzzles/displayprofile")
 local LogicGame = require("kobologicpuzzles/logicgame")
@@ -33,6 +35,7 @@ local UpdateArchive = require("kobologicpuzzles/updatearchive")
 local Viewport = require("kobologicpuzzles/viewport")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
+local time = require("ui/time")
 local _ = require("gettext")
 
 local LogicPuzzles = WidgetContainer:extend{ name = "kobologicpuzzles", is_doc_only = false }
@@ -50,6 +53,96 @@ local function backupLabel(timestamp)
         if date then return "Last backup  " .. date .. " " .. time .. " UTC" end
     end
     return "No progress backup yet"
+end
+
+-- Check at plugin entry, before expensive operations and periodically while
+-- awake. Gestures normally use the last sample rather than reading power
+-- hardware on each pan event. A blocked action checks charging again.
+function LogicPuzzles:checkBattery(interactive, quiet, cached)
+    if not self.store then return true end
+    local enabled = self.store.settings.batteryProtection ~= false
+    if enabled and cached and self.batteryState and self.batteryState ~= "critical"
+        and self.batteryLastCheck and time.now() - self.batteryLastCheck < time.s(5) then return true end
+    self.batteryLastCheck = time.now()
+    local capacity, charging
+    if enabled then capacity, charging = Battery.read(Device) end
+    local state = Battery.state(enabled, capacity, charging, self.batteryState)
+    self.batteryState = state
+    if capacity then self.batteryCapacity = capacity end
+    if state ~= "critical" then
+        self.batteryCriticalShown, self.batterySavedGame, self.batterySaved = nil, nil, nil
+        if self.batteryDialog and UIManager:isWidgetShown(self.batteryDialog) then
+            UIManager:close(self.batteryDialog)
+        end
+        self.batteryDialog = nil
+    end
+    if state == "normal" then
+        self.batteryWarned = nil
+        return true
+    end
+
+    local canNotify = not quiet and not self.busy and not self.batterySuspended and not Device.screen_saver_mode
+    if state == "warning" then
+        if canNotify and not self.batteryWarned and not (self.game and (self.game.motion or self.game.cycleTap)) then
+            self.batteryWarned = true
+            UIManager:show(InfoMessage:new{
+                text = string.format("Battery low — %d%%.\nConnect a charger soon. At 5%%, gameplay and sync will pause.", self.batteryCapacity),
+                timeout = 5, modal = true,
+            })
+        end
+        return true
+    end
+
+    self.batteryWarned = true
+    if self.game and self.batterySavedGame ~= self.game then
+        -- Finish any provisional stroke/tap and commit it before showing a
+        -- protection dialog, including when a timer fires mid-gesture.
+        self.batterySavedGame = self.game
+        self.batterySaved = self.game:flushForBattery()
+    end
+    if canNotify and (interactive or not self.batteryCriticalShown)
+        and not (self.batteryDialog and UIManager:isWidgetShown(self.batteryDialog)) then
+        self.batteryCriticalShown = true
+        local progress = ""
+        if self.game then
+            progress = (self.batterySaved or (not self.game.pendingSave and not self.game:viewChanged())) and "\nPuzzle progress saved."
+                or "\nLatest progress could not be saved. Connect a charger and retry leaving the board."
+        end
+        self.batteryDialog = InfoMessage:new{
+            text = string.format("Battery critically low — %d%%.%s\n\nGameplay, sync and updates are paused. Connect a charger to continue. You can still return to the library or exit the plugin.", self.batteryCapacity, progress),
+            modal = true,
+        }
+        UIManager:show(self.batteryDialog)
+    end
+    return false
+end
+
+function LogicPuzzles:stopBatteryMonitor()
+    if self.batteryTask then
+        UIManager:unschedule(self.batteryTask)
+        self.batteryTask = nil
+    end
+end
+
+function LogicPuzzles:scheduleBatteryMonitor()
+    if not self.home or self.batteryTask or self.batterySuspended
+        or self.store.settings.batteryProtection == false or not Battery.supported(Device) then return end
+    local function task()
+        if self.batteryTask ~= task then return end
+        self.batteryTask = nil
+        if self.home then
+            self:checkBattery(false)
+            self:scheduleBatteryMonitor()
+        end
+    end
+    self.batteryTask = task
+    UIManager:scheduleIn(Battery.interval, task)
+end
+
+function LogicPuzzles:resumeBatteryMonitor()
+    self.batterySuspended = false
+    self:checkBattery(false)
+    self:scheduleBatteryMonitor()
 end
 
 function LogicPuzzles:init()
@@ -111,7 +204,21 @@ function LogicPuzzles:showHome()
         continueGame = function(id) self:showGame(id) end,
         sync = function() self:sync() end,
         settings = function() self:settings() end,
-        onExit = function() self.home = nil end,
+        onBatterySuspend = function()
+            self.batterySuspended = true
+            self:stopBatteryMonitor()
+            self:checkBattery(false, true)
+        end,
+        onBatteryResume = function() self:resumeBatteryMonitor() end,
+        onBatteryPowerChange = function() self:checkBattery(false) end,
+        onExit = function()
+            self:stopBatteryMonitor()
+            self.batterySuspended = false
+            self.batteryCriticalShown = nil
+            if self.batteryDialog and UIManager:isWidgetShown(self.batteryDialog) then UIManager:close(self.batteryDialog) end
+            self.batteryDialog = nil
+            self.home = nil
+        end,
     }
     UIManager:show(self.home)
     local messages = {}
@@ -125,6 +232,7 @@ function LogicPuzzles:showHome()
         self.store.skipped = nil
     end
     if #messages > 0 then notice(table.concat(messages, "\n\n")) end
+    self:resumeBatteryMonitor()
 end
 
 function LogicPuzzles:updateHome()
@@ -191,7 +299,7 @@ end
 
 function LogicPuzzles:showLibrary(game)
     self:showHome()
-    if not self.home then return end
+    if not self.home or not self:checkBattery(true) then return end
     game = game or self.store.settings.lastGame
     if self.library then return self.store.settings.lastGame == game end
     local ok, err = self.store:updateSettings({ lastGame = game })
@@ -221,6 +329,7 @@ function LogicPuzzles:updateLibrary()
 end
 
 function LogicPuzzles:deleteLocalPuzzle(id)
+    if not self:checkBattery(true) then return end
     local record = self.store.records[id]
     if not record then return end
     local detail = "\n\nAny server backup is kept."
@@ -229,6 +338,7 @@ function LogicPuzzles:deleteLocalPuzzle(id)
         text = 'Delete "' .. Puzzle.title(record.puzzle, self.store.settings.titleLanguage) .. '" from this Kobo?' .. detail,
         ok_text = "Delete local puzzle",
         ok_callback = function()
+            if not self:checkBattery(true) then return end
             local ok, err = self.store:delete(id)
             self:updateLibrary()
             self:updateHome()
@@ -238,11 +348,13 @@ function LogicPuzzles:deleteLocalPuzzle(id)
 end
 
 function LogicPuzzles:reviewConflict(id)
+    if not self:checkBattery(true) then return end
     local record = self.store.records[id]
     if not record or not record.syncConflict then return end
     local dialog
     local function choose(keepLocal)
         UIManager:close(dialog)
+        if not self:checkBattery(true) then return end
         local ok, err = self.store:resolveProgress(id, keepLocal)
         if not ok then return notice(tostring(err)) end
         self:updateLibrary()
@@ -267,7 +379,7 @@ end
 
 function LogicPuzzles:showGame(id)
     local record = self.store.records[id]
-    if not record or self.game then return end
+    if not record or self.game or not self:checkBattery(true) then return end
     local game = Puzzle.game(id)
     if not self:showLibrary(game) then return end
     if self.catalog then self.catalog:onClose() end
@@ -281,11 +393,13 @@ function LogicPuzzles:showGame(id)
         board = rules:new(record.puzzle, record.marks, (game == "nonogram" or game == "fill-a-pix") and self.store.settings or nil),
         record = record,
         store = self.store,
+        batteryCheck = function(interactive, cached) return self:checkBattery(interactive, false, cached) end,
         cycleTapDelay = game == "nonogram" and 0.15 or nil,
         showGridNumbers = game == "nonogram" and self.store.settings.nonogramNumbers,
         fetchSolution = fetchSolution and function(active) self:fetchSolution(active) end or nil,
         onExit = function()
             self.game = nil
+            self.batterySavedGame, self.batterySaved = nil, nil
             self:updateLibrary()
         end,
     }
@@ -676,6 +790,15 @@ function LogicPuzzles:settings()
                         return self.store:updateSettings({ autosaveMinutes = minutes })
                     end)
             end }},
+            {{ text = "Low battery protection  ·  " .. (self.store.settings.batteryProtection ~= false and "On" or "Off"),
+                callback = function()
+                    UIManager:close(dialog)
+                    local ok, err = self.store:updateSettings({ batteryProtection = self.store.settings.batteryProtection == false })
+                    if not ok then return notice(tostring(err)) end
+                    self:stopBatteryMonitor()
+                    self:settings()
+                    self:resumeBatteryMonitor()
+                end }},
             {{ text = "Display profile  ·  " .. Display.names[Display.resolve(self.store.settings.displayProfile).name],
                 callback = function()
                     UIManager:close(dialog)
@@ -800,15 +923,18 @@ end
 -- Keep KOReader's network policy and power saving, but avoid starting a
 -- blocking Wi-Fi connection inside its confirmation button callback.
 function LogicPuzzles:runWhenConnected(operation)
-    if self.busy or NetworkMgr.pending_connection then return end
+    if self.busy or NetworkMgr.pending_connection or not self:checkBattery(true) then return end
+    local function allowedOperation()
+        if not self.busy and self:checkBattery(true) then operation() end
+    end
     if NetworkMgr:isConnected() then
-        return NetworkMgr:runWhenConnected(operation)
+        return NetworkMgr:runWhenConnected(allowedOperation)
     end
     local function connected()
         -- Let KOReader finish closing its connection widgets and updating its
         -- network state before launching the cancellable HTTP operation.
         UIManager:nextTick(function()
-            if not self.busy and NetworkMgr:isConnected() then operation() end
+            if not self.busy and NetworkMgr:isConnected() then allowedOperation() end
         end)
     end
     local policy = G_reader_settings:readSetting("wifi_enable_action")
@@ -821,7 +947,7 @@ function LogicPuzzles:runWhenConnected(operation)
         ok_callback = function()
             -- ConfirmBox closes itself after ok_callback returns.
             UIManager:nextTick(function()
-                if self.busy or NetworkMgr.pending_connection then return end
+                if self.busy or NetworkMgr.pending_connection or not self:checkBattery(true) then return end
                 NetworkMgr:turnOnWifiAndWaitForConnection(connected)
             end)
         end,
@@ -837,7 +963,7 @@ function LogicPuzzles:updateRequest(message, task, onResult)
             self.busy = false
             if not ok then
                 notice("The plugin update could not finish.")
-            elseif completed then
+            elseif completed and self:checkBattery(true) then
                 onResult(result, err)
             end
         end)
@@ -867,6 +993,7 @@ function LogicPuzzles:installPluginUpdate(release)
         return Update.download(self.path, self.store.root, release)
     end, function(zip, err)
         if not zip then return notice(err or "Could not download the update ZIP.") end
+        if not self:checkBattery(true) then return end
         local ok, installError = UpdateArchive.install(self.path, zip, release.version)
         if not ok then return notice("Could not install the update.\n" .. tostring(installError)) end
         self.updateInstalled = true
@@ -875,7 +1002,7 @@ function LogicPuzzles:installPluginUpdate(release)
 end
 
 function LogicPuzzles:online(operation, showSyncProgress)
-    if self.busy then return end
+    if self.busy or not self:checkBattery(true) then return end
     if self.store.settings.server == "" then return self:editServer() end
     self:runWhenConnected(function()
         if self.busy then return end
@@ -889,6 +1016,11 @@ function LogicPuzzles:online(operation, showSyncProgress)
         Trapper:wrap(function()
             local ok, err = xpcall(function()
                 local function request(method, path, payload, message)
+                    -- Allow in-flight requests and local atomic saves to finish;
+                    -- stop before issuing another network request.
+                    if not self:checkBattery(false, true) then
+                        return nil, "Battery critically low. Connect a charger to continue."
+                    end
                     message = message or "Syncing with home server…"
                     if showSyncProgress and self.home then self.home:setSyncStatus(message) end
                     return API.request(server, method, path, payload, message, token, caFile)
@@ -906,6 +1038,7 @@ function LogicPuzzles:online(operation, showSyncProgress)
             end, debug.traceback)
             self.busy = false
             if showSyncProgress and self.home then self.home:setSyncStatus(nil) end
+            self:checkBattery(false)
             if not ok then
                 logger.warn("Kobo Logic Puzzles network operation failed", err)
                 notice("The operation could not finish. Please try again.")

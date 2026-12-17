@@ -167,6 +167,7 @@ function Store.open(root)
         settings[key] = settings[key] == true
     end
     settings.hideSolved = settings.hideSolved == true
+    settings.batteryProtection = settings.batteryProtection ~= false
     if settings.titleLanguage ~= "original" and not Puzzle.validTitleLanguage(settings.titleLanguage) then
         settings.titleLanguage = "en"
     end
