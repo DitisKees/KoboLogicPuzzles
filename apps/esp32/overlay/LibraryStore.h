@@ -16,6 +16,8 @@ struct LibrarySummary {
 };
 
 bool atomicWrite(const std::string& path,const std::string& data);
+bool loadGridAssists(GridAssists& assists);
+bool saveGridAssists(const GridAssists& assists);
 bool loadPreferences(Preferences& preferences);
 bool savePreferences(const Preferences& preferences);
 bool loadConfig(ServerConfig& config);

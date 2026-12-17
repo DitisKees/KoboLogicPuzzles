@@ -181,18 +181,28 @@ void PuzzleActivity::onEnter() {
   const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
   if (!restoredView) viewport.zoom=fitZoom(layout,true);
   viewport.clamp(boardArea(layout),puzzle.width,puzzle.height);
+  if(!loadGridAssists(assists)) {
+    notice="Game settings unreadable; defaults in use.";
+    dialog=Dialog::Notice;
+  }
+  if(!saveFailed) changed(puzzle.applyAssists(assists));
   requestUpdate();
 }
 void PuzzleActivity::onExit() {
   // ActivityManager holds the render lock. An interrupted drag is one move.
-  changed(puzzle.finishStroke());
+  commitStroke();
   flush();
   Activity::onExit();
 }
 void PuzzleActivity::prepareForSleep() {
-  changed(puzzle.finishStroke());
+  commitStroke();
   motion.reset();
   flush();
+}
+void PuzzleActivity::commitStroke() {
+  if(!puzzle.finishStroke()) return;
+  puzzle.applyAssists(assists);
+  changed(true);
 }
 void PuzzleActivity::changed(bool committed) {
   if (!committed) return;
@@ -208,7 +218,7 @@ void PuzzleActivity::finishMotion(const PuzzleLayout& layout) {
                                boardArea(layout),puzzle.width,puzzle.height) || viewDirty;
       flush();
     } else {
-      changed(puzzle.finishStroke());
+      commitStroke();
     }
   }
   motion.reset();
@@ -307,16 +317,36 @@ void PuzzleActivity::onTap(Point p,const PuzzleLayout& layout) {
     flush();
   } else if (mode!=InputMode::Pan) {
     puzzle.beginStroke(cell,mode);
-    changed(puzzle.finishStroke());
+    commitStroke();
   }
 }
 void PuzzleActivity::onDialogTap(Point p) {
   if (dialog==Dialog::Tools) {
-    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true);
     if (m.close.contains(p)) dialog=Dialog::None;
+    if (m.settings.contains(p)) {dialog=Dialog::Settings;return;}
     for (const auto& b:m.buttons) if (b.box.contains(p) && buttonEnabled(b.action)) {
       dialog=Dialog::None;
       onAction(b.action,PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight()));
+      break;
+    }
+    return;
+  }
+  if(dialog==Dialog::Settings) {
+    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),puzzle.definition.nonogram());
+    if(m.close.contains(p)) {dialog=Dialog::None;return;}
+    for(int i=0;i<m.count;++i) if(m.toggles[i].contains(p)) {
+      auto next=assists;
+      bool& option=puzzle.definition.nonogram()?next.nonogramAutoTrivial:
+          i==0?next.fillAutoZeros:i==1?next.fillAutoMax:next.fillAutoMatched;
+      option=!option;
+      if(saveGridAssists(next)) {
+        assists=next;
+        if(option) changed(puzzle.applyAssists(assists));
+      } else {
+        notice="Game settings could not be saved.";
+        dialog=Dialog::Notice;
+      }
       break;
     }
     return;
@@ -339,7 +369,9 @@ void PuzzleActivity::onDialogTap(Point p) {
       break;
     case Dialog::Restart:
       if (which==1) {
-        changed(puzzle.replace(puzzle.blank()));
+        const bool reset=puzzle.replace(puzzle.blank());
+        const bool automatic=puzzle.applyAssists(assists);
+        changed(reset || automatic);
         dialog=Dialog::None;
       } else if (which==2) dialog=Dialog::None;
       break;
@@ -538,15 +570,32 @@ void PuzzleActivity::renderOverview(const GridView& v,const GridView& detail) {
 }
 void PuzzleActivity::renderDialog() {
   if (dialog==Dialog::Tools) {
-    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true);
     renderer.fillRect(m.box.x,m.box.y,m.box.w,m.box.h,false);
     renderer.drawRect(m.box.x,m.box.y,m.box.w,m.box.h,2);
     text(renderer,{m.box.x+12,m.box.y+4,m.box.w-24,30},"Puzzle tools",true,UI_10_FONT_ID,true);
     for (const auto& b:m.buttons) button(renderer,b.box,label(b.action,overview),false,buttonEnabled(b.action));
+    button(renderer,m.settings,"Game settings");
     button(renderer,m.close,"Close");
 #ifdef SIMULATOR
     LOG_INF("KLP","KLP_SIM_TOOLS");
 #endif
+    return;
+  }
+  if(dialog==Dialog::Settings) {
+    const bool nonogram=puzzle.definition.nonogram();
+    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),nonogram);
+    renderer.fillRect(m.box.x,m.box.y,m.box.w,m.box.h,false);
+    renderer.drawRect(m.box.x,m.box.y,m.box.w,m.box.h,2);
+    text(renderer,{m.box.x+12,m.box.y+4,m.box.w-24,30},"Game settings",true,UI_10_FONT_ID,true);
+    const char* labels[]={"Auto cross zeros","Auto fill full neighborhoods","Auto cross matched clues"};
+    const bool values[]={assists.fillAutoZeros,assists.fillAutoMax,assists.fillAutoMatched};
+    for(int i=0;i<m.count;++i) {
+      const std::string label=std::string(nonogram?"Auto fill unique lines":labels[i])+
+          ((nonogram?assists.nonogramAutoTrivial:values[i])?"  - On":"  - Off");
+      button(renderer,m.toggles[i],label.c_str());
+    }
+    button(renderer,m.close,"Close");
     return;
   }
   const auto m=ModalLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());

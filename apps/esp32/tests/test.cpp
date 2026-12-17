@@ -71,6 +71,90 @@ void testGrid() {
   assert(redone==100 && ring.at({0,0})==Mark::White);
   assert(ring.undo() && ring.set(1,1,Mark::Black) && !ring.canRedo());
 }
+void testGridAssists() {
+  using namespace klp;
+  // Exhaustively compare short lines against enumerated complete patterns.
+  for(int n=1;n<=6;++n) {
+    std::vector<std::string> candidates;
+    for(int bits=0;bits<(1<<n);++bits) {
+      std::string pattern(n,'x');
+      for(int i=0;i<n;++i) if(bits&(1<<i)) pattern[i]='#';
+      candidates.push_back(pattern);
+    }
+    int states=1;for(int p=0;p<n;++p) states*=3;
+    for(int k=0;k<states;++k) {
+      std::string marks(n,'.');int v=k;
+      for(int i=0;i<n;++i){marks[i]="#x."[v%3];v/=3;}
+      for(const auto& seed:candidates) {
+        const auto clues=blackRuns(seed);
+        int count=0;std::string expected;
+        for(const auto& candidate:candidates) {
+          if(blackRuns(candidate)!=clues) continue;
+          bool compatible=true;
+          for(int i=0;i<n;++i) if(marks[i]!='.' && marks[i]!=candidate[i]) compatible=false;
+          if(compatible){++count;expected=candidate;}
+        }
+        assert(uniqueLine(marks,clues)==(count==1?expected:""));
+      }
+    }
+  }
+  FillDefinition nonogram;nonogram.game="nonogram";nonogram.width=nonogram.height=2;
+  nonogram.rowClues={{1},{1}};nonogram.columnClues={{1},{1}};
+  FillAPix n(nonogram);GridAssists options;options.nonogramAutoTrivial=true;
+  assert(!n.applyAssists(options));
+  assert(n.set(0,0,Mark::White) && n.applyAssists(options));
+  assert(FillAPix::apiMarks(n.marks)=="x##x" && n.solved());
+  assert(n.undo() && FillAPix::apiMarks(n.marks)=="x...");
+  assert(n.undo() && n.marks==n.blank());
+  assert(n.redo() && n.redo() && n.solved());
+  assert(!n.applyAssists(options));
+  n.load({Mark::White,Mark::Unknown,Mark::Unknown,Mark::Unknown});
+  assert(!n.applyAssists({}));
+  FillDefinition tight; tight.game="nonogram";tight.width=3;tight.height=2;
+  tight.rowClues={{1,1},{1}};tight.columnClues={{1},{1},{1}};
+  FillAPix t(tight);assert(t.applyAssists(options) && FillAPix::apiMarks(t.marks)=="#x#x#x");
+
+  auto definition=[](int w,int h,int index,char clue) {
+    FillDefinition d;d.width=w;d.height=h;d.clues.assign(w*h,'.');d.clues[index]=clue;
+    return d;
+  };
+  GridAssists zero;zero.fillAutoZeros=true;
+  GridAssists full;full.fillAutoMax=true;
+  GridAssists matched;matched.fillAutoMatched=true;
+  FillAPix z(definition(3,3,0,'0'));
+  assert(!z.applyAssists(matched) && z.applyAssists(zero));
+  assert(FillAPix::apiMarks(z.marks)=="xx.xx....");
+  assert(z.undo() && z.marks==z.blank() && z.redo());
+  z.load(z.blank());z.set(0,0,Mark::Black);
+  assert(!z.applyAssists(zero));
+  FillAPix corner(definition(3,3,0,'4'));
+  assert(!corner.applyAssists(zero) && corner.applyAssists(full) && FillAPix::apiMarks(corner.marks)=="##.##....");
+  FillAPix edge(definition(3,3,1,'6'));
+  assert(edge.applyAssists(full) && FillAPix::apiMarks(edge.marks)=="######...");
+  FillAPix center(definition(3,3,4,'9'));
+  assert(center.applyAssists(full) && center.solved());
+  center.load(center.blank());center.set(0,0,Mark::White);
+  assert(!center.applyAssists(full));
+  FillAPix thin(definition(1,3,1,'3'));assert(thin.applyAssists(full) && thin.solved());
+  FillAPix one(definition(1,1,0,'1'));assert(one.applyAssists(full) && one.solved());
+  FillAPix m(definition(3,3,4,'1'));
+  assert(!m.applyAssists(matched) && m.set(1,1,Mark::Black) && m.applyAssists(matched));
+  assert(FillAPix::apiMarks(m.marks)=="xxxx#xxxx" && m.clueState(1,1)==FillAPix::ClueState::Satisfied);
+  assert(m.undo() && FillAPix::apiMarks(m.marks)=="....#...." && m.clueState(1,1)==FillAPix::ClueState::Matched);
+  assert(m.undo() && m.marks==m.blank() && m.redo() && m.redo());
+  m.load(m.blank());m.set(1,1,Mark::Black);m.set(0,0,Mark::Black);
+  assert(!m.applyAssists(matched));
+  auto d=definition(3,3,0,'4');d.clues[1]='4';
+  FillAPix combined(d);full.fillAutoMatched=true;
+  assert(combined.applyAssists(full) && FillAPix::apiMarks(combined.marks)=="##x##x...");
+
+  const auto tools=ToolsLayout::make(552,768,true);
+  assert(tools.settings.h>=44 && !tools.close.contains(tools.settings.center()));
+  const auto dialog=AssistLayout::make(552,768,false);
+  assert(dialog.count==3);
+  for(auto toggle:dialog.toggles) assert(toggle.h>=44 && !dialog.close.contains(toggle.center()));
+  assert(AssistLayout::make(552,768,true).count==1);
+}
 void testView() {
   using namespace klp;
   for(auto dimensions : {std::pair<int,int>{552,768},{768,552}}) {
@@ -495,6 +579,7 @@ int main() {
   testNonogram();
   testFilters();
   testGrid();
+  testGridAssists();
   testView();
   std::string digest(64,'a');
   std::string valid="KLP-ESP32-1\n0.1.1\neego_a4\n5350400\n"+digest+"\n";

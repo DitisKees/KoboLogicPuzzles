@@ -96,6 +96,9 @@ function Store.open(root)
         settings.slitherlinkEndpoints = "off"
     end
     settings.nonogramNumbers = settings.nonogramNumbers == true
+    for _, key in ipairs({ "nonogramAutoTrivial", "fillAutoZeros", "fillAutoMax", "fillAutoMatched" }) do
+        settings[key] = settings[key] == true
+    end
     settings.hideSolved = settings.hideSolved == true
     if settings.titleLanguage ~= "original" and not Puzzle.validTitleLanguage(settings.titleLanguage) then
         settings.titleLanguage = "en"

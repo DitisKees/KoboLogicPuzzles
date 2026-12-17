@@ -271,7 +271,7 @@ function LogicPuzzles:showGame(id)
     local rules = Puzzle.rules(id)
     local fetchSolution = game == "nonogram" or game == "nurikabe" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game)
     self.game = widget:new{
-        board = rules:new(record.puzzle, record.marks),
+        board = rules:new(record.puzzle, record.marks, (game == "nonogram" or game == "fill-a-pix") and self.store.settings or nil),
         record = record,
         store = self.store,
         cycleTapDelay = game == "nonogram" and 0.15 or nil,
@@ -730,6 +730,22 @@ function LogicPuzzles:gameSettings(game)
                 local ok, err = self.store:updateSettings({ nonogramNumbers = not numbers })
                 if not ok then notice(err) else self:gameSettings(game) end
             end }})
+    end
+    local function toggle(key, label)
+        local enabled = self.store.settings[key]
+        table.insert(buttons, #buttons, {{ text = label .. "  ·  " .. (enabled and "On" or "Off"),
+            callback = function()
+                UIManager:close(dialog)
+                local ok, err = self.store:updateSettings({ [key] = not enabled })
+                if not ok then notice(err) else self:gameSettings(game) end
+            end }})
+    end
+    if game == "nonogram" then
+        toggle("nonogramAutoTrivial", "Auto fill unique lines")
+    elseif game == "fill-a-pix" then
+        toggle("fillAutoZeros", "Auto cross zeros")
+        toggle("fillAutoMax", "Auto fill full neighborhoods")
+        toggle("fillAutoMatched", "Auto cross matched clues")
     end
     dialog = ButtonDialog:new{
         title = Puzzle.gameNames[game] .. " settings",
