@@ -2092,6 +2092,20 @@ local function testGameUI()
     assert(settings.buttons[4][1].text:find("Off", 1, true))
     settings.buttons[4][1].callback()
     assert(assert(Store.open(plugin.store.root)).settings.nonogramNumbers)
+    settingsButton(UI:getTopmostVisibleWidget(), "Auto fill unique lines").callback()
+    assert(assert(Store.open(plugin.store.root)).settings.nonogramAutoTrivial)
+    settingsButton(UI:getTopmostVisibleWidget(), "Auto fill unique lines").callback()
+    UI:close(UI:getTopmostVisibleWidget())
+    plugin:gameSettings("fill-a-pix")
+    for _, option in ipairs({
+        {"Auto cross zeros", "fillAutoZeros"}, {"Auto fill full neighborhoods", "fillAutoMax"},
+        {"Auto cross matched clues", "fillAutoMatched"},
+    }) do
+        settingsButton(UI:getTopmostVisibleWidget(), option[1]).callback()
+        assert(assert(Store.open(plugin.store.root)).settings[option[2]])
+        settingsButton(UI:getTopmostVisibleWidget(), option[1]).callback()
+        assert(not assert(Store.open(plugin.store.root)).settings[option[2]])
+    end
     UI:close(UI:getTopmostVisibleWidget())
 
     assert(plugin.store:download(smallPuzzle(1)))
@@ -3806,6 +3820,7 @@ local function testExtraCollections()
 end
 
 testBoard()
+dofile(arg[0]:match("^(.*[/\\])") .. "assists.lua")
 testSaveRecovery()
 testSync()
 testMetadataUriLimit()

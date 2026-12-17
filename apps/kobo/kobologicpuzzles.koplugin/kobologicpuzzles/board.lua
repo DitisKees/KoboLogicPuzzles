@@ -95,6 +95,37 @@ local function linePrefixes(line, clues, crossed, reverse)
     return prefixes
 end
 
+-- Find the entire line only when every run has exactly one feasible placement.
+-- Prefix/suffix feasibility avoids enumerating exponentially many patterns.
+function Board.uniqueLine(line, clues)
+    local length = #line
+    local crossed, reversed, reverseCrossed = { [0] = 0 }, {}, { [0] = 0 }
+    for p = 1, length do
+        crossed[p] = crossed[p - 1] + (line[p] == "x" and 1 or 0)
+        reversed[p] = line[length - p + 1]
+        reverseCrossed[p] = reverseCrossed[p - 1] + (reversed[p] == "x" and 1 or 0)
+    end
+    local prefix = linePrefixes(line, clues, crossed)
+    if not prefix[#clues][length] then return nil end
+    local suffix = linePrefixes(reversed, clues, reverseCrossed, true)
+    local result = {}
+    for p = 1, length do result[p] = "x" end
+    for k, count in ipairs(clues) do
+        local placement
+        for first = 1, length - count + 1 do
+            local last = first + count - 1
+            if crossed[last] == crossed[first - 1] and canPrecedeRun(prefix[k - 1], line, first)
+                and canPrecedeRun(suffix[#clues - k], reversed, length - last + 1) then
+                if placement then return nil end
+                placement = first
+            end
+        end
+        if not placement then return nil end
+        for p = placement, placement + count - 1 do result[p] = "#" end
+    end
+    return result
+end
+
 local function checkLine(cells, start, length, stride, clues)
     if matchLine(cells, start, length, stride, clues) then return completeLine end
     local line, crossed, filled = {}, { [0] = 0 }, { [0] = 0 }
@@ -146,7 +177,7 @@ function Board:newGrid(puzzle, marks)
     return board
 end
 
-function Board:new(puzzle, marks)
+function Board:new(puzzle, marks, assists)
     local board = self:newGrid(puzzle, marks)
     local rows, columns = {}, {}
     for row = 1, board.height do rows[row] = board:checkRow(row) end
@@ -155,6 +186,8 @@ function Board:new(puzzle, marks)
         local automatic = board:crossCompletedLines(rows, columns)
         if automatic then board:pushUndo(automatic) end
     end
+    board.assists = assists
+    board:applyAssists()
     return board
 end
 
@@ -259,10 +292,75 @@ function Board:crossCompletedLines(rows, columns)
     return stroke
 end
 
+-- Automatic deductions are a separate undoable action, never a replay
+-- of the solution. Only unknown cells may be changed.
+function Board:deduce(stroke)
+    if not self.assists.nonogramAutoTrivial then return end
+    local width, height = self.width, self.height
+    local queue, pending, head = {}, {}, 1
+    local function enqueue(key)
+        if not pending[key] then
+            pending[key] = true
+            queue[#queue + 1] = key
+        end
+    end
+    for row = 1, height do enqueue(row) end
+    for column = 1, width do enqueue(-column) end
+    while head <= #queue do
+        local key = queue[head]
+        head, pending[key] = head + 1, nil
+        local rowLine = key > 0
+        local length = rowLine and width or height
+        local line, unknown = {}, false
+        for p = 1, length do
+            line[p] = rowLine and self:get(key, p) or self:get(p, -key)
+            unknown = unknown or line[p] == "."
+        end
+        local clues = rowLine and self.puzzle.rowClues[key] or self.puzzle.columnClues[-key]
+        local pattern = unknown and Board.uniqueLine(line, clues)
+        if pattern then
+            for p = 1, length do
+                if line[p] == "." then
+                    local row, column = rowLine and key or p, rowLine and p or -key
+                    stroke.mark = pattern[p]
+                    self:markCell(row, column, stroke)
+                    stroke.changes[#stroke.changes].after = pattern[p]
+                    enqueue(rowLine and -column or row)
+                end
+            end
+        end
+    end
+end
+
+function Board:applyAssists()
+    if not self.assists then return nil end
+    local stroke = { changes = {} }
+    self:deduce(stroke)
+    if #stroke.changes == 0 then return nil end
+    self:refreshClues(stroke.changes)
+    self:pushUndo(stroke)
+    self.redo = {}
+    return stroke.changes
+end
+
 function Board:finishStroke(skipAutoCross)
     local stroke = self.stroke
     self.stroke = nil
-    if stroke then return self:remember(stroke, not skipAutoCross and self.autoCross ~= false) end
+    if not stroke then return nil end
+    local changes = self:remember(stroke, not skipAutoCross and self.autoCross ~= false)
+    if not changes then return nil end
+    return self:withAssists(changes)
+end
+
+function Board:withAssists(changes)
+    local automatic = self:applyAssists()
+    if not automatic then return changes end
+    -- Do not append into the manual stroke's undo entry.
+    local all = {}
+    for _, batch in ipairs({ changes or {}, automatic }) do
+        for _, change in ipairs(batch) do all[#all + 1] = change end
+    end
+    return all
 end
 
 function Board:cancelStroke()

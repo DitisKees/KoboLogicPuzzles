@@ -58,6 +58,26 @@ bool saveConfig(const ServerConfig& c) {
   doc["version"]=1; doc["origin"]=c.origin; doc["token"]=c.token;
   std::string raw; serializeJson(doc,raw); return atomicWrite(configPath,raw);
 }
+// Separate from catalog filters: a board's settings must not be overwritten
+// by the library screen's cached filter preferences.
+bool loadGridAssists(GridAssists& out) {
+  const std::string path=std::string(libraryDir)+"/assists.json";
+  if(!Storage.exists(path.c_str())) {out={};return true;}
+  std::string raw;JsonDocument doc;
+  if(!read(path,1024,raw) || deserializeJson(doc,raw) || doc["version"]!=1) return false;
+  out={doc["nonogramAutoTrivial"].as<bool>(),doc["fillAutoZeros"].as<bool>(),
+       doc["fillAutoMax"].as<bool>(),doc["fillAutoMatched"].as<bool>()};
+  return true;
+}
+bool saveGridAssists(const GridAssists& options) {
+  JsonDocument doc;doc["version"]=1;
+  doc["nonogramAutoTrivial"]=options.nonogramAutoTrivial;
+  doc["fillAutoZeros"]=options.fillAutoZeros;
+  doc["fillAutoMax"]=options.fillAutoMax;
+  doc["fillAutoMatched"]=options.fillAutoMatched;
+  std::string raw;serializeJson(doc,raw);
+  return atomicWrite(std::string(libraryDir)+"/assists.json",raw);
+}
 bool loadPreferences(Preferences& out) {
   if(!Storage.exists(preferencesPath)) {out={};return true;}
   std::string raw;JsonDocument doc;

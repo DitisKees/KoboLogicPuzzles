@@ -119,7 +119,7 @@ def one_theme(binary, out, sd, theme, style):
             tool_w=min(width-24,440)
             tool_x=(width-tool_w)//2
             bw=(tool_w-32)//2
-            tool_y=(height-252)//2
+            tool_y=(height-302)//2
             script.extend([f"500:TAP:{width-8-36},30","500:WAIT:KLP_SIM_TOOLS"])
             point=f"{tool_x+12+(index%2)*(bw+8)+bw//2},{tool_y+60+(index//2)*50}"
         suffix = "" if duration is None else f",{duration}"
@@ -202,6 +202,23 @@ def one_theme(binary, out, sd, theme, style):
     screenshot(out,"restored")
     if state.read_text()!=expected:
         raise RuntimeError("Saved state changed across a read-only restart")
+    if style == "list":
+        # The Fill-a-Pix switches are real touch controls and survive reopening.
+        run(binary,sd,out,";".join([
+            open_puzzle,f"500:WAIT:{expected_view}",
+            "500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS",
+            "500:TAP:276,443","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+            "500:TAP:276,318","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+            "500:TAP:276,368","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+            "500:TAP:276,418","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+            "350:SHOT:assists.bmp","500:TAP:276,478","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+            "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 0 0 0","500:QUIT",
+        ]),"assists")
+        screenshot(out,"assists")
+        options=json.loads((sd/".crosspoint/klp/assists.json").read_text())
+        assert all(options[key] for key in ("fillAutoZeros","fillAutoMax","fillAutoMatched"))
+        assert not options["nonogramAutoTrivial"]
+        assert state.read_text()!=expected
     print(f"{style}: Home, marking, history, back and saved view passed")
 
 def network_library(binary, out, sd):
@@ -552,13 +569,23 @@ def dense_nonogram(binary, out, sd):
         "350:SHOT:dense-zoom.bmp","500:TAP:309,736","500:WAIT:KLP_SIM_UI 4 0 0 -1",
         "500:SWIPE:350,350,275,350,750","1100:WAIT:KLP_SIM_VIEW -1 3 0 27 30 15",
         "500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS","350:SHOT:tools.bmp",
-        "500:TAP:382,418",f"500:WAIT:{full}",
+        "500:TAP:382,393",f"500:WAIT:{full}",
         "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","600:QUIT"
     ]),"dense")
     for name in ("fit","fulfilled-clues","dense-clues","dense-zoom","tools"):
         screenshot(out,name)
     assert json.loads(saved.read_text())["marks"]=="#"+"."*899
     run(binary,sd,out,";".join(start+[f"500:WAIT:{full}","500:QUIT"]),"reopen")
+    run(binary,sd,out,";".join(start+[
+        f"500:WAIT:{full}","500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS",
+        "500:TAP:276,443","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+        "500:TAP:276,368","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+        "350:SHOT:nonogram-assist.bmp","500:TAP:276,418","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+        "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:QUIT",
+    ]),"nonogram-assist")
+    screenshot(out,"nonogram-assist")
+    options=json.loads((root/"assists.json").read_text())
+    assert options["nonogramAutoTrivial"] and not any(options[key] for key in ("fillAutoZeros","fillAutoMax","fillAutoMatched"))
     print("Dense Nonogram: automatic fit, individual fulfilled clues, undo, clue inspection, zoom/pan, Tools Fit and persistence passed")
 
 def mixed_nonogram(binary, out, sd):

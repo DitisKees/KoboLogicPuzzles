@@ -60,6 +60,35 @@ inline bool feasibleLine(std::string_view line,const Runs& runs) {
   if(line.size()>maxGridSide || !validRuns(runs,static_cast<int>(line.size()))) return false;
   return prefixFits(linePrefixes(line,runs)[runs.size()],static_cast<int>(line.size()));
 }
+// A nonempty result is the only compatible complete pattern, not an
+// overlap hint. Use the same polynomial feasibility tables as clue rendering.
+inline std::string uniqueLine(std::string_view line,const Runs& runs) {
+  const int n=static_cast<int>(line.size()), m=static_cast<int>(runs.size());
+  if(n>maxGridSide || !validRuns(runs,n)) return {};
+  const auto prefix=linePrefixes(line,runs);
+  if(!prefixFits(prefix[m],n)) return {};
+  const auto suffix=linePrefixes(line,runs,true);
+  std::array<int,maxGridSide+1> crossed{};
+  for(int p=1;p<=n;++p) crossed[p]=crossed[p-1]+(line[p-1]=='x');
+  std::string pattern(n,'x');
+  for(int k=0;k<m;++k) {
+    int placement=-1;
+    const int count=runs[k];
+    for(int first=0;first+count<=n;++first) {
+      const int end=first+count;
+      if(crossed[end]!=crossed[first] || !canPrecedeRun(prefix[k],line,first) ||
+         !canPrecedeRun(suffix[m-k-1],line,n-end,true)) continue;
+      if(placement!=-1) return {};
+      placement=first;
+    }
+    if(placement==-1) return {};
+    std::fill_n(pattern.begin()+placement,count,'#');
+  }
+  return pattern;
+}
+struct GridAssists {
+  bool nonogramAutoTrivial=false, fillAutoZeros=false, fillAutoMax=false, fillAutoMatched=false;
+};
 struct LineClues {
   bool complete=false, impossible=false;
   uint32_t fulfilled=0;
@@ -230,6 +259,59 @@ class FillAPix : public GridMarks {
     if(blackRuns(marks)==clues)
       return marks.find('.')==std::string::npos?ClueState::Satisfied:ClueState::Matched;
     return feasibleLine(marks,clues)?ClueState::Open:ClueState::Conflict;
+  }
+  // Deductions only write unknown cells; a whole automatic batch has its own
+  // history snapshot. Undo/redo and checkpoint restoration never invoke it.
+  bool applyAssists(const GridAssists& options) {
+    if(strokeActive()) return false;
+    bool changed=false;
+    if(definition.nonogram()) {
+      if(!options.nonogramAutoTrivial) return false;
+      std::array<bool,maxGridSide*2> pending{};
+      std::fill_n(pending.begin(),height+width,true);
+      for(;;) {
+        const auto it=std::find(pending.begin(),pending.end(),true);
+        if(it==pending.end()) break;
+        const int key=static_cast<int>(it-pending.begin());
+        *it=false;
+        const bool row=key<height;
+        const int index=row?key:key-height;
+        const auto current=line(row,index);
+        if(current.find('.')==std::string::npos) continue;
+        const auto pattern=uniqueLine(current,(row?definition.rowClues:definition.columnClues)[index]);
+        if(pattern.empty()) continue;
+        for(int p=0;p<static_cast<int>(current.size());++p) if(current[p]=='.') {
+          marks[row?index*width+p:p*width+index]=pattern[p]=='#'?Black:White;
+          pending[row?height+p:p]=true;
+          changed=true;
+        }
+      }
+    } else {
+      if(!options.fillAutoZeros && !options.fillAutoMax && !options.fillAutoMatched) return false;
+      auto scan=[&](bool matched) {
+        for(int y=0;y<height;++y) for(int x=0;x<width;++x) {
+          const int target=clue(x,y);
+          if(target<0) continue;
+          const auto c=counts(x,y);
+          if(!c.undecided) continue;
+          const int capacity=(1+(x>0)+(x+1<width))*(1+(y>0)+(y+1<height));
+          Mark mark=Unknown;
+          if(matched) {
+            if(options.fillAutoMatched && target>0 && c.black==target) mark=White;
+          } else if(options.fillAutoZeros && target==0 && !c.black) mark=White;
+          else if(options.fillAutoMax && target==capacity && c.black+c.undecided==capacity) mark=Black;
+          if(mark==Unknown) continue;
+          for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx)
+            if(inBounds(x+dx,y+dy)) {
+              auto& cell=marks[(y+dy)*width+x+dx];
+              if(cell==Unknown){cell=mark;changed=true;}
+            }
+        }
+      };
+      if(options.fillAutoZeros || options.fillAutoMax) scan(false);
+      if(options.fillAutoMatched) scan(true);
+    }
+    return changed && replace(marks);
   }
   bool solved() const {
     if(definition.nonogram()) {

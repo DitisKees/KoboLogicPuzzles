@@ -55,16 +55,30 @@ struct PuzzleLayout {
   }
 };
 struct ToolsLayout {
-  Rect box, close;
+  Rect box, close, settings;
   std::array<Button,6> buttons{};
-  static ToolsLayout make(int w,int h) {
-    const int width=std::min(w-24,440), height=252;
+  static ToolsLayout make(int w,int h,bool gameSettings=false) {
+    const int width=std::min(w-24,440), height=gameSettings?302:252;
     Rect box={(w-width)/2,(h-height)/2,width,height};
-    ToolsLayout result{box,{box.x+12,box.y+height-54,width-24,44},{}};
+    ToolsLayout result{box,{box.x+12,box.y+height-54,width-24,44},{},{}};
+    if(gameSettings) result.settings={box.x+12,box.y+188,width-24,44};
     const int bw=(width-12*2-8)/2;
     for (std::size_t i=0;i<toolActions.size();++i)
       result.buttons[i]={toolActions[i],{box.x+12+static_cast<int>(i%2)*(bw+8),
         box.y+38+static_cast<int>(i/2)*50,bw,44}};
+    return result;
+  }
+};
+
+struct AssistLayout {
+  Rect box, close;
+  std::array<Rect,3> toggles{};
+  int count=0;
+  static AssistLayout make(int w,int h,bool nonogram) {
+    const int count=nonogram?1:3, width=std::min(w-24,440), height=102+50*count;
+    Rect box={(w-width)/2,(h-height)/2,width,height};
+    AssistLayout result{box,{box.x+12,box.y+height-54,width-24,44},{},count};
+    for(int i=0;i<count;++i) result.toggles[i]={box.x+12,box.y+38+i*50,width-24,44};
     return result;
   }
 };

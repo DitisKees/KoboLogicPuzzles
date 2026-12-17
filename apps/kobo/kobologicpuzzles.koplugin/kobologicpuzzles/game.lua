@@ -821,7 +821,9 @@ function Game:onButton(action)
             ok_callback = function()
                 local board = self.board
                 local initial = board.initialMarks and board.initialMarks(board.puzzle) or string.rep(".", #board.cells)
-                self:changed(board:restoreCheckpoint(initial), true)
+                local changes = board:restoreCheckpoint(initial)
+                if board.assists then changes = board:withAssists(changes) end
+                self:changed(changes, true)
             end,
         })
     elseif action == "undo" then

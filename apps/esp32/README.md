@@ -6,7 +6,7 @@ CrossPoint Reader 2.1.0, pinned to commit
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.8.0 adds Link-a-Pix to the existing Fill-a-Pix, Nonogram, Hashi, Slitherlink and Galaxies library,
+on cover-grid home) opens the offline puzzle library. Version 0.9.0 adds optional automatic deductions to the Fill-a-Pix and Nonogram games. The six-game library includes Link-a-Pix, Fill-a-Pix, Nonogram, Hashi, Slitherlink and Galaxies,
 with KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
@@ -108,6 +108,17 @@ is removed. All toolbar buttons remain at least 44 pixels high.
 - **Fill / Cross / Clear / Cycle**: identical mark modes to the KOReader
   board; tap a cell or drag along a row or column. Repeating a fill/cross
   clears the starting mark; the whole drag is one undoable move.
+- **Tools → Game settings** (Nonogram and Fill-a-Pix) provides separate,
+  off-by-default switches: **Auto fill unique lines** completes a Nonogram
+  line only when one compatible arrangement remains; **Auto cross zeros**,
+  **Auto fill full neighborhoods** (including edges/corners), and **Auto cross
+  matched clues** (positive clues only) automate the corresponding Fill-a-Pix
+  deductions. Settings are saved in `assists.json` on the SD card, and apply
+  when enabled, when opening/restarting a board and after committed moves.
+  Deductions never overwrite existing marks or use the stored solution and
+  are undoable separately. Undo/redo and checkpoint restore do not run the
+  assists; reopening or a new move can reapply them. Disabling an option
+  does not erase any marks.
 - **Pan / − / +**: drag in Pan mode to move the viewport at the current
   zoom. Zoom is anchored to the last selected cell if it is visible,
   otherwise the centre of the viewport. New puzzles open at the largest

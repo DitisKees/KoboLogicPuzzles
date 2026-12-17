@@ -64,12 +64,14 @@ function FillAPix.validSolution(puzzle, solution)
         and not solution:find("[^.#]") and matchesClues(puzzle, solution)
 end
 
-function FillAPix:new(puzzle, marks)
+function FillAPix:new(puzzle, marks, assists)
     local board = self:newGrid(puzzle, marks)
     board.clueStates, board.conflicts = {}, 0
     for index, clue in ipairs(puzzle.clues) do
         if clue ~= false then board:updateClue(index, coordinates(board.width, index)) end
     end
+    board.assists = assists
+    board:applyAssists()
     return board
 end
 
@@ -84,6 +86,43 @@ function FillAPix:counts(row, column)
         end
     end
     return filled, undecided
+end
+
+function FillAPix:deduce(stroke)
+    local options = self.assists
+    if not (options.fillAutoZeros or options.fillAutoMax or options.fillAutoMatched) then return end
+    -- Apply absolute clues first; their fills can satisfy other positive clues.
+    local function scan(matched)
+        for index, clue in ipairs(self.puzzle.clues) do
+            if clue ~= false then
+                local row, column = coordinates(self.width, index)
+                local top, bottom, left, right = bounds(self.width, self.height, row, column)
+                local size = (bottom - top + 1) * (right - left + 1)
+                local filled, undecided = self:counts(row, column)
+                local mark
+                if matched then
+                    if options.fillAutoMatched and clue > 0 and filled == clue then mark = "x" end
+                elseif options.fillAutoZeros and clue == 0 and filled == 0 then
+                    mark = "x"
+                elseif options.fillAutoMax and clue == size and filled + undecided == size then
+                    mark = "#"
+                end
+                if mark and undecided > 0 then
+                    stroke.mark = mark
+                    for r = top, bottom do
+                        for c = left, right do
+                            if self:get(r, c) == "." then
+                                self:markCell(r, c, stroke)
+                                stroke.changes[#stroke.changes].after = mark
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if options.fillAutoZeros or options.fillAutoMax then scan(false) end
+    if options.fillAutoMatched then scan(true) end
 end
 
 function FillAPix:updateClue(index, row, column)

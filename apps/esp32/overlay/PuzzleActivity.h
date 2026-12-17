@@ -6,9 +6,10 @@
 
 namespace klp {
 class PuzzleActivity final : public Activity {
-  enum class Dialog { None, Clue, Check, Checkpoint, Restart, Notice, Tools };
+  enum class Dialog { None, Clue, Check, Checkpoint, Restart, Notice, Tools, Settings };
   SavedBoard saved;
   FillAPix puzzle;
+  GridAssists assists;
   std::string basePath;
   bool downloaded=false;
   GridViewport viewport;
@@ -30,6 +31,7 @@ class PuzzleActivity final : public Activity {
   void flush();
   void finishMotion(const PuzzleLayout& layout);
   void changed(bool committed);
+  void commitStroke();
   void followChange(const PuzzleLayout& layout, const FillAPix::Board& before);
   bool buttonEnabled(Action action) const;
   void onAction(Action action, const PuzzleLayout& layout);
