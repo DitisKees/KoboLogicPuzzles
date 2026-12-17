@@ -5,9 +5,9 @@
 #include <cstdlib>
 
 namespace klp {
-inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram" || game=="hashi" || game=="slitherlink" || game=="galaxies";}
-inline const char* gameName(const std::string& game) {return game=="galaxies"?"Galaxies":game=="slitherlink"?"Slitherlink":game=="hashi"?"Hashi":game=="nonogram"?"Nonogram":"Fill-a-Pix";}
-inline constexpr std::array<const char*,5> games={"fill-a-pix","nonogram","hashi","slitherlink","galaxies"};
+inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram" || game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix";}
+inline const char* gameName(const std::string& game) {return game=="link-a-pix"?"Link-a-Pix":game=="galaxies"?"Galaxies":game=="slitherlink"?"Slitherlink":game=="hashi"?"Hashi":game=="nonogram"?"Nonogram":"Fill-a-Pix";}
+inline constexpr std::array<const char*,6> games={"fill-a-pix","nonogram","hashi","slitherlink","galaxies","link-a-pix"};
 inline bool validOrder(const std::string& value) {
   return value=="newest" || value=="oldest" || value=="random" || value=="balanced";
 }
@@ -62,7 +62,7 @@ inline bool normalizeFilter(FilterField field,std::string input,std::string& res
   return result.size()<=512;
 }
 inline bool normalizeGameFilter(const std::string& game,FilterField field,std::string input,std::string& result) {
-  if((game!="hashi" && game!="slitherlink" && game!="galaxies") || (field!=FilterField::Difficulty && field!=FilterField::Solvability))
+  if((game!="hashi" && game!="slitherlink" && game!="galaxies" && game!="link-a-pix") || (field!=FilterField::Difficulty && field!=FilterField::Solvability))
     return normalizeFilter(field,input,result);
   if(input.size()>512) return false;
   input=trim(input);result.clear();
@@ -105,9 +105,9 @@ struct CatalogFilters {
   }
 };
 struct Preferences {
-  CatalogFilters fill,nonogram,hashi,slitherlink,galaxies;
+  CatalogFilters fill,nonogram,hashi,slitherlink,galaxies,linkapix;
   bool hideSolved=false;
-  CatalogFilters& forGame(const std::string& game) {return game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
-  const CatalogFilters& forGame(const std::string& game) const {return game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
+  CatalogFilters& forGame(const std::string& game) {return game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
+  const CatalogFilters& forGame(const std::string& game) const {return game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
 };
 }

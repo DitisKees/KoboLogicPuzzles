@@ -436,7 +436,57 @@ void testGalaxies() {
   CatalogFilters f;f.variant="picture";f.values[2]="hard,expert";f.values[3]="basic_logic,advanced_logic";
   assert(f.valid("galaxies")&&!f.valid("hashi"));f.variant="bad";assert(!f.valid("galaxies"));
 }
+void testLinkAPix() {
+  using namespace klp;
+  LinkGraph g;g.width=5;g.height=3;g.clues.assign(15,0);
+  g.clues[0]=g.clues[3]=4;g.clues[7]=1;g.clues[10]=g.clues[14]=5;
+  assert(g.valid()&&g.neighbor(4,1)==-1&&g.direction(4,5)==-1);
+  auto solution=g.blank();assert(g.appendPath(solution,{0,1,2,3})&&g.appendPath(solution,{10,11,12,13,14}));
+  assert(solution=="2aa8......2aaa8"&&g.validSolution(solution));
+  auto solved=g.analyze(solution);assert(solved.complete&&solved.confirmed==2&&solved.required==2&&solved.ink[7]);
+  assert(g.validMarks("28.............")&&!g.validMarks("28.............",true));
+  assert(!g.validMarks("2..............")&&!g.validMarks("x..............")&&!g.validMarks(".99............"));
+  assert(!g.validMarks(".....28........")); // reciprocal, but not anchored to a clue
+  assert(!g.validMarks("2828...........",true));
+  LinkGraph invalid=g;invalid.clues[14]=4;assert(!invalid.valid());
+  auto state=g.analyze("2828...........");assert(state.valid&&state.paths.size()==2);
+  LinkStroke stroke(g);assert(stroke.begin(state,1)&&stroke.extend(state,"2828...........",2));
+  assert(stroke.complete()&&stroke.marks(state,"2828...........")=="2aa8...........");
+  auto joined=stroke.marks(state,"2828...........");
+  state=g.analyze(joined);assert(state.confirmed==1);
+  assert(stroke.begin(state,0)&&stroke.extend(state,joined,1)); // shorten from a completed end
+  auto shortened=stroke.marks(state,joined);assert(shortened==".2a8..........."&&g.validMarks(shortened));
+  state=g.analyze(shortened);assert(stroke.begin(state,1)&&stroke.extend(state,shortened,0));
+  assert(stroke.marks(state,shortened)==joined);
+  state=g.analyze(joined);assert(stroke.begin(state,10)&&stroke.extend(state,joined,12));
+  auto partial=stroke.marks(state,joined);assert(partial=="2aa8......2a8.."&&g.validMarks(partial));
+  state=g.analyze(partial);assert(stroke.begin(state,12)&&stroke.extend(state,partial,14));
+  assert(stroke.marks(state,partial)==solution&&stroke.complete());
+  assert(g.firstError(partial,solution)==-1);
+  state=g.analyze("....x..........");assert(stroke.begin(state,3)&&!stroke.extend(state,"....x..........",4));
+  assert(std::string(stroke.feedback)=="That cell is marked white");
+  state=g.analyze(g.blank());assert(stroke.begin(state,0)&&stroke.extend(state,g.blank(),5)); // valid bent prefix
+  assert(g.firstError(stroke.marks(state,g.blank()),solution)==0);
+  assert(stroke.extend(state,g.blank(),7)&&std::string(stroke.feedback)=="Choose an equal number");
+  LinkGraph corner;corner.width=2;corner.height=2;corner.clues={3,0,0,3};
+  auto bent=corner.blank();assert(corner.valid()&&corner.appendPath(bent,{0,1,3})&&corner.validSolution(bent)&&bent=="2c.1");
+  LinkGraph single;single.width=single.height=1;single.clues={1};assert(single.valid()&&single.analyze(".").complete);
+  LinkGraph restored;assert(restored.restore(5,3,g.compact())&&restored.clues==g.clues&&!restored.restore(5,3,g.compact()+"x"));
+  LinkGraph big;big.width=big.height=50;big.clues.assign(2500,2);std::string full;
+  for(int i=0;i<1250;++i)full+="28";
+  assert(big.valid()&&big.validSolution(full)&&restored.restore(50,50,big.compact()));
+  EdgeBoard<LinkGraph> board(g,joined);assert(board.replace(solution)&&board.state.complete&&board.undo()&&board.marks==joined&&board.redo());
+  FillDefinition d;d.game="link-a-pix";d.width=5;d.height=3;d.link=g;d.id=d.key="link-a-pix-"+std::string(64,'a');d.solution=solution;
+  assert(d.valid()&&identityMatches(d.id,d.key,d.game)&&blankMarks(d)==g.blank());
+  SavedBoard local{d,"http://localhost",g.blank(),"","",false,false,false};
+  assert(local.valid()&&applyPull(local,{partial,std::string(32,'a'),false,true})&&local.marks==partial);
+  assert(!applyPull(local,{"2..............",std::string(32,'b'),false,true}));
+  CatalogFilters f;f.values[2]="hard,expert";f.values[3]="basic_logic,advanced_logic";assert(f.valid("link-a-pix"));
+  const auto compact=PuzzleLayout::make(552,768,false);
+  assert(compact.hit({275,736})==Action::Pan&&compact.hit({352,736})==Action::Undo);
+}
 int main() {
+  testLinkAPix();
   testGalaxies();
   testLargeLoop();
   testLibrary();
@@ -466,5 +516,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, save/restore, geometry, OTA manifest tests passed\n";
 }

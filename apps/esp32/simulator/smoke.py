@@ -940,6 +940,117 @@ def phase_seven(binary, out, sd):
         http.shutdown();http.server_close()
     print("Galaxies: picture filter, center wall prevention, region completion, touch, picture overview, sync, queue and restore passed")
 
+def phase_eight(binary, out, sd):
+    """Link-a-Pix mask codec, path joining, touch, completed picture and cross-device sync."""
+    out.mkdir(parents=True)
+    root=sd/".crosspoint/klp";root.mkdir(parents=True)
+    (sd/".crosspoint/settings.json").write_text(json.dumps({"uiTheme":1,"pluginsEnabled":0}))
+    ids=["link-a-pix-"+f"{i:064x}" for i in range(1,4)]
+    keys={ident:ident for ident in ids}
+    def definition(ident):
+        return {"id":ident,"progressKey":keys[ident],"game":"link-a-pix","schemaVersion":1,"title":"Links picture",
+                "width":5,"height":3,"clues":[{"cell":i,"length":n} for i,n in ((0,4),(3,4),(7,1),(10,5),(14,5))],
+                "solution":[[0,1,2,3],[10,11,12,13,14]],"picture":"####...#..#####",
+                "metadata":{"source":"pictures","sourceName":"Pictures","difficulty":"hard","solvability":"basic_logic"}}
+    def progress(ident,marks,revision,completed=False):
+        return {"puzzleId":ident,"schemaVersion":1,"marks":marks,"completed":completed,"revision":f"{revision:032x}"}
+    remote={ids[0]:progress(ids[0],"28.............",1),ids[2]:progress(ids[2],"....x.....2a8..",2)}
+    counts={"upload":0,"queue":0};errors=[]
+    filters={"widthFilter":"5","heightFilter":"3","difficultyFilter":"hard","solvabilityFilter":"basic_logic","sourceFilter":"pictures","order":"oldest"}
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*_): pass
+        def respond(self,obj,status=200):
+            raw=json.dumps(obj).encode();self.send_response(status);self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(raw)));self.end_headers();self.wfile.write(raw)
+        def do_GET(self):
+            path=urlparse(self.path)
+            if path.path=="/api/v2/puzzles":
+                q=parse_qs(path.query)
+                if q.get("game")!=["link-a-pix"]:return self.respond({"puzzles":[],"nextBeforeId":None})
+                expected={k:[v] for k,v in filters.items()}
+                if any(q.get(k)!=v for k,v in expected.items()) or "tilingFilter" in q or "variant" in q:errors.append(f"Link filters: {q}")
+                return self.respond({"puzzles":[dict(definition(ids[0]),status="started")],"nextBeforeId":None})
+            if path.path=="/api/v2/progress":
+                return self.respond({"boards":[{"puzzleId":i,"progressKey":keys[i],"revision":p["revision"]} for i,p in remote.items()]})
+            if path.path.startswith("/api/v2/puzzles/"):return self.respond(definition(path.path.rsplit("/",1)[1]))
+            return self.respond({},404)
+        def do_POST(self):
+            data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path=="/api/v2/puzzles/metadata":
+                return self.respond({"records":{i:{"status":"changed","fingerprint":"c"*64,"metadata":{"difficulty":"expert","solvability":"advanced_logic"}} for i in data["versions"]}})
+            if self.path=="/api/v2/offline-queue":
+                counts["queue"]+=1
+                if any(data.get(k)!=v for k,v in dict(filters,game="link-a-pix").items()):errors.append(f"Link queue filters: {data}")
+                if ids[0] not in data["excludedPuzzleIds"]:errors.append("Started link not excluded")
+                return self.respond({"puzzles":[definition(ids[1])],"remaining":0})
+            b=data["boards"][0];ident=b["puzzleId"]
+            if self.path=="/api/v2/progress/read":
+                return self.respond({"boards":[{"puzzleId":ident,"progressKey":keys[ident],"progress":remote.get(ident)}]})
+            if self.path=="/api/v2/progress":
+                counts["upload"]+=1
+                if b["marks"]!="2aa8.x....2aaa8" or b["baseRevision"]!=remote[ident]["revision"] or not b["completed"]:errors.append(f"Link upload: {b}")
+                remote[ident]=progress(ident,b["marks"],3,True)
+                return self.respond({"boards":[{"puzzleId":ident,"progressKey":keys[ident],"revision":remote[ident]["revision"],"status":"saved"}]})
+            return self.respond({},404)
+    http=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+    Thread(target=http.serve_forever,daemon=True).start()
+    try:
+        (root/"server.json").write_text(json.dumps({"version":1,"origin":f"http://127.0.0.1:{http.server_port}","token":""}))
+        (root/"preferences.json").write_text(json.dumps({"version":1,"hideSolved":False,
+            "fill-a-pix":{"order":"newest","queue":0},"nonogram":{"order":"newest","queue":0},"hashi":{"order":"newest","queue":0},
+            "slitherlink":{"order":"newest","queue":0},"galaxies":{"order":"newest","queue":0},"link-a-pix":dict(filters,queue=1)}))
+        log=run(binary,sd,out,"0:WAIT:KLP_SIM_HOME list;350:QUIT","home")
+        hx,hy=map(int,re.search(HOME,log).groups()[1:3])
+        start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}"]
+        def sequence(name,actions):
+            run(binary,sd,out,";".join(start+actions+["600:QUIT"]),name)
+            assert not errors,errors
+        def marks_wait(m,count,completed,delay=500):
+            return f"{delay}:WAIT:KLP_SIM_LINK {re.escape(m)} {count} {completed}"
+        sequence("play",[
+            "500:WAIT:KLP_SIM_LIBRARY 0 0 0 0","500:TAP:276,50","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0",
+            "500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0","500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0",
+            "500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0","500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0",
+            "500:TAP:150,142","750:WAIT:KLP_SIM_LIBRARY 1 0 1 0","500:TAP:276,209","750:WAIT:KLP_SIM_LIBRARY 2 1 1 0",
+            "500:TAP:276,261",marks_wait("28.............",0,0),"350:SHOT:started.bmp",
+            "500:TAP:340,305","500:WAIT:KLP_SIM_LINK_UI 0 3 0 0",
+            "500:TAP:276,305",marks_wait("2828...........",0,0),"350:SHOT:two-partial-paths.bmp",
+            "500:TAP:212,305",marks_wait("2aa8...........",1,0),"350:SHOT:joined.bmp",
+            "500:SWIPE:148,305,212,305,750",marks_wait(".2a8...........",0,0,1400),
+            "500:TAP:352,736",marks_wait("2aa8...........",1,0),
+            "500:TAP:121,736","500:WAIT:KLP_SIM_LINK_UI 1 -1 0 0",
+            "500:TAP:148,305",marks_wait("2aa8...........",1,0),"350:SHOT:blocked-white.bmp",
+            "500:TAP:148,369",marks_wait("2aa8.x.........",1,0),
+            "500:TAP:43,736","500:WAIT:KLP_SIM_LINK_UI 0 -1 0 0",
+            "500:SWIPE:148,433,276,433,750",marks_wait("2aa8.x....2a8..",1,0,1400),
+            "500:TAP:404,433",marks_wait("2aa8.x....2aaa8",2,1),"350:SHOT:completed.bmp",
+            "500:TAP:507,736","500:WAIT:KLP_SIM_LINK_UI 0 -1 1 0",
+            "500:TAP:400,30","500:WAIT:KLP_SIM_LINK_UI 0 -1 1 1","350:SHOT:picture.bmp",
+            "500:TAP:276,369","500:WAIT:KLP_SIM_LINK_UI 0 -1 1 0",
+            "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 1 0",
+        ])
+        for name in ("started","two-partial-paths","joined","blocked-white","completed","picture"):screenshot(out,name)
+        saved=root/(ids[0]+".json")
+        assert json.loads(saved.read_text())["marks"]=="2aa8.x....2aaa8"
+        assert json.loads(saved.read_text())["completed"]
+        sequence("sync",[
+            "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,209","500:WAIT:KLP_SIM_LIBRARY 2 1 0 0",
+            "500:TAP:276,326","750:WAIT:KLP_SIM_LIBRARY 2 1 0 0","500:TAP:85,50",
+            "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,718","750:WAIT:KLP_SIM_LIBRARY 0 2 0 0",
+        ])
+        assert counts=={"upload":1,"queue":1},counts
+        record=json.loads(saved.read_text())
+        assert not record["dirty"] and record["revision"]==f"{3:032x}" and record["namedDifficulty"]=="expert"
+        assert json.loads((root/(ids[1]+".json")).read_text())["marks"]=="..............."
+        sequence("restore",[
+            "500:WAIT:KLP_SIM_LIBRARY 0 2 0 0","500:TAP:445,50","500:WAIT:KLP_SIM_LIBRARY 3 2 0 0",
+            "500:TAP:276,391","750:WAIT:KLP_SIM_LIBRARY 3 3 0 0",
+        ])
+        assert json.loads((root/(ids[2]+".json")).read_text())["marks"]=="....x.....2a8.."
+    finally:
+        http.shutdown();http.server_close()
+    print("Link-a-Pix: path joining, backtracking, undo, white marking, swipe, picture overview, sync, queue and restore passed")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -956,5 +1067,6 @@ def main():
         phase_five(binary, artifacts / "phase5", Path(temp) / "phase5")
         phase_six(binary, artifacts / "phase6", Path(temp) / "phase6")
         phase_seven(binary, artifacts / "phase7", Path(temp) / "phase7")
+        phase_eight(binary, artifacts / "phase8", Path(temp) / "phase8")
 if __name__ == "__main__":
     main()
