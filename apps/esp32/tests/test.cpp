@@ -586,7 +586,56 @@ void testLinkAPix() {
   const auto compact=PuzzleLayout::make(552,768,false);
   assert(compact.hit({275,736})==Action::Pan&&compact.hit({352,736})==Action::Undo);
 }
+void testShading() {
+  using namespace klp;
+  ShadeGrid n{3,2,ShadeKind::Nurikabe,{1,0,1,0,0,0}};
+  assert(n.valid()&&n.blank()=="x.x..."&&n.validMarks("x#x###",true));
+  assert(!n.validMarks("x#x##.",true)&&!n.validMarks("##x###")&&!n.validMarks("xxxxx#",true));
+  assert(n.analyze("xxx...").conflicts>0);
+  ShadeGrid islands{4,2,ShadeKind::Nurikabe,{1,0,0,0,0,0,0,0}};
+  assert(islands.valid()&&!islands.validMarks("x#######",true)); // 2x2 pool
+  assert(n.analyze("x#x.##").conflicts==0);
+  ShadeGrid t{3,2,ShadeKind::Tapa,{-1,-1,-1,-1,3,-1}};
+  assert(t.valid()&&t.validMarks("###...",true)&&t.validMarks("###x.x",true));
+  assert(!t.validMarks("##..#.")&&!t.validMarks("#.#...",true));
+  assert(t.analyze("#x#x.x").conflicts>0);
+  assert(ShadeGrid::runs(0b10000001)==2&&ShadeGrid::runs(0b01010101)==1111&&ShadeGrid::runs(255)==8);
+  ShadeGrid wrongT=t;wrongT.clues[4]=13;assert(!wrongT.valid());
+  ShadeGrid h{3,2,ShadeKind::Heyawake,{2,1001,2002,2,1001,2002}};
+  assert(h.valid()&&h.validMarks("#....#",true)&&h.validMarks("#xxxx#",true));
+  assert(!h.validMarks("#.#...",true)&&!h.validMarks("##....",true)); // three-room run / adjacent black
+  assert(h.analyze("xxx...").conflicts>0);
+  ShadeGrid invalid=h;invalid.clues[4]=1002;assert(!invalid.valid());
+  invalid=h;invalid.clues[4]=2002;assert(!invalid.valid()); // nonrectangular room
+  for(const auto& item:std::array<std::pair<std::string,ShadeGrid>,3>{{{"nurikabe",n},{"tapa",t},{"heyawake",h}}}) {
+    FillDefinition d;d.game=item.first;d.width=3;d.height=2;d.shade=item.second;
+    d.id=d.key=d.game+"-"+std::string(64,'a');
+    d.solution=d.game=="nurikabe"?"x#x###":d.game=="tapa"?"###x.x":"#xxxx#";
+    assert(d.valid()&&identityMatches(d.id,d.key,d.game)&&supportedGame(d.game));
+    FillAPix board(d);assert(FillAPix::apiMarks(board.marks)==blankMarks(d));
+    if(d.game!="heyawake") {
+      const int i=d.game=="nurikabe"?0:4;const Cell locked{i%3,i/3};
+      assert(!board.beginStroke(locked,InputMode::Fill)&&!board.set(locked.x,locked.y,Mark::Black));
+      assert(board.beginStroke({1,0},InputMode::Fill));board.extendStroke({2,0});board.finishStroke();
+      if(d.game=="nurikabe")assert(board.marks[2]==Mark::White);
+      assert(board.undo()&&board.redo());
+    }
+    FillAPix::Board marks;
+    assert(FillAPix::parseApiMarks(d.solution,6,marks));
+    board.replace(marks);assert(board.solved());
+    assert(board.replace(board.blank())&&!board.solved()&&board.undo()&&board.solved());
+    SavedBoard saved{d,"http://localhost",blankMarks(d),"","",false,false,false};
+    assert(saved.valid()&&applyPull(saved,{d.solution,std::string(32,'a'),true,true})&&saved.valid());
+    assert(!applyPull(saved,{"......",std::string(32,'b'),true,true}));
+    CatalogFilters f;f.values[2]="easy,hard";f.values[3]="basic_logic";assert(f.valid(d.game));
+    if(d.game!="nurikabe") {assert(f.value(0,d.game)=="2-12");f.values[0]="13";assert(!f.valid(d.game));}
+  }
+  ShadeGrid large{50,50,ShadeKind::Nurikabe,std::vector<int>(2500,0)};
+  large.clues[0]=2499;std::string answer(2500,'x');answer.back()='#';
+  assert(large.valid()&&large.validMarks(answer,true));
+}
 int main() {
+  testShading();
   testLinkAPix();
   testGalaxies();
   testLargeLoop();
@@ -618,5 +667,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, save/restore, geometry, OTA manifest tests passed\n";
 }

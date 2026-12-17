@@ -331,9 +331,9 @@ void PuzzleActivity::onTap(Point p,const PuzzleLayout& layout) {
 }
 void PuzzleActivity::onDialogTap(Point p) {
   if (dialog==Dialog::Tools) {
-    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true);
+    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),!puzzle.definition.shading());
     if (m.close.contains(p)) dialog=Dialog::None;
-    if (m.settings.contains(p)) {dialog=Dialog::Settings;return;}
+    if (!puzzle.definition.shading() && m.settings.contains(p)) {dialog=Dialog::Settings;return;}
     for (const auto& b:m.buttons) if (b.box.contains(p) && buttonEnabled(b.action)) {
       dialog=Dialog::None;
       onAction(b.action,PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight()));
@@ -537,7 +537,56 @@ void PuzzleActivity::renderNonogramClues(const GridView& v,const PuzzleLayout& l
     if(state.impossible) renderer.fillRect(cell.x+2,v.bounds.y-3,v.cell-4,2);
   }
 }
+void PuzzleActivity::renderShading(const GridView& v) {
+  const auto& g=puzzle.definition.shade;
+  const auto a=g.analyze(FillAPix::apiMarks(puzzle.marks));
+  for(int y=v.firstY;y<v.firstY+v.rows;++y)for(int x=v.firstX;x<v.firstX+v.columns;++x) {
+    int i=y*g.width+x;auto r=v.cellRect({x,y});const auto mark=puzzle.marks[i];
+    const bool black=mark==Mark::Black;
+    if(black)renderer.fillRect(r.x+2,r.y+2,r.w-3,r.h-3);
+    const bool label=g.kind==ShadeKind::Nurikabe?g.clues[i]>0:g.kind==ShadeKind::Tapa?g.clues[i]>=0:g.roomLabel(i)&&g.roomClue(i)>=0;
+    if(label) {
+      int n=g.kind==ShadeKind::Heyawake?g.roomClue(i):g.clues[i];
+      if(g.kind==ShadeKind::Tapa&&n>=10) {
+        const auto digits=std::to_string(n);
+        const int rows=digits.size()>2?2:1,columns=2;
+        const int w=(r.w-4)/columns,h=(r.h-4)/rows;
+        for(size_t k=0;k<digits.size();++k) {
+          const int offset=(digits.size()==3&&k==2)?w/2:0;
+          nonogramNumber(renderer,{r.x+2+static_cast<int>(k%2)*w+offset,r.y+2+static_cast<int>(k/2)*h,w,h},digits[k]-'0',false,clueTypography(renderer,w-2,h-2,1));
+        }
+      } else {
+        const int digits=static_cast<int>(std::to_string(n).size());
+        // At tiny zoom, use the same scaled reader font as Nonogram clues.
+        if(!black)nonogramNumber(renderer,r,n,a.state[i]==ShadeState::Matched,clueTypography(renderer,r.w-4,r.h-4,digits));
+        else if(r.w>=4*digits+3)clueDigit(renderer,r,n,false);
+      }
+      if(g.kind==ShadeKind::Tapa&&n>=10&&a.state[i]==ShadeState::Matched)renderer.fillRect(r.x+3,r.y+r.h-4,r.w-6,1);
+      if(g.kind==ShadeKind::Heyawake&&mark==Mark::White)renderer.fillRect(r.x+4,r.y+4,2,2);
+      if(g.kind==ShadeKind::Heyawake&&black&&a.state[i]==ShadeState::Matched)renderer.fillRect(r.x+3,r.y+r.h-4,r.w-6,1,false);
+    } else if(mark==Mark::White) {
+      auto c=r.center();int radius=std::max(2,r.w/9);
+      renderer.fillRect(c.x-radius/2,c.y-radius/2,radius,radius);
+    }
+    if(a.state[i]==ShadeState::Conflict||checkTarget==i)errorFrame(renderer,r,1);
+  }
+  // Draw rectangular room boundaries independently of normal grid lines,
+  // including when a room continues outside the visible viewport.
+  for(int y=v.firstY;y<v.firstY+v.rows;++y)for(int x=v.firstX;x<v.firstX+v.columns;++x) {
+    int i=y*g.width+x;auto r=v.cellRect({x,y});
+    bool hey=g.kind==ShadeKind::Heyawake;
+    bool left=hey&&(x==0||g.room(i)!=g.room(i-1));
+    bool top=hey&&(y==0||g.room(i)!=g.room(i-g.width));
+    if(left||x==v.firstX)renderer.fillRect(r.x,r.y,left?3:1,r.h+1);
+    else renderer.fillRectDither(r.x,r.y,1,r.h+1,Color::DarkGray);
+    if(top||y==v.firstY)renderer.fillRect(r.x,r.y,r.w+1,top?3:1);
+    else renderer.fillRectDither(r.x,r.y,r.w+1,1,Color::DarkGray);
+    if(x==v.firstX+v.columns-1)renderer.fillRect(r.x+r.w-1,r.y,hey&&(x+1==g.width||g.room(i)!=g.room(i+1))?3:1,r.h+1);
+    if(y==v.firstY+v.rows-1)renderer.fillRect(r.x,r.y+r.h-1,r.w+1,hey&&(y+1==g.height||g.room(i)!=g.room(i+g.width))?3:1);
+  }
+}
 void PuzzleActivity::renderGrid(const GridView& v) {
+  if(puzzle.definition.shading()){renderShading(v);return;}
   for (int y=v.firstY;y<v.firstY+v.rows;++y) for (int x=v.firstX;x<v.firstX+v.columns;++x) {
     const auto r=v.cellRect({x,y});
     const auto mark=puzzle.at({x,y});
@@ -588,12 +637,12 @@ void PuzzleActivity::renderOverview(const GridView& v,const GridView& detail) {
 }
 void PuzzleActivity::renderDialog() {
   if (dialog==Dialog::Tools) {
-    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true);
+    const auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),!puzzle.definition.shading());
     renderer.fillRect(m.box.x,m.box.y,m.box.w,m.box.h,false);
     renderer.drawRect(m.box.x,m.box.y,m.box.w,m.box.h,2);
     text(renderer,{m.box.x+12,m.box.y+4,m.box.w-24,30},"Puzzle tools",true,UI_10_FONT_ID,true);
     for (const auto& b:m.buttons) button(renderer,b.box,label(b.action,overview),false,buttonEnabled(b.action));
-    button(renderer,m.settings,"Game settings");
+    if(!puzzle.definition.shading())button(renderer,m.settings,"Game settings");
     button(renderer,m.close,"Close");
 #ifdef SIMULATOR
     LOG_INF("KLP","KLP_SIM_TOOLS");
@@ -648,6 +697,35 @@ void PuzzleActivity::renderDialog() {
         button(renderer,m.buttons[2],"Close");
         break;
       }
+      if(puzzle.definition.shading()) {
+        const auto& g=puzzle.definition.shade;
+        int i=selected.y*g.width+selected.x;
+        line(12,gameName(puzzle.definition.game),true);
+        if(g.kind==ShadeKind::Nurikabe) {
+          line(46,"Number = island area.");
+          line(74,"Each white island has one clue.");
+          line(102,"Black sea: connected, no 2x2.");
+        } else if(g.kind==ShadeKind::Tapa) {
+          line(46,"Numbers are runs of black neighbours.");
+          line(74,"Runs must be separated by white.");
+          line(102,"One connected black area, no 2x2.");
+        } else {
+          line(46,"Room number = black cell count.");
+          line(74,"Black cells cannot touch by an edge.");
+          line(102,"White cells connect; no straight");
+          line(130,"white run through three rooms.");
+        }
+        if(g.kind==ShadeKind::Tapa&&g.locked(i)) {auto value=std::to_string(g.clues[i]);std::string runs="Clue: ";for(char c:value){runs+=c;runs+=' ';}line(148,runs.c_str());}
+        else if(g.kind==ShadeKind::Heyawake) {
+          int count=0;for(int j=0;j<g.size();++j)if(g.room(j)==g.room(i)&&puzzle.marks[j]==Mark::Black)++count;
+          auto value="Room: "+std::to_string(count)+" filled"+(g.roomClue(i)<0?std::string(" (no clue)"):" / "+std::to_string(g.roomClue(i)));
+          line(170,value.c_str());
+        } else if(g.kind==ShadeKind::Nurikabe&&g.locked(i)) {
+          auto value="Island clue: "+std::to_string(g.clues[i]);line(148,value.c_str());
+        }
+        button(renderer,m.buttons[2],"Close");
+        break;
+      }
       const auto c=puzzle.counts(selected.x,selected.y);
       if(puzzle.clue(selected.x,selected.y)<0)
         std::snprintf(buffer,sizeof(buffer),"No clue - row %d, column %d",selected.y+1,selected.x+1);
@@ -663,12 +741,12 @@ void PuzzleActivity::renderDialog() {
     case Dialog::Check: {
       const auto result=puzzle.check();
       line(14,"Check puzzle",true);
-      if (puzzle.solved()) line(48,"All clues are satisfied.");
+      if (puzzle.solved()) line(48,"All rules are satisfied.");
       else if(!puzzle.hasSolution()) {
-        std::snprintf(buffer,sizeof(buffer),"%d conflicting, %d clues open",result.conflicts,result.unfinished);
+        std::snprintf(buffer,sizeof(buffer),puzzle.definition.shading()?"%d conflicts, %d undecided":"%d conflicting, %d clues open",result.conflicts,result.unfinished);
         line(48,buffer); line(82,"No solution available to compare.");
       } else {
-        std::snprintf(buffer,sizeof(buffer),"%d incorrect marks, %d clues open",result.errors,result.unfinished);
+        std::snprintf(buffer,sizeof(buffer),puzzle.definition.shading()?"%d incorrect marks, %d undecided":"%d incorrect marks, %d clues open",result.errors,result.unfinished);
         line(48,buffer);
         line(82,result.errors ? "Show the first incorrect mark." : "No mistakes so far.");
         if (result.firstError!=-1) button(renderer,m.buttons[1],"Show error");
@@ -719,7 +797,7 @@ void PuzzleActivity::render(RenderLock&&) {
   else if (puzzle.solved()) std::snprintf(status,sizeof(status),"Solved!");
   else if (checkTarget!=-1) std::snprintf(status,sizeof(status),"Error at row %d, column %d",checkTarget/puzzle.width+1,checkTarget%puzzle.width+1);
   else if (overview) std::snprintf(status,sizeof(status),"Tap overview to jump to a location");
-  else if (check.conflicts) std::snprintf(status,sizeof(status),"%d conflicting clues - Check",check.conflicts);
+  else if (check.conflicts) std::snprintf(status,sizeof(status),puzzle.definition.shading()?"%d conflicting cells - Check":"%d conflicting clues - Check",check.conflicts);
   else std::snprintf(status,sizeof(status),"Rows %d-%d of %d | Columns %d-%d of %d",
         detail.firstY+1,detail.firstY+detail.rows,puzzle.height,
         detail.firstX+1,detail.firstX+detail.columns,puzzle.width);
@@ -739,6 +817,7 @@ void PuzzleActivity::render(RenderLock&&) {
           detail.columns,detail.rows,detail.cell,detail.bounds.x,detail.bounds.y);
   LOG_INF("KLP","KLP_SIM_UI %u %u %u %d",static_cast<unsigned>(mode),static_cast<unsigned>(overview),
           static_cast<unsigned>(dialog),checkTarget);
+  if(puzzle.definition.shading()) LOG_INF("KLP","KLP_SIM_SHADE %s %s %u",puzzle.definition.game.c_str(),FillAPix::apiMarks(puzzle.marks).c_str(),static_cast<unsigned>(puzzle.solved()));
   if(puzzle.definition.nonogram()) {
     const auto r=puzzle.lineClues(true,selected.y),c=puzzle.lineClues(false,selected.x);
     LOG_INF("KLP","KLP_SIM_CLUES %d %u %u %u %d %u %u %u",selected.y,

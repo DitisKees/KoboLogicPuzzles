@@ -44,6 +44,7 @@ class PuzzleActivity final : public Activity {
   Rect boardArea(const PuzzleLayout& layout,bool inOverview=false) const;
   void renderNonogramClues(const GridView& view,const PuzzleLayout& layout);
   void renderGrid(const GridView& view);
+  void renderShading(const GridView& view);
   void renderOverview(const GridView& view, const GridView& detail);
   void renderDialog();
  public:

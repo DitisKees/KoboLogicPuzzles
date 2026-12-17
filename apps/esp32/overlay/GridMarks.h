@@ -38,11 +38,14 @@ class GridMarks {
   using Board = std::vector<Mark>;
   const std::size_t historyCapacity;
   Board marks;
+  Board initial;
+  std::vector<uint8_t> locked;
   explicit GridMarks(int w=10, int h=10)
       : width(w), height(h), cells(w*h),
         historyCapacity(std::max<std::size_t>(2, std::min<std::size_t>(101, 12000 / cells))),
-        marks(cells), history(historyCapacity, marks) {}
-  Board blank() const { return Board(cells); }
+        marks(cells), initial(cells), locked(cells), history(historyCapacity, marks) {}
+  Board blank() const { return initial; }
+  void lockCell(int i,Mark mark) {locked[i]=1;initial[i]=mark;marks[i]=mark;snapshot(0)[i]=mark;}
 
  private:
   std::vector<Board> history;
@@ -68,7 +71,9 @@ class GridMarks {
   }
   bool apply(Cell c, Mark mark) {
     if (!inBounds(c.x, c.y)) return false;
-    auto& previous = marks[c.y * width + c.x];
+    const int i=c.y*width+c.x;
+    if(locked[i])return false;
+    auto& previous = marks[i];
     if (previous == mark) return false;
     previous = mark;
     return true;
@@ -83,6 +88,7 @@ class GridMarks {
   void load(const Board& next) {
     if (next.size()!=marks.size()) return;
     marks = next;
+    for(int i=0;i<cells;++i)if(locked[i])marks[i]=initial[i];
     head = cursor = 0;
     count = 1;
     snapshot(0) = marks;
@@ -92,6 +98,7 @@ class GridMarks {
     if (next.size()!=marks.size()) return false;
     if (stroke.active) cancelStroke();
     marks = next;
+    for(int i=0;i<cells;++i)if(locked[i])marks[i]=initial[i];
     return record();
   }
   bool set(int x, int y, Mark mark) {
@@ -99,7 +106,7 @@ class GridMarks {
     return record();
   }
   bool beginStroke(Cell c, InputMode mode) {
-    if (stroke.active || mode == InputMode::Pan || !inBounds(c.x, c.y)) return false;
+    if (stroke.active || mode == InputMode::Pan || !inBounds(c.x, c.y) || locked[c.y*width+c.x]) return false;
     Mark mark = markFor(mode, at(c));
     if (mark == at(c)) mark = Mark::Unknown;
     stroke = {true, c, c, mark, 0};
