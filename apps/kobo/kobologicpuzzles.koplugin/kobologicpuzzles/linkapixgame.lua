@@ -253,6 +253,7 @@ function LinkGame:onButton(action)
             text = "Clear all paths and white marks?",
             ok_text = "Restart",
             ok_callback = function()
+                if not self:canPlay() then return end
                 self:changed(self.board:restoreCheckpoint(self.board.initialMarks(self.board.puzzle)), true)
             end,
         })

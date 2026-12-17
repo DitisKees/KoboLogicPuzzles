@@ -530,12 +530,14 @@ function Game:showCheckpoint()
         buttons = {
             {{ text = checkpoint and "Replace checkpoint" or "Save checkpoint", callback = function()
                 UIManager:close(dialog)
+                if not self:canPlay() then return end
                 local ok, err = self.store:saveCheckpoint(self.board)
                 UIManager:show(InfoMessage:new{ text = ok and "Checkpoint saved."
                     or ("Could not save the checkpoint.\n" .. tostring(err)) })
             end }},
             {{ text = "Restore checkpoint", enabled = checkpoint ~= nil, callback = function()
                 UIManager:close(dialog)
+                if not self:canPlay() then return end
                 self:changed(self.board:restoreCheckpoint(checkpoint), true)
             end }},
             {{ text = "Cancel", callback = function() UIManager:close(dialog) end }},
@@ -626,6 +628,25 @@ function Game:save()
         UIManager:show(InfoMessage:new{ text = "Progress could not be saved.\n" .. tostring(err) })
     end
     return ok
+end
+
+-- Reuse the same gesture finalization and save path as closing the board.
+-- Suppress solved/save dialogs while flushing; the caller reports the result.
+function Game:flushForBattery()
+    local suspended = self.suspended
+    self.suspended = true
+    self:cancelAutosave()
+    self:finishCycleTap()
+    self:finishMotion()
+    self.touchStart = nil
+    local saved = self:save()
+    self.suspended = suspended
+    if not suspended and not Device.screen_saver_mode then
+        self.frame = nil
+        self:requestRefresh("ui")
+    end
+    if not saved then self:scheduleAutosave() end
+    return saved
 end
 
 function Game:changed(changes, refreshAll)
@@ -819,10 +840,11 @@ function Game:onButton(action)
             text = "Clear all marks on this board?",
             ok_text = "Restart",
             ok_callback = function()
+                if not self:canPlay() then return end
                 local board = self.board
                 local initial = board.initialMarks and board.initialMarks(board.puzzle) or string.rep(".", #board.cells)
                 local changes = board:restoreCheckpoint(initial)
-                if board.assists then changes = board:withAssists(changes) end
+                if board.assists then changes = board:withAssists(changes, true) end
                 self:changed(changes, true)
             end,
         })
@@ -860,8 +882,24 @@ function Game:selectCell(row, column)
     if not self.suspended then self:requestRefresh() end
 end
 
-function Game:onGesture(gesture)
+function Game:canPlay()
+    return not self.batteryCheck or self.batteryCheck(true)
+end
+
+function Game:guardGesture(gesture)
     if self.suspended or Device.screen_saver_mode then return true end
+    if not self.batteryCheck then return false end
+    local library = self.buttons and self.buttons.library
+    local leaving = gesture.ges == "tap" and gesture.pos and library
+        and contains(library, gesture.pos.x, gesture.pos.y)
+    if self.batteryCheck(not leaving, true) then return false end
+    -- Do not trap the player on the board when the battery is critical.
+    if leaving then self:onClose() end
+    return true
+end
+
+function Game:onGesture(gesture)
+    if self:guardGesture(gesture) then return true end
     return InputContainer.onGesture(self, gesture)
 end
 

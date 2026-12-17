@@ -216,6 +216,22 @@ function Home:onFocusMove(args)
     return handled
 end
 
+function Home:onSuspend()
+    if self.onBatterySuspend then self.onBatterySuspend() end
+end
+
+function Home:onResume()
+    if self.onBatteryResume then self.onBatteryResume() end
+end
+
+Home.onOutOfScreenSaver = Home.onResume
+
+function Home:onCharging()
+    if self.onBatteryPowerChange then self.onBatteryPowerChange() end
+end
+
+Home.onNotCharging = Home.onCharging
+
 function Home:onClose()
     UIManager:close(self, "ui")
     return true

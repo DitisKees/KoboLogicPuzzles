@@ -100,7 +100,7 @@ void testGridAssists() {
   }
   FillDefinition nonogram;nonogram.game="nonogram";nonogram.width=nonogram.height=2;
   nonogram.rowClues={{1},{1}};nonogram.columnClues={{1},{1}};
-  FillAPix n(nonogram);GridAssists options;options.nonogramAutoTrivial=true;
+  FillAPix n(nonogram);GridAssists options;options.nonogramAutoTrivial=NonogramAssistMode::EveryMove;
   assert(!n.applyAssists(options));
   assert(n.set(0,0,Mark::White) && n.applyAssists(options));
   assert(FillAPix::apiMarks(n.marks)=="x##x" && n.solved());
@@ -112,7 +112,25 @@ void testGridAssists() {
   assert(!n.applyAssists({}));
   FillDefinition tight; tight.game="nonogram";tight.width=3;tight.height=2;
   tight.rowClues={{1,1},{1}};tight.columnClues={{1},{1},{1}};
-  FillAPix t(tight);assert(t.applyAssists(options) && FillAPix::apiMarks(t.marks)=="#x#x#x");
+  FillAPix t(tight);assert(t.applyAssists(options,true) && FillAPix::apiMarks(t.marks)=="#x#x#x");
+  GridAssists start;start.nonogramAutoTrivial=NonogramAssistMode::AtStart;
+  FillAPix startOnly(tight);
+  assert(!startOnly.applyAssists(start) && startOnly.marks==startOnly.blank());
+  assert(startOnly.applyAssists(start,true) && FillAPix::apiMarks(startOnly.marks)=="#x#x#x");
+  assert(startOnly.undo() && startOnly.marks==startOnly.blank());
+  assert(!startOnly.applyAssists(start));
+  assert(startOnly.redo() && startOnly.solved());
+  assert(startOnly.replace(startOnly.blank()) && startOnly.applyAssists(start,true));
+  FillAPix noAssist(tight);
+  assert(!noAssist.applyAssists({},true) && noAssist.marks==noAssist.blank());
+  FillAPix startThenMove(nonogram);
+  assert(!startThenMove.applyAssists(start,true));
+  assert(startThenMove.set(0,0,Mark::White) && !startThenMove.applyAssists(start));
+  assert(FillAPix::apiMarks(startThenMove.marks)=="x...");
+  assert(startThenMove.applyAssists(options) && startThenMove.solved());
+  for(auto mode:{NonogramAssistMode::Off,NonogramAssistMode::AtStart,NonogramAssistMode::EveryMove})
+    assert(parseNonogramAssistMode(nonogramAssistModeName(mode))==mode);
+  assert(parseNonogramAssistMode("invalid")==NonogramAssistMode::Off);
 
   auto definition=[](int w,int h,int index,char clue) {
     FillDefinition d;d.width=w;d.height=h;d.clues.assign(w*h,'.');d.clues[index]=clue;
@@ -150,10 +168,9 @@ void testGridAssists() {
 
   const auto tools=ToolsLayout::make(552,768,true);
   assert(tools.settings.h>=44 && !tools.close.contains(tools.settings.center()));
-  const auto dialog=AssistLayout::make(552,768,false);
+  const auto dialog=AssistLayout::make(552,768);
   assert(dialog.count==3);
   for(auto toggle:dialog.toggles) assert(toggle.h>=44 && !dialog.close.contains(toggle.center()));
-  assert(AssistLayout::make(552,768,true).count==1);
 }
 void testView() {
   using namespace klp;

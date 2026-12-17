@@ -338,6 +338,7 @@ function LoopGame:onButton(action)
             text = "Clear all marks on this board?",
             ok_text = "Restart",
             ok_callback = function()
+                if not self:canPlay() then return end
                 self:changed(self.board:restoreCheckpoint(string.rep(".", #self.board.state)), true)
             end,
         })

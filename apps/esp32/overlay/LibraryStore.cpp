@@ -65,13 +65,17 @@ bool loadGridAssists(GridAssists& out) {
   if(!Storage.exists(path.c_str())) {out={};return true;}
   std::string raw;JsonDocument doc;
   if(!read(path,1024,raw) || deserializeJson(doc,raw) || doc["version"]!=1) return false;
-  out={doc["nonogramAutoTrivial"].as<bool>(),doc["fillAutoZeros"].as<bool>(),
+  const JsonVariantConst mode=doc["nonogramAutoTrivial"];
+  // Older releases stored a boolean; true meant continuous assistance.
+  const auto nonogram=mode.is<bool>() && mode.as<bool>()?NonogramAssistMode::EveryMove:
+      parseNonogramAssistMode(str(mode));
+  out={nonogram,doc["fillAutoZeros"].as<bool>(),
        doc["fillAutoMax"].as<bool>(),doc["fillAutoMatched"].as<bool>()};
   return true;
 }
 bool saveGridAssists(const GridAssists& options) {
   JsonDocument doc;doc["version"]=1;
-  doc["nonogramAutoTrivial"]=options.nonogramAutoTrivial;
+  doc["nonogramAutoTrivial"]=nonogramAssistModeName(options.nonogramAutoTrivial);
   doc["fillAutoZeros"]=options.fillAutoZeros;
   doc["fillAutoMax"]=options.fillAutoMax;
   doc["fillAutoMatched"]=options.fillAutoMatched;

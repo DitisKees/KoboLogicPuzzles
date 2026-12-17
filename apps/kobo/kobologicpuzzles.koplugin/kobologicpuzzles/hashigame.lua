@@ -244,7 +244,7 @@ function HashiGame:editEdge(first, second, mode)
 end
 
 function HashiGame:onGesture(gesture)
-    if self.suspended or Device.screen_saver_mode then return true end
+    if self:guardGesture(gesture) then return true end
     local kind = gesture.ges
     if kind == "touch" then
         self.touchStart = self.touchStart == nil and not self.motion and gesture.pos or false
@@ -342,6 +342,7 @@ function HashiGame:onButton(action)
             text = "Clear all bridges and marks on this board?",
             ok_text = "Restart",
             ok_callback = function()
+                if not self:canPlay() then return end
                 self:selectIsland(nil)
                 self:changed(self.board:restart(), true)
             end,

@@ -6,7 +6,7 @@ CrossPoint Reader 2.1.0, pinned to commit
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.9.0 adds optional automatic deductions to the Fill-a-Pix and Nonogram games. The six-game library includes Link-a-Pix, Fill-a-Pix, Nonogram, Hashi, Slitherlink and Galaxies,
+on cover-grid home) opens the offline puzzle library. Version 0.9.1 adds three modes for Nonogram automatic deductions while retaining the Fill-a-Pix assists. The six-game library includes Link-a-Pix, Fill-a-Pix, Nonogram, Hashi, Slitherlink and Galaxies,
 with KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
@@ -108,17 +108,21 @@ is removed. All toolbar buttons remain at least 44 pixels high.
 - **Fill / Cross / Clear / Cycle**: identical mark modes to the KOReader
   board; tap a cell or drag along a row or column. Repeating a fill/cross
   clears the starting mark; the whole drag is one undoable move.
-- **Tools → Game settings** (Nonogram and Fill-a-Pix) provides separate,
-  off-by-default switches: **Auto fill unique lines** completes a Nonogram
-  line only when one compatible arrangement remains; **Auto cross zeros**,
-  **Auto fill full neighborhoods** (including edges/corners), and **Auto cross
-  matched clues** (positive clues only) automate the corresponding Fill-a-Pix
-  deductions. Settings are saved in `assists.json` on the SD card, and apply
-  when enabled, when opening/restarting a board and after committed moves.
+- **Tools → Game settings → Auto fill trivial lines** (Nonogram)
+  offers **Off** (default), **At puzzle start** (new or restarted puzzle),
+  and **After every move** (also at the start and after each committed
+  move). A line is completed only when one compatible arrangement remains.
+  Reopening a started board does not run the start pass. On a fresh board,
+  choosing an enabled mode before the first move applies it immediately.
+  The previous enabled setting migrates to After every move.
+- **Tools → Game settings** (Fill-a-Pix) retains the three independent,
+  off-by-default switches: **Auto cross zeros**, **Auto fill full neighborhoods**
+  (including edges/corners), and **Auto cross matched clues** (positive clues
+  only). They apply when enabled, when opening/restarting a board and after
+  committed moves. Both games save settings in `assists.json` on the SD card.
   Deductions never overwrite existing marks or use the stored solution and
   are undoable separately. Undo/redo and checkpoint restore do not run the
-  assists; reopening or a new move can reapply them. Disabling an option
-  does not erase any marks.
+  assists. Disabling an option does not erase any marks.
 - **Pan / − / +**: drag in Pan mode to move the viewport at the current
   zoom. Zoom is anchored to the last selected cell if it is visible,
   otherwise the centre of the viewport. New puzzles open at the largest

@@ -1,3 +1,4 @@
+local Board = require("kobologicpuzzles/board")
 local Display = require("kobologicpuzzles/displayprofile")
 local Puzzle = require("kobologicpuzzles/puzzle")
 local Viewport = require("kobologicpuzzles/viewport")
@@ -30,7 +31,7 @@ local function read(path)
     local contents = file:read("*all")
     file:close()
     local ok, record = pcall(JSON.decode, contents)
-    if ok and type(record) == "table" and record.format == 1 then return record end
+    if ok and type(record) == "table" and record.format == 1 then return record, contents end
 end
 
 local function readPuzzle(path, id)
@@ -52,15 +53,14 @@ local function replace(source, path)
     return ok, err
 end
 
-local function write(path, record, keepPrevious)
-    local ok, contents = pcall(JSON.encode, record)
-    if not ok then return nil, contents end
+local function writeContents(path, contents, keepPrevious, fullSync)
     local temporary = path .. ".tmp"
     local file, err = io.open(temporary, "wb")
     if not file then return nil, err end
+    local ok
     ok, err = file:write(contents)
     if ok then ok, err = file:flush() end
-    if ok then ok, err = ffiutil.fsyncOpenedFile(file) end
+    if ok then ok, err = ffiutil.fsyncOpenedFile(file, fullSync) end
     local closed, closeError = file:close()
     if ok and closed then
         -- Keep the previous save in place until the new contents have been flushed.
@@ -74,12 +74,78 @@ local function write(path, record, keepPrevious)
     return nil, err or closeError or "Unable to save local data."
 end
 
+local function write(path, record, keepPrevious)
+    local ok, contents = pcall(JSON.encode, record)
+    if not ok then return nil, contents end
+    return writeContents(path, contents, keepPrevious)
+end
+
+-- Keep independent, flushed copies of the latest settings/credential. Write
+-- the mirror first so a successful commit cannot leave an older backup behind.
+-- The primary is authoritative while valid; the mirror protects a missing or
+-- damaged primary. Older versions only staged a .tmp file, so consider that too.
+local function mirror(path, contents)
+    local _, saved = read(path .. ".bak")
+    if saved == contents then return true end
+    return writeContents(path .. ".bak", contents, false, true)
+end
+
+local function saveDurable(path, record)
+    local ok, contents = pcall(JSON.encode, record)
+    if not ok then return nil, contents end
+    local mirrored, err = writeContents(path .. ".bak", contents, false, true)
+    if not mirrored then return nil, err end
+    return writeContents(path, contents, false, true)
+end
+
+local function loadDurable(path, validate)
+    local found = false
+    for _, suffix in ipairs({ "", ".bak", ".tmp", ".bak.tmp" }) do
+        local candidate = path .. suffix
+        found = found or lfs.attributes(candidate, "mode") ~= nil
+        local record, contents = read(candidate)
+        if record and (not validate or validate(record)) then
+            local repaired = true
+            if suffix == ".tmp" then
+                -- Do not truncate the only recoverable staging file.
+                repaired = replace(candidate, path)
+            elseif suffix ~= "" then
+                repaired = writeContents(path, contents, false, true)
+            end
+            if not repaired then return record, "recovered", true end
+            local mirrored = mirror(path, contents)
+            if mirrored then
+                -- A staged write left by an interrupted transaction is not
+                -- newer than a valid committed primary. Remove it only once
+                -- both committed copies are available.
+                for _, staging in ipairs({ path .. ".tmp", path .. ".bak.tmp" }) do
+                    if lfs.attributes(staging, "mode") then os.remove(staging) end
+                end
+            end
+            return record, suffix ~= "" and "recovered" or nil, false, not mirrored
+        end
+    end
+    return nil, found and "unreadable" or nil
+end
+
+local function validCredential(record)
+    -- A cleared token is a committed tombstone, not a missing file. This
+    -- prevents recovering a previously deleted token from a backup.
+    if record.cleared == true then return record.origin == nil and record.token == nil end
+    return type(record.origin) == "string" and record.origin:match("^https://") ~= nil
+        and type(record.token) == "string" and #record.token == 64 and record.token:match("^%x+$") ~= nil
+end
+
 function Store.open(root)
     if lfs.attributes(root, "mode") ~= "directory" then
         local ok, err = lfs.mkdir(root)
         if not ok then return nil, err end
     end
-    local settings = read(root .. "/settings.json") or { format = 1 }
+    local settings, settingsRecovery, settingsBlocked, settingsBackupFailed = loadDurable(root .. "/settings.json")
+    local credential, credentialRecovery, credentialBlocked, credentialBackupFailed =
+        loadDurable(root .. "/server-credential.json", validCredential)
+    local settingsMissing = not settings
+    settings = settings or { format = 1 }
     if type(settings.server) ~= "string" then settings.server = "" end
     if type(settings.removedPuzzles) ~= "table" then settings.removedPuzzles = {} end
     if not Store.validAutosaveMinutes(settings.autosaveMinutes) then
@@ -96,10 +162,12 @@ function Store.open(root)
         settings.slitherlinkEndpoints = "off"
     end
     settings.nonogramNumbers = settings.nonogramNumbers == true
-    for _, key in ipairs({ "nonogramAutoTrivial", "fillAutoZeros", "fillAutoMax", "fillAutoMatched" }) do
+    settings.nonogramAutoTrivial = Board.trivialLineMode(settings.nonogramAutoTrivial)
+    for _, key in ipairs({ "fillAutoZeros", "fillAutoMax", "fillAutoMatched" }) do
         settings[key] = settings[key] == true
     end
     settings.hideSolved = settings.hideSolved == true
+    settings.batteryProtection = settings.batteryProtection ~= false
     if settings.titleLanguage ~= "original" and not Puzzle.validTitleLanguage(settings.titleLanguage) then
         settings.titleLanguage = "en"
     end
@@ -112,7 +180,8 @@ function Store.open(root)
         or clueLimit ~= math.floor(clueLimit) then
         settings.clueLimit = Viewport.defaultClueLimit
     end
-    local self = setmetatable({ root = root, records = {}, settings = settings, fallbacks = {}, unreadable = {} }, Store)
+    local self = setmetatable({ root = root, records = {}, settings = settings, fallbacks = {}, unreadable = {},
+        credential = credential, settingsBlocked = settingsBlocked, credentialBlocked = credentialBlocked }, Store)
     local ids = {}
     for name in lfs.dir(root) do
         local id = Puzzle.fileId(name:match("^(.*)%.bak$") or name:match("^(.*)%.tmp$") or name)
@@ -138,35 +207,59 @@ function Store.open(root)
             self.skipped = (self.skipped or 0) + 1
         end
     end
+    local recovery = {}
+    if settingsRecovery == "recovered" then
+        recovery[#recovery + 1] = "Puzzle settings were recovered after an interrupted or damaged save."
+    elseif settingsRecovery == "unreadable" or settingsMissing and (next(self.records) or self:serverCredential()) then
+        recovery[#recovery + 1] = "Puzzle settings could not be recovered. Defaults are being used; your downloaded puzzles are separate."
+    end
+    if credentialRecovery == "recovered" and self:serverCredential() then
+        recovery[#recovery + 1] = "The stored API token was recovered."
+    elseif credentialRecovery == "unreadable" then
+        recovery[#recovery + 1] = "The stored API token could not be recovered. You may need to enter it again."
+    end
+    if self.settings.server == "" and self:serverCredential() then
+        recovery[#recovery + 1] = "An API token is still stored. Confirm the original server URL in Settings to use it."
+    end
+    if settingsBlocked or credentialBlocked then
+        recovery[#recovery + 1] = "Recovered data could not be repaired on disk. Affected settings cannot be changed until the storage is writable; restart KOReader after checking it."
+    elseif settingsBackupFailed or credentialBackupFailed then
+        recovery[#recovery + 1] = "Could not refresh a settings backup. Check free space and storage."
+    end
+    if #recovery > 0 then self.recoveryNotice = table.concat(recovery, "\n\n") end
     return self
 end
 
 -- Credentials are separate from settings, puzzle records and their backups.
 function Store:serverCredential()
-    local credential = read(self.root .. "/server-credential.json")
-    return type(credential) == "table" and credential or nil
+    return self.credential and not self.credential.cleared and self.credential or nil
 end
 
 function Store:saveServerCredential(origin, token)
-    return write(self.root .. "/server-credential.json", { format = 1, origin = origin, token = token })
+    if self.credentialBlocked then return nil, "The recovered API token could not be repaired on disk. Restart KOReader after checking storage." end
+    local credential = { format = 1, origin = origin, token = token }
+    if not validCredential(credential) then return nil, "Invalid API credential." end
+    local ok, err = saveDurable(self.root .. "/server-credential.json", credential)
+    if ok then self.credential = credential end
+    return ok, err
 end
 
 function Store:clearServerCredential()
-    local path = self.root .. "/server-credential.json"
-    if lfs.attributes(path, "mode") then
-        local ok = os.remove(path)
-        if not ok then return nil, "Could not remove the stored API token." end
-    end
-    if lfs.attributes(path .. ".tmp", "mode") then
-        local ok = os.remove(path .. ".tmp")
-        if not ok then return nil, "Could not remove the temporary API token." end
-    end
-    return true
+    if self.credentialBlocked then return nil, "The recovered API token could not be repaired on disk. Restart KOReader after checking storage." end
+    -- Persist the cleared state in both copies rather than leaving a
+    -- recoverable copy of a token the user explicitly removed.
+    local cleared = { format = 1, cleared = true }
+    local ok, err = saveDurable(self.root .. "/server-credential.json", cleared)
+    if ok then self.credential = cleared end
+    return ok, err
 end
 
 function Store:updateSettings(patch)
     if patch.displayProfile ~= nil and Display.normalize(patch.displayProfile) ~= patch.displayProfile then
         return nil, "Invalid display profile."
+    end
+    if patch.nonogramAutoTrivial ~= nil and Board.trivialLineMode(patch.nonogramAutoTrivial) ~= patch.nonogramAutoTrivial then
+        return nil, "Invalid trivial-line mode."
     end
     local settings = copy(self.settings)
     local changed = false
@@ -177,7 +270,8 @@ function Store:updateSettings(patch)
         end
     end
     if not changed then return true end
-    local ok, err = write(self.root .. "/settings.json", settings)
+    if self.settingsBlocked then return nil, "Recovered settings could not be repaired on disk. Restart KOReader after checking storage." end
+    local ok, err = saveDurable(self.root .. "/settings.json", settings)
     if ok then self.settings = settings end
     return ok, err
 end

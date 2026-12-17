@@ -2058,6 +2058,19 @@ local function testGameUI()
     assert(plugin.store:serverCredential().token == token)
     assert(not io.open(plugin.store.root .. "/server-token.txt", "rb"))
     UI:close(UI:getTopmostVisibleWidget())
+    -- Re-entering the same HTTPS origin after settings loss preserves
+    -- its separate credential. A different origin must still clear it.
+    assert(plugin.store:updateSettings({ server = "" }))
+    homeButton(plugin, "settings").callback()
+    settingsButton(UI:getTopmostVisibleWidget(), "Home server URL").callback()
+    for widget in UI:topdown_widgets_iter() do
+        if widget.title == "Home server URL" then
+            assert(widget:getInputText() == "https://puzzles.example.test")
+            break
+        end
+    end
+    enterValue("Home server URL", "https://puzzles.example.test/subpath")
+    assert(plugin.store:serverCredential().token == token)
     homeButton(plugin, "settings").callback()
     settingsButton(UI:getTopmostVisibleWidget(), "Home server URL").callback()
     enterValue("Home server URL", "https://other.example.test")
@@ -2092,9 +2105,22 @@ local function testGameUI()
     assert(settings.buttons[4][1].text:find("Off", 1, true))
     settings.buttons[4][1].callback()
     assert(assert(Store.open(plugin.store.root)).settings.nonogramNumbers)
-    settingsButton(UI:getTopmostVisibleWidget(), "Auto fill unique lines").callback()
-    assert(assert(Store.open(plugin.store.root)).settings.nonogramAutoTrivial)
-    settingsButton(UI:getTopmostVisibleWidget(), "Auto fill unique lines").callback()
+    local legacyRoot = home .. "/legacy-trivial-lines"
+    assert(Store.open(legacyRoot))
+    for _, legacy in ipairs({ true, false }) do
+        local file = assert(io.open(legacyRoot .. "/settings.json", "wb"))
+        assert(file:write(require("json").encode({ format = 1, nonogramAutoTrivial = legacy })))
+        assert(file:close())
+        assert(assert(Store.open(legacyRoot)).settings.nonogramAutoTrivial == (legacy and "every_move" or "off"))
+    end
+    for _, mode in ipairs({
+        {"At puzzle start", "start"}, {"After every move", "every_move"}, {"Off", "off"},
+    }) do
+        settingsButton(UI:getTopmostVisibleWidget(), "Auto fill trivial lines").callback()
+        assert(UI:getTopmostVisibleWidget().title == "Auto fill trivial lines")
+        settingsButton(UI:getTopmostVisibleWidget(), mode[1]).callback()
+        assert(assert(Store.open(plugin.store.root)).settings.nonogramAutoTrivial == mode[2])
+    end
     UI:close(UI:getTopmostVisibleWidget())
     plugin:gameSettings("fill-a-pix")
     for _, option in ipairs({
@@ -3822,6 +3848,7 @@ end
 testBoard()
 dofile(arg[0]:match("^(.*[/\\])") .. "assists.lua")
 testSaveRecovery()
+assert(loadfile(arg[0]:match("^(.*[/\\])") .. "settings-recovery.lua"))(home)
 testSync()
 testMetadataUriLimit()
 testConditionalMetadata()
@@ -3858,6 +3885,9 @@ testGalaxiesVariantFilter()
 testGalaxies()
 testExtraCollections()
 testHomeUI()
+local batteryTests = arg[0]:match("^(.*[/\\])")
+dofile(batteryTests .. "battery-policy.lua")
+assert(loadfile(batteryTests .. "battery-ui.lua"))(pluginRoot, home, smallPuzzle, hashiSquare)
 -- Compare placement redraws on KOReader's real blitbuffer at the Aura H2O resolution.
 do
     local BB = require("ffi/blitbuffer")

@@ -203,7 +203,12 @@ def one_theme(binary, out, sd, theme, style):
     if state.read_text()!=expected:
         raise RuntimeError("Saved state changed across a read-only restart")
     if style == "list":
-        # The Fill-a-Pix switches are real touch controls and survive reopening.
+        # Load the legacy boolean setting while toggling Fill-a-Pix assists.
+        # The new mode must survive an unrelated settings write.
+        (sd/".crosspoint/klp/assists.json").write_text(json.dumps({
+            "version":1,"nonogramAutoTrivial":True,
+            "fillAutoZeros":False,"fillAutoMax":False,"fillAutoMatched":False,
+        }))
         run(binary,sd,out,";".join([
             open_puzzle,f"500:WAIT:{expected_view}",
             "500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS",
@@ -217,7 +222,7 @@ def one_theme(binary, out, sd, theme, style):
         screenshot(out,"assists")
         options=json.loads((sd/".crosspoint/klp/assists.json").read_text())
         assert all(options[key] for key in ("fillAutoZeros","fillAutoMax","fillAutoMatched"))
-        assert not options["nonogramAutoTrivial"]
+        assert options["nonogramAutoTrivial"]=="every_move"
         assert state.read_text()!=expected
     print(f"{style}: Home, marking, history, back and saved view passed")
 
@@ -580,12 +585,24 @@ def dense_nonogram(binary, out, sd):
         f"500:WAIT:{full}","500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS",
         "500:TAP:276,443","500:WAIT:KLP_SIM_UI 0 0 7 -1",
         "500:TAP:276,368","500:WAIT:KLP_SIM_UI 0 0 7 -1",
-        "350:SHOT:nonogram-assist.bmp","500:TAP:276,418","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+        "350:SHOT:nonogram-assist.bmp","500:TAP:276,478","500:WAIT:KLP_SIM_UI 0 0 0 -1",
         "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:QUIT",
     ]),"nonogram-assist")
     screenshot(out,"nonogram-assist")
     options=json.loads((root/"assists.json").read_text())
-    assert options["nonogramAutoTrivial"] and not any(options[key] for key in ("fillAutoZeros","fillAutoMax","fillAutoMatched"))
+    assert options["nonogramAutoTrivial"]=="start" and not any(options[key] for key in ("fillAutoZeros","fillAutoMax","fillAutoMatched"))
+    assert json.loads(saved.read_text())["marks"]=="#"+"."*899
+    # Reopen the already-started puzzle and choose each of the other modes.
+    for y,mode in ((418,"every_move"),(318,"off")):
+        run(binary,sd,out,";".join(start+[
+            f"500:WAIT:{full}","500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS",
+            "500:TAP:276,443","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+            f"500:TAP:276,{y}","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+            "500:TAP:276,478","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+            "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:QUIT",
+        ]),"nonogram-assist-"+mode)
+        assert json.loads((root/"assists.json").read_text())["nonogramAutoTrivial"]==mode
+        assert json.loads(saved.read_text())["marks"]=="#"+"."*899
     print("Dense Nonogram: automatic fit, individual fulfilled clues, undo, clue inspection, zoom/pan, Tools Fit and persistence passed")
 
 def mixed_nonogram(binary, out, sd):
