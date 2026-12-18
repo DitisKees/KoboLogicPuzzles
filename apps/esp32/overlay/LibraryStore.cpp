@@ -70,7 +70,7 @@ bool loadGridAssists(GridAssists& out) {
   const auto nonogram=mode.is<bool>() && mode.as<bool>()?NonogramAssistMode::EveryMove:
       parseNonogramAssistMode(str(mode));
   out={nonogram,doc["fillAutoZeros"].as<bool>(),
-       doc["fillAutoMax"].as<bool>(),doc["fillAutoMatched"].as<bool>()};
+       doc["fillAutoMax"].as<bool>(),doc["fillAutoMatched"].as<bool>(),doc["nonogramNumbers"].as<bool>()};
   return true;
 }
 bool saveGridAssists(const GridAssists& options) {
@@ -78,19 +78,22 @@ bool saveGridAssists(const GridAssists& options) {
   doc["nonogramAutoTrivial"]=nonogramAssistModeName(options.nonogramAutoTrivial);
   doc["fillAutoZeros"]=options.fillAutoZeros;
   doc["fillAutoMax"]=options.fillAutoMax;
-  doc["fillAutoMatched"]=options.fillAutoMatched;
+  doc["fillAutoMatched"]=options.fillAutoMatched;doc["nonogramNumbers"]=options.nonogramNumbers;
   std::string raw;serializeJson(doc,raw);
   return atomicWrite(std::string(libraryDir)+"/assists.json",raw);
 }
 bool loadPreferences(Preferences& out) {
   if(!Storage.exists(preferencesPath)) {out={};return true;}
   std::string raw;JsonDocument doc;
-  if(!read(preferencesPath,8192,raw) || deserializeJson(doc,raw) || doc["version"]!=1 ||
+  if(!read(preferencesPath,65536,raw) || deserializeJson(doc,raw) || doc["version"]!=1 ||
       !doc["hideSolved"].is<bool>()) return false;
   Preferences next;next.hideSolved=doc["hideSolved"].as<bool>();
+  if(!doc["titleLanguage"].isNull())next.titleLanguage=str(doc["titleLanguage"]);
+  next.lastPlayed=str(doc["lastPlayed"]);
+  if(!validTitleLanguage(next.titleLanguage)||(!next.lastPlayed.empty()&&!safeId(next.lastPlayed)))return false;
   for(const std::string game:games) {
     auto entry=doc[game];auto& filters=next.forGame(game);
-    if((game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix" || shadingGame(game) || objectGame(game) || cellLoopGame(game) || regionGame(game)) && entry.isNull()) continue; // phase 4 migration
+    if((game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix" || shadingGame(game) || objectGame(game) || cellLoopGame(game) || regionGame(game) || triangleGame(game)) && entry.isNull()) continue; // phase 4 migration
     if(!entry.is<JsonObjectConst>() || !entry["queue"].is<int>()) return false;
     filters.order=str(entry["order"]);filters.queue=entry["queue"].as<int>();if(game=="galaxies") filters.variant=str(entry["variant"]);
     for(size_t i=0;i<filterNames.size();++i) filters.values[i]=str(entry[filterName(game,i)]);
@@ -99,7 +102,9 @@ bool loadPreferences(Preferences& out) {
   out=std::move(next);return true;
 }
 bool savePreferences(const Preferences& prefs) {
+  if(!validTitleLanguage(prefs.titleLanguage)||(!prefs.lastPlayed.empty()&&!safeId(prefs.lastPlayed)))return false;
   JsonDocument doc;doc["version"]=1;doc["hideSolved"]=prefs.hideSolved;
+  doc["titleLanguage"]=prefs.titleLanguage;doc["lastPlayed"]=prefs.lastPlayed;
   for(const std::string game:games) {
     const auto& f=prefs.forGame(game);
     if(!f.valid(game)) return false;
@@ -130,18 +135,34 @@ void encodeRuns(JsonArray array,const std::vector<Runs>& lines) {
 bool loadBoard(const std::string& id,SavedBoard& out) {
   if(!safeId(id)) return false;
   std::string raw; JsonDocument doc;
-  if(!read(boardPath(id)+".json",gameOfId(id)=="slitherlink"?maxLoopRecordBytes:gameOfId(id)=="galaxies"?maxGalaxyRecordBytes:gameOfId(id)=="link-a-pix"?maxLinkRecordBytes:gameOfId(id)=="shikaku"?maxRegionRecordBytes:16000,raw) || deserializeJson(doc,raw) || doc["version"]!=1) return false;
+  if(!read(boardPath(id)+".json",gameOfId(id)=="slitherlink"?maxLoopRecordBytes:gameOfId(id)=="galaxies"?maxGalaxyRecordBytes:gameOfId(id)=="link-a-pix"?maxLinkRecordBytes:gameOfId(id)=="shikaku"?maxRegionRecordBytes:20000,raw) || deserializeJson(doc,raw) || doc["version"]!=1) return false;
   SavedBoard b; auto& d=b.definition;
   d.id=str(doc["id"]); d.key=str(doc["key"]); d.title=str(doc["title"]); d.source=str(doc["source"]);
   d.width=doc["width"].as<int>(); d.height=doc["height"].as<int>();
   d.clues=str(doc["clues"]); d.solution=str(doc["solution"]);
   d.originalTitle=str(doc["originalTitle"]);d.metadataFingerprint=str(doc["metadataFingerprint"]);
+  d.titlesCached=doc["titlesCached"].as<bool>();
+  if(d.titlesCached) {
+    auto translations=doc["titleTranslations"].as<JsonObjectConst>();
+    if(translations.size()>8)return false;
+    for(auto item:translations) {
+      std::string lang=item.key().c_str(),value=str(item.value());
+      if(!validTitleLanguage(lang)||lang=="original"||value.empty()||value.size()>240)return false;
+      d.titleTranslations.emplace_back(std::move(lang),std::move(value));
+    }
+  }
   d.difficultyQuarter=doc["difficultyQuarter"].as<int>();d.solvability=doc["solvability"].as<int>();
 
   // Phase 3 records had no game tag. Preserve their original format.
   if(!doc["game"].isNull()) d.game=str(doc["game"]);
-  d.namedDifficulty=str(doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions())?"namedDifficulty":"hashiDifficulty"]);d.namedSolvability=str(doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions())?"namedSolvability":"hashiSolvability"]);
+  d.namedDifficulty=str(doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedDifficulty":"hashiDifficulty"]);d.namedSolvability=str(doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedSolvability":"hashiSolvability"]);
   if(!validDimensions(d.width,d.height)) return false;
+  if(d.shakashaka()) {
+    auto& g=d.triangles;g.width=d.width;g.height=d.height;
+    auto values=doc["triangleClues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
+    for(auto c:values){if(!c.is<int>())return false;g.clues.push_back(c.as<int>());}
+    if(!g.valid())return false;
+  }
   if(d.regions()) {
     auto& g=d.region;g.width=d.width;g.height=d.height;g.fillomino=d.game=="fillomino";
     auto values=doc["regionClues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
@@ -189,8 +210,11 @@ bool saveBoard(const SavedBoard& b) {
   doc["version"]=1; doc["id"]=d.id; doc["key"]=d.key; doc["title"]=d.title; doc["source"]=d.source;
   doc["width"]=d.width; doc["height"]=d.height; doc["clues"]=d.clues; doc["solution"]=d.solution;
   doc["game"]=d.game;doc["originalTitle"]=d.originalTitle;doc["metadataFingerprint"]=d.metadataFingerprint;
+  doc["titlesCached"]=d.titlesCached;
+  if(d.titlesCached){auto translations=doc["titleTranslations"].to<JsonObject>();for(const auto& entry:d.titleTranslations)translations[entry.first]=entry.second;}
   doc["difficultyQuarter"]=d.difficultyQuarter;doc["solvability"]=d.solvability;
   if(d.slitherlink()) {doc["loopTiling"]=d.loopTiling;doc["loopDifficulty"]=d.loopDifficulty;doc["loopGraph"]=d.loop.compact();}
+  if(d.shakashaka()){auto v=doc["triangleClues"].to<JsonArray>();for(int c:d.triangles.clues)v.add(c);}
   if(d.regions()){auto v=doc["regionClues"].to<JsonArray>();for(int c:d.region.clues)v.add(c);}
   if(d.cellLoops()){auto v=doc["cellLoopClues"].to<JsonArray>();for(int c:d.cellLoop.clues)v.add(c);}
   if(d.objects()) {
@@ -201,7 +225,7 @@ bool saveBoard(const SavedBoard& b) {
   if(d.shading()) {auto values=doc["shadeClues"].to<JsonArray>();for(int c:d.shade.clues)values.add(c);}
   if(d.linkapix()) doc["linkClues"]=d.link.compact();
   if(d.galaxies()) {doc["galaxyPicture"]=d.galaxy.picture;doc["galaxyCenters"]=d.galaxy.compact();}
-  if(d.hashi() || d.galaxies() || d.linkapix() || d.shading() || d.objects() || d.cellLoops() || d.regions()) {doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions())?"namedDifficulty":"hashiDifficulty"]=d.namedDifficulty;doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions())?"namedSolvability":"hashiSolvability"]=d.namedSolvability;}
+  if(d.hashi() || d.galaxies() || d.linkapix() || d.shading() || d.objects() || d.cellLoops() || d.regions() || d.shakashaka()) {doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedDifficulty":"hashiDifficulty"]=d.namedDifficulty;doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedSolvability":"hashiSolvability"]=d.namedSolvability;}
   if(d.nonogram()) {
     encodeRuns(doc["rowClues"].to<JsonArray>(),d.rowClues);
     encodeRuns(doc["columnClues"].to<JsonArray>(),d.columnClues);
@@ -209,9 +233,9 @@ bool saveBoard(const SavedBoard& b) {
   doc["origin"]=b.origin; doc["marks"]=b.marks; doc["revision"]=b.revision;
   doc["conflictRevision"]=b.conflictRevision; doc["dirty"]=b.dirty; doc["conflict"]=b.conflict; doc["completed"]=b.completed;
   std::string raw; serializeJson(doc,raw);
-  return raw.size()<=(d.slitherlink()?maxLoopRecordBytes:d.galaxies()?maxGalaxyRecordBytes:d.linkapix()?maxLinkRecordBytes:d.game=="shikaku"?maxRegionRecordBytes:16000) && atomicWrite(boardPath(d.id)+".json",raw);
+  return raw.size()<=(d.slitherlink()?maxLoopRecordBytes:d.galaxies()?maxGalaxyRecordBytes:d.linkapix()?maxLinkRecordBytes:d.game=="shikaku"?maxRegionRecordBytes:20000) && atomicWrite(boardPath(d.id)+".json",raw);
 }
-bool listBoards(std::vector<LibrarySummary>& out) {
+bool listBoards(std::vector<LibrarySummary>& out,std::string_view language) {
   std::vector<std::string> list;
   if(!ids(list)) return false;
   out.clear();
@@ -219,7 +243,7 @@ bool listBoards(std::vector<LibrarySummary>& out) {
     SavedBoard b;
     if(!loadBoard(id,b)) { LibrarySummary s; s.id=id;s.title=id;s.readable=false;out.push_back(std::move(s));continue; }
     const auto& d=b.definition;
-    out.push_back({id,d.key,d.title,d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
+    out.push_back({id,d.key,d.titleFor(language),d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
         b.marks!=blankMarks(b.definition),true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.namedDifficulty,d.namedSolvability,d.loopTiling,d.loopDifficulty,d.galaxy.picture});
   }
   return true;

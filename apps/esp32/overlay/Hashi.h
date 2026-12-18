@@ -73,7 +73,7 @@ struct HashiGraph {
   }
   struct Analysis {
     std::vector<uint8_t> degree;
-    std::vector<uint16_t> group,groupSize;
+    std::vector<uint16_t> group,groupSize,groupRank;
     std::vector<bool> closed;
     int groups=0,closedGroups=0,overfilled=0;
     bool degreesMatch=false,complete=false;
@@ -99,7 +99,13 @@ struct HashiGraph {
       a.degreesMatch &= a.degree[i]==islands[i].clue;
       a.overfilled+=a.degree[i]>islands[i].clue;
     }
-    for(auto count:a.groupSize) a.groups+=count>0;
+    std::vector<int> order,first(islands.size(),width*height);
+    for(size_t i=0;i<islands.size();++i)first[a.group[i]]=std::min(first[a.group[i]],islands[i].y*width+islands[i].x);
+    for(size_t i=0;i<a.groupSize.size();++i)if(a.groupSize[i])order.push_back(static_cast<int>(i));
+    std::sort(order.begin(),order.end(),[&](int x,int y){return a.groupSize[x]!=a.groupSize[y]?a.groupSize[x]>a.groupSize[y]:first[x]<first[y];});
+    a.groups=static_cast<int>(order.size());a.groupRank.resize(islands.size());
+    for(size_t i=0;i<order.size();++i)a.groupRank[order[i]]=static_cast<uint16_t>(i);
+
     a.complete=a.degreesMatch && a.groups==1; // callers validate crossings
     if(inspectClosed && a.groups>1) {
       // Mark occupied cells once instead of searching every bridge for

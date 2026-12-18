@@ -6,7 +6,7 @@ CrossPoint Reader 2.1.0, pinned to commit
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.13.0 adds Masyu, Yajilin, Shikaku and Fillomino to the existing twelve games, retaining Nonogram and Fill-a-Pix assists. All sixteen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.15.0 adds Shakashaka and a monochrome UI/feature parity pass. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
 
@@ -25,15 +25,17 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    redirects. The native simulator uses host curl and its trust store
    instead. Never configure a public HTTP server.
 3. **Browse** lists five catalog puzzles at a time. Switch between Fill-a-Pix,
-   Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku and Fillomino. Tapa, Heyawake, Masyu, Yajilin and Fillomino follow the server’s 2–12 dimension range; Fillomino is additionally limited to 61 cells by the server’s numeric encoding; the other games support catalog dimensions up to 50×50
+   Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku, Fillomino and Shakashaka. Tap the catalog heading to select a game directly. Tapa, Heyawake, Masyu, Yajilin and Fillomino follow the server’s 2–12 dimension range; Fillomino is additionally limited to 61 cells by the server’s numeric encoding; the other games support catalog dimensions up to 50×50
    on the A4. Tap the order control for newest first, oldest first, random,
-   or balanced random; Next uses the matching server cursor. English
-   translated titles are used when present and matched to the original.
+   or balanced random; Next uses the matching server cursor. Settings → Title language
+   accepts en (default), nl, original or another server-supported language code.
+   Cached translations are only used when matched to the original; missing translations
+   fall back to the original title. Metadata sync refreshes the cached translations.
    Open **Filters** to set width, height and multiple sources. Nonograms
    additionally support difficulty (1–5, quarter-star increments) and
    solvability (the six KOReader levels). Hashi supports Easy, Medium, Hard
    and Expert difficulty and Basic logic, Advanced logic, Bounded lookahead,
-   Requires search and Unknown solvability. Slitherlink supports Easy, Normal, Tricky and Hard difficulty and all 23 supported tiling filters. Link-a-Pix, Galaxies, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku and Fillomino use the same difficulty and solvability choices as Hashi. Nurikabe uses the same named difficulty and four logic levels (without Unknown). Galaxies also has an Any / Picture only / Classic only variant filter (requires the current server variant-filter support). Dimension and numerical difficulty fields
+   Requires search and Unknown solvability. Slitherlink supports Easy, Normal, Tricky and Hard difficulty and all 23 supported tiling filters. Link-a-Pix, Galaxies, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku, Fillomino and Shakashaka use the same difficulty and solvability choices as Hashi. Nurikabe uses the same named difficulty and four logic levels (without Unknown). Galaxies also has an Any / Picture only / Classic only variant filter (requires the current server variant-filter support). Dimension and numerical difficulty fields
    accept exact numbers, comma-separated lists and inclusive ranges
    (e.g. `10,20-30` or `2.5,3-4.25`). Source, tiling and solvability lists
    support multiple selections. Blank values mean any; the hardware cap
@@ -76,7 +78,9 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    layouts and solved boards are skipped. This is separate from Sync all
    so removed downloads are not silently re-created. Settings also has a
    global Show solved toggle (hiding solved boards does not hide pending
-   edits or conflicts).
+   edits or conflicts). Tap All games in the offline library to filter the list by game.
+   Continue opens the last played unfinished board in the current filter, or another
+   started board if that one is unavailable; conflicting boards are excluded.
 9. Remove a download only after resolving pending changes. Removal
    never deletes the server backup. Changing the server URL clears the
    old token; downloaded boards remain playable, but progress will only
@@ -294,6 +298,37 @@ case-sensitive server alphabet is retained, including the givens in a
 blank board. Both region games support overview, zoom, checkpoints,
 undo/redo, rules and error location.
 
+**Shakashaka:** Tap the orientation button to choose one of four black
+triangles (NW, NE, SE, SW); White marks a full white square, Clear removes
+a mark and Cycle cycles through the six cell states. Fixed black clues
+cannot be edited. Tap or stroke along a row or column; each committed stroke
+is one undoable move. Numbered cells check neighboring triangles and the
+corner-sector rules check that white regions form rectangles, including
+rotated rectangles. Clues and rule conflicts are indicated before completion,
+without consulting the optional answer. Tools provides Check, Checkpoint,
+Restart, Redo and Fit; Overview, Pan and zoom use the same layout as the
+other grid games. The server's native `.x1234` cell encoding is preserved.
+
+### Monochrome parity and UI consistency (phase 14)
+
+Besides direct game selection, Continue and title language selection:
+
+- Nonogram Game settings can enable row and column numbering at five-cell
+  intervals on boards with at least 20 cells on the corresponding axis.
+- Hashi group labels are ordered by descending island count (ties use the
+  first island in board order). Island details can toggle candidate bridge
+  guides, with the choice saved locally.
+- Nurikabe, Tapa and Heyawake have read-only connected-group inspection
+  via Tools → Clue/Rules → Inspect groups. Fillomino has region inspection
+  via Tools → Rules → Inspect groups. Tap an entered cell to inspect its
+  group; switching to a marking or pan mode exits inspection.
+
+This is a targeted monochrome parity pass, not a promise of identical KOReader
+behavior. Color profiles, multitouch gestures, edge auto-scrolling, long
+scrollable clue gutters, additional KOReader-specific assists, and physical
+performance tuning remain different or deferred. The reader's native UI and
+bounded storage/history limits are retained.
+
 ## Build and test
 
 On a Linux host with C++17:
@@ -392,7 +427,7 @@ rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
 homes, marking, clearing, undo/redo and saved progress. The extended list-mode
 sequence also checks cycle, drag-as-one-move, error location, clue inspection,
 checkpoint restore, confirmed restart, zoom, panning, overview navigation, and
-restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. A Hashi loopback scenario checks filters, bridge pulls and uploads, tap/drag, undo, exclusions, group highlighting, zoom, queue refill and restoration. A Slitherlink loopback scenario checks irregular-grid edge selection, fulfilled clues, trace, overview, filters, sync, metadata refresh, queue and restoration. A Galaxies loopback scenario covers the persisted picture variant, blocked center walls, region completion, open edges, swipe/undo, picture overview, metadata, progress upload, offline queue and restore. A Link-a-Pix loopback scenario covers two partial paths, joining and backtracking, white marking, swipe, picture overview, metadata, sync, queue and restoration. Nurikabe, Tapa and Heyawake scenarios check locked clues, completion, filters, undo/redo, progress uploads, queue refill and restoration (excluding blank progress). Tents, Battleships and Akari scenarios include fixed objects, missing totals, completion, filters, overview, undo/redo, progress uploads, queue refill and restoration. Masyu and Yajilin scenarios check cell-edge drawing, trace, locked arrows, shading, completion, filters, overview, undo/redo, native-mask uploads, queue refill and restoration. Shikaku and Fillomino scenarios verify rectangle overlap protection, drawing, locked givens, number selection, pick, completion, filters, overview, undo/redo, native progress, queue refill and restoration (including blank rectangles or given-only marks). Each test has its own virtual SD card; logs and screenshots
+restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. A Hashi loopback scenario checks filters, bridge pulls and uploads, tap/drag, undo, exclusions, group highlighting, zoom, queue refill and restoration. A Slitherlink loopback scenario checks irregular-grid edge selection, fulfilled clues, trace, overview, filters, sync, metadata refresh, queue and restoration. A Galaxies loopback scenario covers the persisted picture variant, blocked center walls, region completion, open edges, swipe/undo, picture overview, metadata, progress upload, offline queue and restore. A Link-a-Pix loopback scenario covers two partial paths, joining and backtracking, white marking, swipe, picture overview, metadata, sync, queue and restoration. Nurikabe, Tapa and Heyawake scenarios check locked clues, completion, filters, undo/redo, progress uploads, queue refill and restoration (excluding blank progress). Tents, Battleships and Akari scenarios include fixed objects, missing totals, completion, filters, overview, undo/redo, progress uploads, queue refill and restoration. Masyu and Yajilin scenarios check cell-edge drawing, trace, locked arrows, shading, completion, filters, overview, undo/redo, native-mask uploads, queue refill and restoration. Shikaku and Fillomino scenarios verify rectangle overlap protection, drawing, locked givens, number selection, pick, completion, filters, overview, undo/redo, native progress, queue refill and restoration (including blank rectangles or given-only marks). Shakashaka tests cover direct game selection, fixed clues, triangle orientation, completion, undo/redo, translated title caching, overview, native-mark sync, queue, restoration and filtered Continue. Each test has its own virtual SD card; logs and screenshots
 are retained even on failure. Run locally after building (under Xvfb on
 headless Linux):
 
@@ -444,8 +479,8 @@ versioned release tag.
 | 10 | Tents, Battleships, Akari (object placement) | Implemented |
 | 11 | Masyu, Yajilin (loop drawing) | Implemented |
 | 12 | Shikaku, Fillomino (regions) | Implemented |
-| 13 | Shakashaka | Planned |
-| 14 | KOReader feature parity and UI consistency | Planned |
+| 13 | Shakashaka | Implemented |
+| 14 | KOReader feature parity and UI consistency | Implemented (monochrome parity pass; platform differences above) |
 | 15 | Physical A4 optimization and OTA validation | Planned |
 
 Physical validation can run in parallel as soon as the device arrives;

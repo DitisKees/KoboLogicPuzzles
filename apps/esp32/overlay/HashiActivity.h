@@ -14,7 +14,7 @@ class HashiActivity final : public Activity {
   HashiMode mode=HashiMode::Bridge;
   Dialog dialog=Dialog::None;
   int selected=-1,error=-1;
-  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false,fullRefresh=true;
+  bool candidateGuides=true,overview=false,progressDirty=false,viewDirty=false,saveFailed=false,fullRefresh=true;
   unsigned edits=0;
   bool flush();
   void changed(bool);

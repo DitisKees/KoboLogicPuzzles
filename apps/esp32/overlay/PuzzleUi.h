@@ -72,10 +72,10 @@ struct ToolsLayout {
 
 struct AssistLayout {
   Rect box, close;
-  std::array<Rect,3> toggles{};
+  std::array<Rect,4> toggles{};
   int count=0;
-  static AssistLayout make(int w,int h) {
-    const int count=3, width=std::min(w-24,440), height=102+50*count;
+  static AssistLayout make(int w,int h,bool nonogram=false) {
+    const int count=nonogram?4:3, width=std::min(w-24,440), height=102+50*count;
     Rect box={(w-width)/2,(h-height)/2,width,height};
     AssistLayout result{box,{box.x+12,box.y+height-54,width-24,44},{},count};
     for(int i=0;i<count;++i) result.toggles[i]={box.x+12,box.y+38+i*50,width-24,44};

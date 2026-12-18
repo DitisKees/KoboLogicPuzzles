@@ -24,7 +24,7 @@ bool loadConfig(ServerConfig& config);
 bool saveConfig(const ServerConfig& config);
 bool loadBoard(const std::string& id,SavedBoard& board);
 bool saveBoard(const SavedBoard& board);
-bool listBoards(std::vector<LibrarySummary>& result);
+bool listBoards(std::vector<LibrarySummary>& result,std::string_view language="en");
 bool addBoard(const SavedBoard& board);
 bool removeBoard(const std::string& id);
 std::string boardPath(const std::string& id);

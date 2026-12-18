@@ -25,13 +25,29 @@ int rating(JsonVariantConst v,int scale,int low,int high) {
   if(!std::isfinite(n) || n<low || n>high || n*scale!=static_cast<int>(n*scale)) return 0;
   return static_cast<int>(n*scale);
 }
-std::string title(JsonVariantConst v) {
+std::string title(JsonVariantConst v,std::string_view language="en") {
   auto original=str(v["title"]);
-  if(str(v["titleTranslations"]["original"])==original) {
-    auto translation=str(v["titleTranslations"]["values"]["en"]);
+  if(language!="original"&&str(v["titleTranslations"]["original"])==original) {
+    auto translation=str(v["titleTranslations"]["values"][std::string(language)]);
     if(!translation.empty()) return displayText(std::move(translation));
   }
   return displayText(original.empty()?str(v["id"]):original);
+}
+void cacheTitles(JsonVariantConst translations,FillDefinition& d) {
+  d.titleTranslations.clear();
+  // The original text is the identity guard. Never attach a translation
+  // for a different title to this puzzle.
+  if(d.originalTitle.empty())return;
+  d.titlesCached=true;
+  if(str(translations["original"])!=d.originalTitle)return;
+  auto values=translations["values"].as<JsonObjectConst>();
+  auto add=[&](std::string key,std::string value){
+    if(d.titleTranslations.size()>=8||key=="original"||!validTitleLanguage(key)||value.empty())return;
+    for(const auto& item:d.titleTranslations)if(item.first==key)return;
+    d.titleTranslations.emplace_back(std::move(key),displayText(std::move(value)));
+  };
+  for(const char* key:{"en","nl"})add(key,str(values[key]));
+  for(auto item:values)add(item.key().c_str(),str(item.value()));
 }
 std::string source(JsonVariantConst v) {
   auto name=str(v["metadata"]["sourceName"]);
@@ -66,7 +82,13 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
   if(!supportedGame(d.game) || v["schemaVersion"]!=1 || !v["width"].is<int>() || !v["height"].is<int>()) return false;
   d.id=str(v["id"]); d.key=str(v["progressKey"]); d.width=v["width"].as<int>(); d.height=v["height"].as<int>();
   if(!identityMatches(d.id,d.key,d.game) || !validDimensions(d.width,d.height)) return false;
-  if(d.regions()) {
+  if(d.shakashaka()) {
+    auto& g=d.triangles;g.width=d.width;g.height=d.height;
+    auto values=v["clues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
+    for(auto c:values){if(!c.is<int>())return false;g.clues.push_back(c.as<int>());}
+    if(!g.valid()||(!v["solution"].isNull()&&!v["solution"].is<const char*>()))return false;
+    namedRatings(v["metadata"],d);
+  } else if(d.regions()) {
     auto& g=d.region;g.width=d.width;g.height=d.height;g.fillomino=d.game=="fillomino";
     auto values=v["clues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
     for(auto c:values){if(!c.is<int>())return false;g.clues.push_back(c.as<int>());}
@@ -223,6 +245,7 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
   d.title=title(v);d.source=source(v);if(!d.hashi()&&!d.linkapix()) d.solution=str(v["solution"]);
   d.originalTitle=str(v["title"]);
   if(d.originalTitle.size()>1024) d.originalTitle.clear();
+  cacheTitles(v["titleTranslations"],d);
   if(d.nonogram()) {
     d.difficultyQuarter=rating(v["metadata"]["difficulty"],4,1,5);
     d.solvability=rating(v["metadata"]["solvability"],1,1,6);
@@ -309,7 +332,7 @@ bool PuzzleServer::catalog(const std::string& game,const CatalogFilters& filters
   std::string lastId;
   for(JsonVariantConst v:doc["puzzles"].as<JsonArrayConst>()) {
     LibrarySummary p;p.game=game;
-    p.id=str(v["id"]);p.title=title(v);p.source=source(v);p.origin=config.origin;
+    p.id=str(v["id"]);p.title=title(v,language);p.source=source(v);p.origin=config.origin;
     p.width=v["width"].as<int>();p.height=v["height"].as<int>();
     const auto status=str(v["status"]);p.completed=status=="solved";p.started=status=="started";
     if(str(v["game"])!=game || gameOfId(p.id)!=game || !validDimensions(p.width,p.height) || ((smallShading(game)||cellLoopGame(game)||game=="fillomino")&&(p.width<2||p.height<2||p.width>12||p.height>12)) || (game=="fillomino"&&p.width*p.height>=static_cast<int>(regionAlphabet.size())) ||
@@ -403,7 +426,7 @@ bool PuzzleServer::refreshMetadata(const std::vector<std::string>& ids) {
     SavedBoard b;
     if(!loadBoard(id,b) || b.origin!=config.origin) return false;
     const auto& fingerprint=b.definition.metadataFingerprint;
-    req["versions"][id]=fingerprint.size()==64 && fingerprint.find_first_not_of("0123456789abcdef")==std::string::npos?fingerprint:"";
+    req["versions"][id]=b.definition.titlesCached && fingerprint.size()==64 && fingerprint.find_first_not_of("0123456789abcdef")==std::string::npos?fingerprint:"";
   }
   std::string raw;
   if(!request("/puzzles/metadata",encode(req),24000,raw)) return false;
@@ -431,13 +454,15 @@ bool PuzzleServer::refreshMetadata(const std::vector<std::string>& ids) {
     if(!d.originalTitle.empty()) {
       auto translated=original==d.originalTitle?displayText(str(metadata["titleTranslations"]["values"]["en"])):"";
       d.title=translated.empty()?displayText(d.originalTitle):translated;
+      cacheTitles(metadata["titleTranslations"],d);
     }
     if(d.nonogram()) {
       d.difficultyQuarter=rating(metadata["difficulty"],4,1,5);
       d.solvability=rating(metadata["solvability"],1,1,6);
     }
-    if(d.hashi() || d.galaxies() || d.linkapix() || d.shading() || d.objects() || d.cellLoops() || d.regions()) namedRatings(metadata,d);
+    if(d.hashi() || d.galaxies() || d.linkapix() || d.shading() || d.objects() || d.cellLoops() || d.regions() || d.shakashaka()) namedRatings(metadata,d);
     if(d.slitherlink()) {auto n=str(metadata["difficulty"]);if(!normalizeGameFilter("slitherlink",FilterField::Difficulty,n,d.loopDifficulty) || n.find(',')!=std::string::npos) d.loopDifficulty.clear();}
+    d.titlesCached=true;
     d.metadataFingerprint=fingerprint;
     if(!saveBoard(b)) return false;
   }
@@ -530,6 +555,10 @@ bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
   }
   if(!p["marks"].is<const char*>()) return false;
   auto marks=str(p["marks"]);
+  if(gameOfId(entry.id)=="shakashaka") {
+    if(marks.empty()||marks.size()>maxGridSide*maxGridSide||marks.find_first_not_of(triangleMarks)!=std::string::npos)return false;
+    started=!p["completed"].as<bool>()&&marks.find_first_not_of('.')!=std::string::npos;return true;
+  }
   if(gameOfId(entry.id)=="shikaku") {
     if(marks.size()>maxRegionMarks||marks.find_first_not_of("0123456789,;")!=std::string::npos)return false;
     started=!p["completed"].as<bool>()&&!marks.empty();return true;
