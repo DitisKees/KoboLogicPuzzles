@@ -677,7 +677,55 @@ void testObjects() {
     CatalogFilters f;f.values[2]="easy,hard";f.values[3]="basic_logic";assert(f.valid(d.game));
   }
 }
+void testCellLoops() {
+  using namespace klp;
+  CellLoopGraph masyu{3,3,false,{2,1,2,1,0,1,2,1,2}};
+  const std::string answer="6ac5.53a9";
+  assert(masyu.valid()&&masyu.validMarks(answer,true)&&masyu.validMarks("6ac5x53a9",true));
+  assert(!masyu.validMarks("6ac5#53a9")&&!masyu.validMarks("6ac5.53a8",true));
+  auto complete=masyu.analyze(answer);assert(complete.groups.size()==1&&complete.closed==1&&complete.matched==8);
+  assert(masyu.analyze("2a8...2a8").groups.size()==2);
+  auto groups=masyu.analyze("28....2a8");assert(groups.groups.size()==2&&groups.groups[0].rank==1&&groups.groups[1].rank==0);
+  assert(cellLoopLabel(0)=="A"&&cellLoopLabel(25)=="Z"&&cellLoopLabel(26)=="AA");
+  CellLoopGraph whiteCorner=masyu;whiteCorner.clues[0]=1;assert(!whiteCorner.validMarks(answer,true));
+  CellLoopGraph blackStraight=masyu;blackStraight.clues[1]=2;assert(!blackStraight.validMarks(answer,true));
+  CellLoopGraph blackNeighbor=masyu;blackNeighbor.clues[0]=2;
+  assert(blackNeighbor.analyze("6c.39....").clues[0]==CellLoopGraph::ClueState::Conflict);
+  CellLoopGraph premature{4,2,false,{2,0,0,2,0,0,0,0}};
+  auto closed=premature.analyze("6c..39..");assert(closed.closed==1&&closed.conflicts>0&&!closed.complete);
+  auto m=masyu.blank();assert(masyu.toggleEdge(m,0,1)&&m=="28.......");
+  assert(masyu.toggleEdge(m,1,2)&&m=="2a8......");
+  assert(!masyu.toggleEdge(m,1,4)); // a third branch is refused
+  assert(masyu.toggleEdge(m,1,2)&&m=="28.......");
+  assert(!masyu.markCell(m,0)&&masyu.markCell(m,4)&&m=="28..x....");
+  assert(!masyu.toggleEdge(m,1,4)&&masyu.clearCell(m,4));
+  std::string oneSided="2........";assert(masyu.validMarks(oneSided)&&masyu.analyze(oneSided).conflicts);
+  assert(masyu.clearCell(oneSided,1)&&oneSided==masyu.blank());
+  std::string branch="2e8.1....";assert(masyu.validMarks(branch)&&masyu.analyze(branch).conflicts);
+  CellLoopGraph yajilin{4,3,true,{-1,-1,-1,-1,-1,101,-1,-1,-1,-1,-1,-1}};
+  const std::string ya="6aac5.#53aa9";assert(yajilin.valid()&&yajilin.validMarks(ya,true));
+  assert(!yajilin.validMarks("6aac5x#53aa9")&&!yajilin.validMarks("6aac5..53aa9",true));
+  auto yan=yajilin.analyze("6aac5..53aa9");assert(yan.closed==1&&!yan.complete&&yan.conflicts==0);
+  auto incorrect=yajilin;incorrect.clues[5]=102;assert(!incorrect.validMarks(ya,true));
+  assert(yajilin.analyze("......##....").conflicts>0);
+  std::string black=yajilin.blank();assert(!yajilin.markCell(black,5)&&yajilin.markCell(black,6)&&black[6]=='#');
+  assert(!yajilin.toggleEdge(black,6,7)&&!yajilin.toggleEdge(black,4,5));
+  assert(yajilin.clearCell(black,6)&&black==yajilin.blank());
+  for(const auto& item:std::array<std::pair<std::string,CellLoopGraph>,2>{{{"masyu",masyu},{"yajilin",yajilin}}}) {
+    FillDefinition d;d.game=item.first;d.width=item.second.width;d.height=item.second.height;d.cellLoop=item.second;
+    d.id=d.key=d.game+"-"+std::string(64,'a');d.solution=d.game=="masyu"?answer:ya;
+    assert(d.valid()&&identityMatches(d.id,d.key,d.game)&&supportedGame(d.game));
+    auto initial=blankMarks(d);SavedBoard b{d,"http://localhost",initial,"","",false,false,false};
+    assert(b.valid()&&applyPull(b,{d.solution,std::string(32,'a'),true,true})&&b.valid());
+    std::string partial=initial;assert(d.cellLoop.toggleEdge(partial,0,1));
+    EdgeBoard<CellLoopGraph> board(d.cellLoop,partial);assert(board.replace(d.solution)&&board.state.complete&&board.undo()&&board.marks==partial&&board.redo());
+    assert(!applyPull(b,{initial,std::string(32,'b'),true,true}));
+    CatalogFilters f;f.values[2]="easy,hard";f.values[3]="basic_logic";assert(f.valid(d.game)&&f.value(0,d.game)=="2-12");
+    f.values[0]="13";assert(!f.valid(d.game));
+  }
+}
 int main() {
+  testCellLoops();
   testObjects();
   testShading();
   testLinkAPix();
@@ -711,5 +759,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, save/restore, geometry, OTA manifest tests passed\n";
 }

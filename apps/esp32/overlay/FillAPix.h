@@ -6,6 +6,7 @@
 #include "LinkAPix.h"
 #include "Shading.h"
 #include "ObjectGrid.h"
+#include "CellLoop.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -151,6 +152,8 @@ struct FillDefinition {
   LinkGraph link{};
   ShadeGrid shade{};
   ObjectGrid object{};
+  CellLoopGraph cellLoop{};
+  bool cellLoops() const {return cellLoopGame(game);}
   bool objects() const {return objectGame(game);}
   bool placement() const {return objects() && object.kind!=ObjectKind::Akari;}
   bool basicGrid() const {return !shading()&&!objects();}
@@ -164,6 +167,7 @@ struct FillDefinition {
   bool valid() const {
     if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
     if(solvability<0 || solvability>6) return false;
+    if(cellLoops())return cellLoop.width==width&&cellLoop.height==height&&cellLoop.yajilin==(game=="yajilin")&&cellLoop.valid()&&(solution.empty()||cellLoop.validMarks(solution,true));
     if(objects()) return object.width==width && object.height==height && object.kind==objectKind(game) && object.valid() && (solution.empty() || object.validMarks(solution,true));
     if(shading()) return shade.width==width && shade.height==height && shade.kind==shadeKind(game) && shade.valid() && (solution.empty() || shade.validMarks(solution,true));
     if(linkapix()) return validDimensions(width,height) && link.width==width && link.height==height && link.valid() && (solution.empty() || link.validSolution(solution));

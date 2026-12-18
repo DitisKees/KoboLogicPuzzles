@@ -5,9 +5,9 @@
 #include <cstdlib>
 
 namespace klp {
-inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram" || game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix" || shadingGame(game)||objectGame(game);}
-inline const char* gameName(const std::string& game) {return game=="tents"?"Tents and Trees":game=="battleships"?"Battleships":game=="akari"?"Akari (Light Up)":game=="nurikabe"?"Nurikabe":game=="tapa"?"Tapa":game=="heyawake"?"Heyawake":game=="link-a-pix"?"Link-a-Pix":game=="galaxies"?"Galaxies":game=="slitherlink"?"Slitherlink":game=="hashi"?"Hashi":game=="nonogram"?"Nonogram":"Fill-a-Pix";}
-inline constexpr std::array<const char*,12> games={"fill-a-pix","nonogram","hashi","slitherlink","galaxies","link-a-pix","nurikabe","tapa","heyawake","tents","battleships","akari"};
+inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram" || game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix" || shadingGame(game)||objectGame(game)||cellLoopGame(game);}
+inline const char* gameName(const std::string& game) {return game=="masyu"?"Masyu":game=="yajilin"?"Yajilin":game=="tents"?"Tents and Trees":game=="battleships"?"Battleships":game=="akari"?"Akari (Light Up)":game=="nurikabe"?"Nurikabe":game=="tapa"?"Tapa":game=="heyawake"?"Heyawake":game=="link-a-pix"?"Link-a-Pix":game=="galaxies"?"Galaxies":game=="slitherlink"?"Slitherlink":game=="hashi"?"Hashi":game=="nonogram"?"Nonogram":"Fill-a-Pix";}
+inline constexpr std::array<const char*,14> games={"fill-a-pix","nonogram","hashi","slitherlink","galaxies","link-a-pix","nurikabe","tapa","heyawake","tents","battleships","akari","masyu","yajilin"};
 inline bool validOrder(const std::string& value) {
   return value=="newest" || value=="oldest" || value=="random" || value=="balanced";
 }
@@ -62,7 +62,7 @@ inline bool normalizeFilter(FilterField field,std::string input,std::string& res
   return result.size()<=512;
 }
 inline bool normalizeGameFilter(const std::string& game,FilterField field,std::string input,std::string& result) {
-  if(smallShading(game)&&(field==FilterField::Width||field==FilterField::Height)) {
+  if((smallShading(game)||cellLoopGame(game))&&(field==FilterField::Width||field==FilterField::Height)) {
     if(!normalizeFilter(field,input,result))return false;
     size_t i=0;
     while(i<result.size()) {
@@ -73,7 +73,7 @@ inline bool normalizeGameFilter(const std::string& game,FilterField field,std::s
     }
     return true;
   }
-  if((game!="hashi" && game!="slitherlink" && game!="galaxies" && game!="link-a-pix" && !shadingGame(game) && !objectGame(game)) || (field!=FilterField::Difficulty && field!=FilterField::Solvability))
+  if((game!="hashi" && game!="slitherlink" && game!="galaxies" && game!="link-a-pix" && !shadingGame(game) && !objectGame(game) && !cellLoopGame(game)) || (field!=FilterField::Difficulty && field!=FilterField::Solvability))
     return normalizeFilter(field,input,result);
   if(input.size()>512) return false;
   input=trim(input);result.clear();
@@ -111,14 +111,14 @@ struct CatalogFilters {
     return true;
   }
   std::string value(size_t i,const std::string& game="") const {
-    if(i<2 && values[i].empty()) return smallShading(game)?"2-12":"1-"+std::to_string(maxGridSide);
+    if(i<2 && values[i].empty()) return (smallShading(game)||cellLoopGame(game))?"2-12":"1-"+std::to_string(maxGridSide);
     return values[i];
   }
 };
 struct Preferences {
-  CatalogFilters fill,nonogram,hashi,slitherlink,galaxies,linkapix,nurikabe,tapa,heyawake,tents,battleships,akari;
+  CatalogFilters fill,nonogram,hashi,slitherlink,galaxies,linkapix,nurikabe,tapa,heyawake,tents,battleships,akari,masyu,yajilin;
   bool hideSolved=false;
-  CatalogFilters& forGame(const std::string& game) {return game=="tents"?tents:game=="battleships"?battleships:game=="akari"?akari:game=="nurikabe"?nurikabe:game=="tapa"?tapa:game=="heyawake"?heyawake:game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
-  const CatalogFilters& forGame(const std::string& game) const {return game=="tents"?tents:game=="battleships"?battleships:game=="akari"?akari:game=="nurikabe"?nurikabe:game=="tapa"?tapa:game=="heyawake"?heyawake:game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
+  CatalogFilters& forGame(const std::string& game) {return game=="masyu"?masyu:game=="yajilin"?yajilin:game=="tents"?tents:game=="battleships"?battleships:game=="akari"?akari:game=="nurikabe"?nurikabe:game=="tapa"?tapa:game=="heyawake"?heyawake:game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
+  const CatalogFilters& forGame(const std::string& game) const {return game=="masyu"?masyu:game=="yajilin"?yajilin:game=="tents"?tents:game=="battleships"?battleships:game=="akari"?akari:game=="nurikabe"?nurikabe:game=="tapa"?tapa:game=="heyawake"?heyawake:game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
 };
 }

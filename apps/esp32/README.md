@@ -6,7 +6,7 @@ CrossPoint Reader 2.1.0, pinned to commit
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.11.0 adds Nurikabe, Tapa, Heyawake, Tents, Battleships and Akari to the existing six games, retaining Nonogram and Fill-a-Pix assists. All twelve games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.12.0 adds Masyu and Yajilin to the existing twelve games, retaining Nonogram and Fill-a-Pix assists. All fourteen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
 
@@ -25,7 +25,7 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    redirects. The native simulator uses host curl and its trust store
    instead. Never configure a public HTTP server.
 3. **Browse** lists five catalog puzzles at a time. Switch between Fill-a-Pix,
-   Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships and Akari. Tapa and Heyawake follow the server’s 2–12 dimension range; the other games support catalog dimensions up to 50×50
+   Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu and Yajilin. Tapa, Heyawake, Masyu and Yajilin follow the server’s 2–12 dimension range; the other games support catalog dimensions up to 50×50
    on the A4. Tap the order control for newest first, oldest first, random,
    or balanced random; Next uses the matching server cursor. English
    translated titles are used when present and matched to the original.
@@ -33,7 +33,7 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    additionally support difficulty (1–5, quarter-star increments) and
    solvability (the six KOReader levels). Hashi supports Easy, Medium, Hard
    and Expert difficulty and Basic logic, Advanced logic, Bounded lookahead,
-   Requires search and Unknown solvability. Slitherlink supports Easy, Normal, Tricky and Hard difficulty and all 23 supported tiling filters. Link-a-Pix, Galaxies, Tapa, Heyawake, Tents, Battleships and Akari use the same difficulty and solvability choices as Hashi. Nurikabe uses the same named difficulty and four logic levels (without Unknown). Galaxies also has an Any / Picture only / Classic only variant filter (requires the current server variant-filter support). Dimension and numerical difficulty fields
+   Requires search and Unknown solvability. Slitherlink supports Easy, Normal, Tricky and Hard difficulty and all 23 supported tiling filters. Link-a-Pix, Galaxies, Tapa, Heyawake, Tents, Battleships, Akari, Masyu and Yajilin use the same difficulty and solvability choices as Hashi. Nurikabe uses the same named difficulty and four logic levels (without Unknown). Galaxies also has an Any / Picture only / Classic only variant filter (requires the current server variant-filter support). Dimension and numerical difficulty fields
    accept exact numbers, comma-separated lists and inclusive ranges
    (e.g. `10,20-30` or `2.5,3-4.25`). Source, tiling and solvability lists
    support multiple selections. Blank values mean any; the hardware cap
@@ -259,6 +259,20 @@ reuse these components; Hashi adds reusable bounded graph topology, history
 and connectivity rules with a dedicated renderer. The A4 client uses single-touch input; multi-touch zoom and
 auto-scrolling while drawing at the edge are not supported yet. The history budget is shared across runtime-sized boards: larger puzzles have fewer undo snapshots (up to 100 for the demo).
 
+**Masyu and Yajilin:** Draw toggles a connection by tapping a shared cell
+border or two neighboring cell centers. Drag through centers to add or remove
+a sequence of connections as one undoable move; backtracking reverses the last
+segment of that stroke. Branches, edges into marked cells and edges into
+Yajilin arrow clues are blocked. Cross (Masyu) marks unused cells; Shade
+(Yajilin) marks black cells. Clear removes the selected cell's marks and
+incident edges. Fulfilled pearls or arrow counts have check marks; conflicting
+cells are outlined. Trace labels open connected paths A, B, C, longest first,
+and allows highlighting one component while fading the others. Completion
+requires a single valid loop, not just satisfied clues. The native cell-mask
+format preserves partial progress from KOReader, including conflicting marks.
+Zoom, overview, checkpoints, undo/redo and error location work as in the
+other loop games. Mark and Clear operate on individual taps.
+
 ## Build and test
 
 On a Linux host with C++17:
@@ -357,7 +371,7 @@ rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
 homes, marking, clearing, undo/redo and saved progress. The extended list-mode
 sequence also checks cycle, drag-as-one-move, error location, clue inspection,
 checkpoint restore, confirmed restart, zoom, panning, overview navigation, and
-restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. A Hashi loopback scenario checks filters, bridge pulls and uploads, tap/drag, undo, exclusions, group highlighting, zoom, queue refill and restoration. A Slitherlink loopback scenario checks irregular-grid edge selection, fulfilled clues, trace, overview, filters, sync, metadata refresh, queue and restoration. A Galaxies loopback scenario covers the persisted picture variant, blocked center walls, region completion, open edges, swipe/undo, picture overview, metadata, progress upload, offline queue and restore. A Link-a-Pix loopback scenario covers two partial paths, joining and backtracking, white marking, swipe, picture overview, metadata, sync, queue and restoration. Nurikabe, Tapa and Heyawake scenarios check locked clues, completion, filters, undo/redo, progress uploads, queue refill and restoration (excluding blank progress). Tents, Battleships and Akari scenarios include fixed objects, missing totals, completion, filters, overview, undo/redo, progress uploads, queue refill and restoration. Each test has its own virtual SD card; logs and screenshots
+restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. A Hashi loopback scenario checks filters, bridge pulls and uploads, tap/drag, undo, exclusions, group highlighting, zoom, queue refill and restoration. A Slitherlink loopback scenario checks irregular-grid edge selection, fulfilled clues, trace, overview, filters, sync, metadata refresh, queue and restoration. A Galaxies loopback scenario covers the persisted picture variant, blocked center walls, region completion, open edges, swipe/undo, picture overview, metadata, progress upload, offline queue and restore. A Link-a-Pix loopback scenario covers two partial paths, joining and backtracking, white marking, swipe, picture overview, metadata, sync, queue and restoration. Nurikabe, Tapa and Heyawake scenarios check locked clues, completion, filters, undo/redo, progress uploads, queue refill and restoration (excluding blank progress). Tents, Battleships and Akari scenarios include fixed objects, missing totals, completion, filters, overview, undo/redo, progress uploads, queue refill and restoration. Masyu and Yajilin scenarios check cell-edge drawing, trace, locked arrows, shading, completion, filters, overview, undo/redo, native-mask uploads, queue refill and restoration. Each test has its own virtual SD card; logs and screenshots
 are retained even on failure. Run locally after building (under Xvfb on
 headless Linux):
 
@@ -407,7 +421,7 @@ versioned release tag.
 | 8 | Link-a-Pix | Implemented |
 | 9 | Nurikabe, Tapa, Heyawake (cell shading) | Implemented |
 | 10 | Tents, Battleships, Akari (object placement) | Implemented |
-| 11 | Masyu, Yajilin (loop drawing) | Planned |
+| 11 | Masyu, Yajilin (loop drawing) | Implemented |
 | 12 | Shikaku, Fillomino (regions) | Planned |
 | 13 | Shakashaka | Planned |
 | 14 | KOReader feature parity and UI consistency | Planned |
