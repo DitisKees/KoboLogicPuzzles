@@ -185,12 +185,12 @@ void PuzzleActivity::onEnter() {
     }
   }
   const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
-  if (!restoredView) viewport.zoom=fitZoom(layout,true);
-  viewport.clamp(boardArea(layout),puzzle.width,puzzle.height);
   if(!loadGridAssists(assists)) {
     notice="Game settings unreadable; defaults in use.";
     dialog=Dialog::Notice;
   }
+  if (!restoredView) viewport.zoom=fitZoom(layout,true);
+  viewport.clamp(boardArea(layout),puzzle.width,puzzle.height);
   if(!saveFailed) {
     if(downloaded&&puzzle.definition.objects()&&puzzle.solved()&&!saved.completed)changed(true);
     if(!puzzle.definition.nonogram()) changed(puzzle.applyAssists(assists));
@@ -283,6 +283,7 @@ void PuzzleActivity::setZoom(int next,const PuzzleLayout& layout) {
 }
 void PuzzleActivity::onAction(Action action,const PuzzleLayout& layout) {
   if (!buttonEnabled(action)) return;
+  if(action==Action::Fill||action==Action::Cross||action==Action::Clear||action==Action::Cycle||action==Action::Pan){groupInspect=false;inspected=-1;}
   switch (action) {
     case Action::Fill: mode=InputMode::Fill; break;
     case Action::Cross: mode=InputMode::Cross; break;
@@ -334,6 +335,8 @@ void PuzzleActivity::onTap(Point p,const PuzzleLayout& layout) {
     viewport.reveal(boardArea(layout),puzzle.width,puzzle.height,cell);
     viewDirty=true;
     flush();
+  } else if(groupInspect) {
+    inspected=cell.y*puzzle.width+cell.x;
   } else if (mode!=InputMode::Pan) {
     puzzle.beginStroke(cell,mode);
     commitStroke();
@@ -352,13 +355,14 @@ void PuzzleActivity::onDialogTap(Point p) {
     return;
   }
   if(dialog==Dialog::Settings) {
-    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),puzzle.definition.nonogram());
     if(m.close.contains(p)) {dialog=Dialog::None;return;}
     for(int i=0;i<m.count;++i) if(m.toggles[i].contains(p)) {
       auto next=assists;
       const bool nonogram=puzzle.definition.nonogram();
       bool apply=false;
-      if(nonogram) {
+      if(nonogram&&i==3)next.nonogramNumbers=!next.nonogramNumbers;
+      else if(nonogram) {
         next.nonogramAutoTrivial=static_cast<NonogramAssistMode>(i);
         // The ESP32 settings are accessible from the board itself. Allow
         // choosing a start mode before the first move on a fresh board.
@@ -370,6 +374,7 @@ void PuzzleActivity::onDialogTap(Point p) {
       }
       if(saveGridAssists(next)) {
         assists=next;
+        if(nonogram&&i==3){auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());viewport.clamp(boardArea(layout),puzzle.width,puzzle.height);viewDirty=true;flush();}
         if(apply) changed(puzzle.applyAssists(assists,nonogram));
       } else {
         notice="Game settings could not be saved.";
@@ -418,6 +423,7 @@ void PuzzleActivity::onDialogTap(Point p) {
       } else if (which==2) dialog=Dialog::None;
       break;
     case Dialog::Clue:
+      if(puzzle.definition.shading()&&which==1){groupInspect=!groupInspect;inspected=-1;dialog=Dialog::None;break;}
       if(puzzle.definition.objects()&&puzzle.definition.object.kind==ObjectKind::Battleships) {
         size_t types=0;for(int n:puzzle.definition.object.fleet)types+=n>0;
         if(which==0&&fleetPage>0)--fleetPage;
@@ -467,14 +473,14 @@ void PuzzleActivity::loop() {
     }
     if (motion.active && held) {
       int longX=0,longY=0;
-      if (!motion.dragging && mode!=InputMode::Pan && mappedInput.wasScreenLongPress(longX,longY)) {
+      if (!groupInspect && !motion.dragging && mode!=InputMode::Pan && mappedInput.wasScreenLongPress(longX,longY)) {
         selected=motion.cell;
         motion.reset();
         fleetPage=0;dialog=Dialog::Clue;
         redraw=true;
       } else {
         const bool start=motion.move({heldX,heldY});
-        if (motion.dragging && mode!=InputMode::Pan) {
+        if (!groupInspect && motion.dragging && mode!=InputMode::Pan) {
           if (start) {
             selected=motion.cell;
             previewPending=puzzle.beginStroke(motion.cell,mode);
@@ -522,7 +528,13 @@ Rect PuzzleActivity::boardArea(const PuzzleLayout& layout,bool inOverview,int zo
   if(inOverview)return layout.board;
   if(zoom==99)zoom=viewport.zoom;
   if(puzzle.definition.placement())return placementArea(layout.board,zoom);
-  return puzzle.definition.nonogram()?gutters(layout,zoom).grid(layout.board):layout.board;
+  if(!puzzle.definition.nonogram())return layout.board;
+  auto area=gutters(layout,zoom).grid(layout.board);
+  if(assists.nonogramNumbers) {
+    if(puzzle.height>=20)area.w-=22;
+    if(puzzle.width>=20)area.h-=20;
+  }
+  return area;
 }
 void PuzzleActivity::renderNonogramClues(const GridView& v,const PuzzleLayout& layout) {
   const auto g=gutters(layout,viewport.zoom);
@@ -563,6 +575,17 @@ void PuzzleActivity::renderNonogramClues(const GridView& v,const PuzzleLayout& l
     }
     if(state.impossible) renderer.fillRect(cell.x+2,v.bounds.y-3,v.cell-4,2);
   }
+  if(assists.nonogramNumbers) {
+    if(puzzle.height>=20)for(int y=v.firstY;y<v.firstY+v.rows;++y)if((y+1)%5==0) {
+      auto r=v.cellRect({v.firstX,y});auto n=std::to_string(y+1);
+      text(renderer,{v.bounds.x+v.bounds.w+2,r.y,20,r.h},n.c_str(),true,SMALL_FONT_ID);
+    }
+    if(puzzle.width>=20)for(int x=v.firstX;x<v.firstX+v.columns;++x)if((x+1)%5==0) {
+      auto r=v.cellRect({x,v.firstY});int w=std::min(20,r.w+8);auto n=std::to_string(x+1);
+      text(renderer,{r.center().x-w/2,v.bounds.y+v.bounds.h+2,w,18},n.c_str(),true,SMALL_FONT_ID);
+    }
+  }
+
 }
 void PuzzleActivity::renderPlacementClues(const GridView& v) {
   const auto& g=puzzle.definition.object;const auto a=g.analyze(FillAPix::apiMarks(puzzle.marks));
@@ -661,13 +684,28 @@ void PuzzleActivity::renderObjects(const GridView& v,bool inOverview) {
     if(y==v.firstY+v.rows-1)renderer.fillRect(r.x,r.y+r.h-1,r.w,1);
   }
 }
+std::vector<uint8_t> PuzzleActivity::inspectedGroup()const {
+  const auto& g=puzzle.definition.shade;
+  std::vector<uint8_t> seen(g.size());
+  if(!groupInspect||inspected<0||inspected>=g.size()||puzzle.marks[inspected]==Mark::Unknown)return seen;
+  auto mark=puzzle.marks[inspected];
+  if(g.kind==ShadeKind::Tapa&&mark!=Mark::Black)return seen;
+  if(g.kind==ShadeKind::Heyawake&&mark!=Mark::White)return seen;
+  g.flood(inspected,seen,[&](int i){return puzzle.marks[i]==mark;});
+  return seen;
+}
 void PuzzleActivity::renderShading(const GridView& v) {
   const auto& g=puzzle.definition.shade;
   const auto a=g.analyze(FillAPix::apiMarks(puzzle.marks));
+  auto group=inspectedGroup();bool focused=std::find(group.begin(),group.end(),1)!=group.end();
   for(int y=v.firstY;y<v.firstY+v.rows;++y)for(int x=v.firstX;x<v.firstX+v.columns;++x) {
     int i=y*g.width+x;auto r=v.cellRect({x,y});const auto mark=puzzle.marks[i];
     const bool black=mark==Mark::Black;
-    if(black)renderer.fillRect(r.x+2,r.y+2,r.w-3,r.h-3);
+    if(black) {
+      if(focused&&!group[i])renderer.fillRectDither(r.x+2,r.y+2,r.w-3,r.h-3,Color::LightGray);
+      else renderer.fillRect(r.x+2,r.y+2,r.w-3,r.h-3);
+    }
+    if(focused&&group[i]&&!black)renderer.fillRectDither(r.x+2,r.y+2,r.w-3,r.h-3,Color::LightGray);
     const bool label=g.kind==ShadeKind::Nurikabe?g.clues[i]>0:g.kind==ShadeKind::Tapa?g.clues[i]>=0:g.roomLabel(i)&&g.roomClue(i)>=0;
     if(label) {
       int n=g.kind==ShadeKind::Heyawake?g.roomClue(i):g.clues[i];
@@ -692,6 +730,7 @@ void PuzzleActivity::renderShading(const GridView& v) {
       auto c=r.center();int radius=std::max(2,r.w/9);
       renderer.fillRect(c.x-radius/2,c.y-radius/2,radius,radius);
     }
+    if(focused&&group[i])renderer.drawRect(r.x+1,r.y+1,r.w-2,r.h-2,2,true);
     if(a.state[i]==ShadeState::Conflict||checkTarget==i)errorFrame(renderer,r,1);
   }
   // Draw rectangular room boundaries independently of normal grid lines,
@@ -777,7 +816,7 @@ void PuzzleActivity::renderDialog() {
   }
   if(dialog==Dialog::Settings) {
     const bool nonogram=puzzle.definition.nonogram();
-    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+    const auto m=AssistLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),puzzle.definition.nonogram());
     renderer.fillRect(m.box.x,m.box.y,m.box.w,m.box.h,false);
     renderer.drawRect(m.box.x,m.box.y,m.box.w,m.box.h,2);
     text(renderer,{m.box.x+12,m.box.y+4,m.box.w-24,30},nonogram?"Auto fill trivial lines":"Game settings",true,UI_10_FONT_ID,true);
@@ -785,7 +824,8 @@ void PuzzleActivity::renderDialog() {
     const char* labels[]={"Auto cross zeros","Auto fill full neighborhoods","Auto cross matched clues"};
     const bool values[]={assists.fillAutoZeros,assists.fillAutoMax,assists.fillAutoMatched};
     for(int i=0;i<m.count;++i) {
-      if(nonogram) button(renderer,m.toggles[i],modes[i],static_cast<NonogramAssistMode>(i)==assists.nonogramAutoTrivial);
+      if(nonogram&&i==3)button(renderer,m.toggles[i],assists.nonogramNumbers?"Row and column numbers: On":"Row and column numbers: Off");
+      else if(nonogram) button(renderer,m.toggles[i],modes[i],static_cast<NonogramAssistMode>(i)==assists.nonogramAutoTrivial);
       else {
         const std::string label=std::string(labels[i])+(values[i]?"  - On":"  - Off");
         button(renderer,m.toggles[i],label.c_str());
@@ -880,6 +920,7 @@ void PuzzleActivity::renderDialog() {
         } else if(g.kind==ShadeKind::Nurikabe&&g.locked(i)) {
           auto value="Island clue: "+std::to_string(g.clues[i]);line(148,value.c_str());
         }
+        button(renderer,m.buttons[1],groupInspect?"Exit group inspection":"Inspect groups");
         button(renderer,m.buttons[2],"Close");
         break;
       }
@@ -937,7 +978,7 @@ void PuzzleActivity::render(RenderLock&&) {
   const auto detail=viewport.view(boardArea(layout),puzzle.width,puzzle.height);
   const auto view=viewport.view(boardArea(layout,overview),puzzle.width,puzzle.height,overview);
   renderer.clearScreen();
-  std::string title=puzzle.definition.title.empty()?gameName(puzzle.definition.game):puzzle.definition.title;
+  std::string title=puzzle.definition.displayTitle().empty()?gameName(puzzle.definition.game):puzzle.definition.displayTitle();
   const bool truncated=renderer.getTextWidth(SMALL_FONT_ID,title.c_str())>layout.title.w-4;
   while(!title.empty() && renderer.getTextWidth(SMALL_FONT_ID,(title+(truncated?"...":"")).c_str())>layout.title.w-4) {
     size_t n=title.size()-1;
@@ -954,6 +995,11 @@ void PuzzleActivity::render(RenderLock&&) {
   else if (puzzle.solved()) std::snprintf(status,sizeof(status),"Solved!");
   else if (checkTarget!=-1) std::snprintf(status,sizeof(status),"Error at row %d, column %d",checkTarget/puzzle.width+1,checkTarget%puzzle.width+1);
   else if (overview) std::snprintf(status,sizeof(status),"Tap overview to jump to a location");
+  else if(groupInspect) {
+    auto group=inspectedGroup();int n=static_cast<int>(std::count(group.begin(),group.end(),1));
+    if(n)std::snprintf(status,sizeof(status),"Group: %d cells | Choose a mode to edit",n);
+    else std::snprintf(status,sizeof(status),"Groups: tap a marked cell to inspect");
+  }
   else if (check.conflicts) std::snprintf(status,sizeof(status),puzzle.definition.basicGrid()?"%d conflicting clues - Check":"%d conflicts - Check",check.conflicts);
   else if(puzzle.definition.objects()) {
     const auto& g=puzzle.definition.object;auto a=g.analyze(FillAPix::apiMarks(puzzle.marks));
@@ -971,7 +1017,7 @@ void PuzzleActivity::render(RenderLock&&) {
         detail.firstX+1,detail.firstX+detail.columns,puzzle.width);
   text(renderer,layout.status,status,true,SMALL_FONT_ID);
   for (const auto& b:layout.buttons) {
-    const bool active=isMode(b.action,mode) || (b.action==Action::Overview && overview);
+    const bool active=(!groupInspect&&isMode(b.action,mode)) || (b.action==Action::Overview && overview);
     button(renderer,b.box,label(b.action,overview,&puzzle.definition),active,buttonEnabled(b.action));
   }
   if (dialog!=Dialog::None) renderDialog();
@@ -986,6 +1032,7 @@ void PuzzleActivity::render(RenderLock&&) {
   LOG_INF("KLP","KLP_SIM_UI %u %u %u %d",static_cast<unsigned>(mode),static_cast<unsigned>(overview),
           static_cast<unsigned>(dialog),checkTarget);
   if(puzzle.definition.objects()) LOG_INF("KLP","KLP_SIM_OBJECT %s %s %u",puzzle.definition.game.c_str(),FillAPix::apiMarks(puzzle.marks).c_str(),static_cast<unsigned>(puzzle.solved()));
+  if(groupInspect)LOG_INF("KLP","KLP_SIM_INSPECT %d",inspected);
   if(puzzle.definition.shading()) LOG_INF("KLP","KLP_SIM_SHADE %s %s %u",puzzle.definition.game.c_str(),FillAPix::apiMarks(puzzle.marks).c_str(),static_cast<unsigned>(puzzle.solved()));
   if(puzzle.definition.nonogram()) {
     const auto r=puzzle.lineClues(true,selected.y),c=puzzle.lineClues(false,selected.x);

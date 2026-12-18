@@ -12,13 +12,14 @@ struct IndexEntry {std::string id,key,revision;};
 enum class SyncChoice { Normal, KeepLocal, UseServer };
 class PuzzleServer {
   const ServerConfig config;
+  const std::string language;
   bool request(const std::string& path,const std::string& body,size_t cap,std::string& response,
       const std::function<bool(const uint8_t*,size_t)>& consume={});
   bool readProgress(const SavedBoard& board,RemoteProgress& progress);
   bool upload(SavedBoard& board,const std::string& baseRevision);
  public:
   std::string message;
-  explicit PuzzleServer(ServerConfig c):config(std::move(c)) {}
+  explicit PuzzleServer(ServerConfig c,std::string lang="en"):config(std::move(c)),language(std::move(lang)) {}
   bool catalog(const std::string& game,const CatalogFilters& filters,bool hideSolved,const CatalogPage& cursor,CatalogPage& result);
   bool sources(const std::string& game,std::vector<std::pair<std::string,std::string>>& result);
   bool queue(const std::string& game,const CatalogFilters& filters,int target,

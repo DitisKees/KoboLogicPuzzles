@@ -8,6 +8,7 @@
 #include "ObjectGrid.h"
 #include "CellLoop.h"
 #include "Regions.h"
+#include "Shakashaka.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -101,6 +102,7 @@ inline const char* nonogramAssistModeName(NonogramAssistMode mode) {
 struct GridAssists {
   NonogramAssistMode nonogramAutoTrivial=NonogramAssistMode::Off;
   bool fillAutoZeros=false, fillAutoMax=false, fillAutoMatched=false;
+  bool nonogramNumbers=false;
 };
 struct LineClues {
   bool complete=false, impossible=false;
@@ -145,6 +147,19 @@ struct FillDefinition {
   std::string game="fill-a-pix";
   std::vector<Runs> rowClues{},columnClues{};
   std::string originalTitle{},metadataFingerprint{};
+  std::vector<std::pair<std::string,std::string>> titleTranslations{};
+  bool titlesCached=false;
+  std::string displayLanguage="en"; // transient UI choice, not board progress
+  std::string titleFor(std::string_view language)const {
+    if(language!="original")for(const auto& entry:titleTranslations)if(entry.first==language&&!entry.second.empty())return entry.second;
+    if(language=="en"&&!titlesCached)return title;
+    auto value=originalTitle.empty()?title:originalTitle;
+    for(char& c:value)if(static_cast<unsigned char>(c)<32)c=' ';
+    if(value.size()>240){size_t n=240;while(n>0&&(static_cast<unsigned char>(value[n])&0xc0)==0x80)--n;value.resize(n);}
+    return value;
+  }
+  std::string displayTitle()const{return titleFor(displayLanguage);}
+
   int difficultyQuarter=0,solvability=0;
   std::string namedDifficulty{},namedSolvability{};
   LoopGraph loop{};
@@ -155,11 +170,13 @@ struct FillDefinition {
   ObjectGrid object{};
   CellLoopGraph cellLoop{};
   RegionGrid region{};
+  TriangleGrid triangles{};
+  bool shakashaka() const {return triangleGame(game); }
   bool regions() const {return regionGame(game); }
   bool cellLoops() const {return cellLoopGame(game);}
   bool objects() const {return objectGame(game);}
   bool placement() const {return objects() && object.kind!=ObjectKind::Akari;}
-  bool basicGrid() const {return !shading()&&!objects()&&!regions()&&!cellLoops();}
+  bool basicGrid() const {return !shading()&&!objects()&&!regions()&&!cellLoops()&&!shakashaka();}
   bool shading() const {return shadingGame(game);}
   bool linkapix() const {return game=="link-a-pix";}
   bool galaxies() const {return game=="galaxies";}
@@ -170,6 +187,7 @@ struct FillDefinition {
   bool valid() const {
     if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
     if(solvability<0 || solvability>6) return false;
+    if(shakashaka())return triangles.width==width&&triangles.height==height&&triangles.valid()&&(solution.empty()||triangles.validMarks(solution,true));
     if(regions())return region.width==width&&region.height==height&&region.fillomino==(game=="fillomino")&&region.valid()&&(solution.empty()||region.validMarks(solution,true));
     if(cellLoops())return cellLoop.width==width&&cellLoop.height==height&&cellLoop.yajilin==(game=="yajilin")&&cellLoop.valid()&&(solution.empty()||cellLoop.validMarks(solution,true));
     if(objects()) return object.width==width && object.height==height && object.kind==objectKind(game) && object.valid() && (solution.empty() || object.validMarks(solution,true));

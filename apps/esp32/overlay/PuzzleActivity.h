@@ -18,7 +18,8 @@ class PuzzleActivity final : public Activity {
   Cell selected{};
   int checkTarget = -1;
   size_t fleetPage=0;
-  bool overview = false;
+  bool overview = false, groupInspect=false;
+  int inspected=-1;
   Dialog dialog = Dialog::None;
   std::string notice;
   FillAPix::Board checkpoint{};
@@ -46,6 +47,7 @@ class PuzzleActivity final : public Activity {
   Rect placementArea(Rect area,int zoom) const;
   void renderNonogramClues(const GridView& view,const PuzzleLayout& layout);
   void renderGrid(const GridView& view);
+  std::vector<uint8_t> inspectedGroup()const;
   void renderShading(const GridView& view);
   void renderObjects(const GridView& view,bool overview=false);
   void renderPlacementClues(const GridView& view);

@@ -5,7 +5,7 @@
 
 namespace klp {
 class RegionActivity final : public Activity {
-  enum class Mode { Draw, Clear, Pick, Pan };
+  enum class Mode { Draw, Clear, Pick, Pan, Groups };
   enum class Dialog { None, Tools, Check, Rules, Checkpoint, Restart, Notice, Number };
   SavedBoard saved;
   EdgeBoard<RegionGrid> board;
