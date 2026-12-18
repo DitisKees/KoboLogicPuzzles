@@ -36,6 +36,8 @@ std::string title(JsonVariantConst v) {
 std::string source(JsonVariantConst v) {
   auto name=str(v["metadata"]["sourceName"]);
   if(name.empty()) name=str(v["metadata"]["source"]);
+  if(name.empty()) name=str(v["metadata"]["attributions"][0]["sourceName"]);
+  if(name.empty()) name=str(v["metadata"]["attributions"][0]["source"]);
   if(name.empty() && v["game"]=="nonogram") name="WebPBN";
   if(name.empty() && v["game"]=="hashi") name="Bridges";
   return displayText(name,100);
@@ -64,7 +66,40 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
   if(!supportedGame(d.game) || v["schemaVersion"]!=1 || !v["width"].is<int>() || !v["height"].is<int>()) return false;
   d.id=str(v["id"]); d.key=str(v["progressKey"]); d.width=v["width"].as<int>(); d.height=v["height"].as<int>();
   if(!identityMatches(d.id,d.key,d.game) || !validDimensions(d.width,d.height)) return false;
-  if(d.linkapix()) {
+  if(d.objects()) {
+    auto& g=d.object;g.width=d.width;g.height=d.height;g.kind=objectKind(d.game);
+    if(g.kind==ObjectKind::Akari) {
+      auto values=v["clues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
+      g.givens.reserve(values.size());
+      for(auto n:values){if(!n.is<int>()||n.as<int>()< -2||n.as<int>()>4)return false;int c=n.as<int>();g.givens+=c==-2?'.':c==-1?'#':static_cast<char>('0'+c);}
+    } else {
+      auto totals=[](JsonVariantConst v,int count,int maximum,std::vector<int>& out) {
+        if(!v.is<JsonArrayConst>()||v.size()!=static_cast<size_t>(count))return false;
+        for(auto line:v.as<JsonArrayConst>()) {
+          if(!line.is<JsonArrayConst>()||line.size()>1)return false;
+          if(line.size()==0)out.push_back(-1);
+          else {if(!line[0].is<int>()||line[0].as<int>()<0||line[0].as<int>()>maximum)return false;out.push_back(line[0].as<int>());}
+        }return true;
+      };
+      g.givens=str(v["givens"]);
+      if(!totals(v["rowClues"],d.height,d.width,g.rows)||!totals(v["columnClues"],d.width,d.height,g.columns))return false;
+      if(g.kind==ObjectKind::Battleships) {
+        auto fleet=v["fleet"].as<JsonArrayConst>();if(fleet.size()>static_cast<size_t>(std::max(d.width,d.height)))return false;
+        for(auto n:fleet){if(!n.is<int>())return false;g.fleet.push_back(n.as<int>());}
+      }
+    }
+    if(!g.valid()||(!v["solution"].isNull()&&!v["solution"].is<const char*>()))return false;
+    namedRatings(v["metadata"],d);
+  } else if(d.shading()) {
+    auto clues=v["clues"].as<JsonArrayConst>();auto& g=d.shade;
+    g.width=d.width;g.height=d.height;g.kind=shadeKind(d.game);
+    if(clues.size()!=static_cast<size_t>(d.width*d.height))return false;
+    g.clues.reserve(clues.size());
+    for(auto c:clues){if(!c.is<int>())return false;g.clues.push_back(c.as<int>());}
+    if(!g.valid())return false;
+    if(!v["solution"].isNull()&&!v["solution"].is<const char*>())return false;
+    namedRatings(v["metadata"],d);
+  } else if(d.linkapix()) {
     auto clues=v["clues"].as<JsonArrayConst>();
     const int cells=d.width*d.height;
     if(clues.size()==0||clues.size()>static_cast<size_t>(cells)) return false;
@@ -246,8 +281,8 @@ bool PuzzleServer::catalog(const std::string& game,const CatalogFilters& filters
   if(!filters.valid(game)) {message="Invalid catalog filters.";return false;}
   std::string path="/puzzles?game="+game+"&limit=5&unsolvedFirst=true&order="+filters.order;
   if(game=="nonogram" || game=="hashi") path+="&includeCollections=true";
-  for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i).empty())
-    path+="&"+std::string(filterName(game,i))+"="+urlEncode(filters.value(i));
+  for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i,game).empty())
+    path+="&"+std::string(filterName(game,i))+"="+urlEncode(filters.value(i,game));
   if(game=="galaxies" && !filters.variant.empty()) path+="&variant="+filters.variant;
   if(!cursor.beforeId.empty())
     path+="&beforeId="+urlEncode(cursor.beforeId)+"&orderCursor="+urlEncode(cursor.orderCursor)+
@@ -265,7 +300,7 @@ bool PuzzleServer::catalog(const std::string& game,const CatalogFilters& filters
     p.id=str(v["id"]);p.title=title(v);p.source=source(v);p.origin=config.origin;
     p.width=v["width"].as<int>();p.height=v["height"].as<int>();
     const auto status=str(v["status"]);p.completed=status=="solved";p.started=status=="started";
-    if(str(v["game"])!=game || gameOfId(p.id)!=game || !validDimensions(p.width,p.height) ||
+    if(str(v["game"])!=game || gameOfId(p.id)!=game || !validDimensions(p.width,p.height) || (smallShading(game)&&(p.width<2||p.height<2||p.width>12||p.height>12)) ||
        (status!="solved" && status!="started" && status!="unstarted") || ++received>5) return false;
     if(game=="galaxies") {
       auto picture=v["metadata"]["picture"];
@@ -313,7 +348,7 @@ bool PuzzleServer::queue(const std::string& game,const CatalogFilters& filters,i
   if(!filters.valid(game) || target<1 || target>filters.queue) {message="Invalid queue target.";return false;}
   JsonDocument req;req["game"]=game;req["targetCount"]=target;req["order"]=filters.order;
   if(game=="nonogram" || game=="hashi") req["includeCollections"]=true;
-  for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i).empty()) req[filterName(game,i)]=filters.value(i);
+  for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i,game).empty()) req[filterName(game,i)]=filters.value(i,game);
   if(game=="galaxies" && !filters.variant.empty()) req["variant"]=filters.variant;
   auto cached=req["cachedUnstartedPuzzleIds"].to<JsonArray>();
   auto excluded=req["excludedPuzzleIds"].to<JsonArray>();
@@ -389,7 +424,7 @@ bool PuzzleServer::refreshMetadata(const std::vector<std::string>& ids) {
       d.difficultyQuarter=rating(metadata["difficulty"],4,1,5);
       d.solvability=rating(metadata["solvability"],1,1,6);
     }
-    if(d.hashi() || d.galaxies() || d.linkapix()) namedRatings(metadata,d);
+    if(d.hashi() || d.galaxies() || d.linkapix() || d.shading() || d.objects()) namedRatings(metadata,d);
     if(d.slitherlink()) {auto n=str(metadata["difficulty"]);if(!normalizeGameFilter("slitherlink",FilterField::Difficulty,n,d.loopDifficulty) || n.find(',')!=std::string::npos) d.loopDifficulty.clear();}
     d.metadataFingerprint=fingerprint;
     if(!saveBoard(b)) return false;

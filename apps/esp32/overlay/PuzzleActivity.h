@@ -17,6 +17,7 @@ class PuzzleActivity final : public Activity {
   TouchMotion motion;
   Cell selected{};
   int checkTarget = -1;
+  size_t fleetPage=0;
   bool overview = false;
   Dialog dialog = Dialog::None;
   std::string notice;
@@ -41,9 +42,13 @@ class PuzzleActivity final : public Activity {
   int fitZoom(const PuzzleLayout& layout,bool preferReadable) const;
   void setZoom(int next,const PuzzleLayout& layout);
   NonogramGutters gutters(const PuzzleLayout& layout,int zoom) const;
-  Rect boardArea(const PuzzleLayout& layout,bool inOverview=false) const;
+  Rect boardArea(const PuzzleLayout& layout,bool inOverview=false,int zoom=99) const;
+  Rect placementArea(Rect area,int zoom) const;
   void renderNonogramClues(const GridView& view,const PuzzleLayout& layout);
   void renderGrid(const GridView& view);
+  void renderShading(const GridView& view);
+  void renderObjects(const GridView& view,bool overview=false);
+  void renderPlacementClues(const GridView& view);
   void renderOverview(const GridView& view, const GridView& detail);
   void renderDialog();
  public:

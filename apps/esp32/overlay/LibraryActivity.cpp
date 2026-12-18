@@ -12,7 +12,10 @@
 
 namespace klp {
 namespace {
-std::string nextGame(const std::string& game) {return game=="fill-a-pix"?"nonogram":game=="nonogram"?"hashi":game=="hashi"?"slitherlink":game=="slitherlink"?"galaxies":game=="galaxies"?"link-a-pix":"fill-a-pix";}
+std::string nextGame(const std::string& game) {
+  for(size_t i=0;i<games.size();++i)if(game==games[i])return games[(i+1)%games.size()];
+  return games[0];
+}
 const std::vector<std::pair<std::string,std::string>>& ratingOptions(std::string_view game,bool difficulty) {
   static const std::vector<std::pair<std::string,std::string>> difficulties={{"easy","Easy"},{"medium","Medium"},{"hard","Hard"},{"expert","Expert"}};
   static const std::vector<std::pair<std::string,std::string>> hashi={{"basic_logic","Basic logic"},{"advanced_logic","Advanced logic"},{"bounded_lookahead","Bounded lookahead"},{"requires_search","Requires search"},{"unknown","Unknown"}};
@@ -24,7 +27,8 @@ const std::vector<std::pair<std::string,std::string>>& ratingOptions(std::string
     return values;
   }();
   if(game=="slitherlink") return difficulty?loopDifficulty:tilings;
-  return difficulty?difficulties:(game=="hashi"||game=="galaxies"||game=="link-a-pix")?hashi:nonogram;
+  if(game=="nurikabe"&&!difficulty) {static const std::vector<std::pair<std::string,std::string>> logic(hashi.begin(),hashi.end()-1);return logic;}
+  return difficulty?difficulties:(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game))?hashi:nonogram;
 }
 constexpr int perPage=5;
 struct Layout {
@@ -98,7 +102,7 @@ void LibraryActivity::editFilter(int field) {
     "Offline queue target 0-20 (0=off)"};
   const auto initial=field==5?std::to_string(f.queue):f.values[static_cast<size_t>(field)];
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer,mappedInput,
-    prompts[field],initial,field==5?2:512,InputType::Text),
+    smallShading(game)&&field<2?(field==0?"Width 2-12 (blank=any)":"Height 2-12 (blank=any)"):prompts[field],initial,field==5?2:512,InputType::Text),
     [this,field](const ActivityResult& r) {
       if(r.isCancelled) return;
       const auto* key=std::get_if<KeyboardResult>(&r.data);
@@ -281,7 +285,7 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
           if(duplicate!=stock.end() || !addBoard(b)) {++failed;queueIncomplete=true;persisted=false;break;}
           const auto& d=b.definition;
           stock.push_back({d.id,d.key,d.title,d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
-            b.marks.find_first_not_of('.')!=std::string::npos,true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.namedDifficulty,d.namedSolvability,d.loopTiling,d.loopDifficulty,d.galaxy.picture});
+            b.marks!=blankMarks(b.definition),true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.namedDifficulty,d.namedSolvability,d.loopTiling,d.loopDifficulty,d.galaxy.picture});
           ++added;
           if(b.completed || !b.revision.empty()) {queueIncomplete=true;persisted=false;break;}
         }
@@ -330,7 +334,7 @@ void LibraryActivity::restoreStarted(PuzzleServer& server) {
     if(!server.download(entry.id,b) || b.definition.key!=entry.key) {++failed;continue;}
     // Review the fresh revision again before writing. Never replace a board
     // or import a solved board that cannot help the offline player.
-    if(b.completed || b.revision.empty() || b.marks.find_first_not_of('.')==std::string::npos) continue;
+    if(b.completed || b.revision.empty() || b.marks==blankMarks(b.definition)) continue;
     if(addBoard(b)) {++restored;restoredKeys.push_back(entry.key);}else ++failed;
   }
   restoreOffset=endOffset<total?endOffset:0;
@@ -474,7 +478,7 @@ void LibraryActivity::loop() {
       for(int i=0;i<5;++i) {
         if(!l.row(i).contains(p)) continue;
         if(i==4) {openNetwork(Task::Sources);return;}
-        if((i==3 && game!="fill-a-pix") || (i==2 && (game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"))) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
+        if((i==3 && game!="fill-a-pix") || (i==2 && (game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)))) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
         if(i<2 || game!="fill-a-pix") {editFilter(i);return;}
       }
       if(l.footer(0).contains(p)) {
@@ -552,7 +556,7 @@ void LibraryActivity::render(RenderLock&&) {
           std::string difficulty=it->difficultyQuarter?std::to_string(it->difficultyQuarter/4)+
             std::array<const char*,4>{"",".25",".5",".75"}[it->difficultyQuarter%4]:"Unrated";
           line(renderer,l.demo(),"Difficulty: "+difficulty+" | "+levels[it->solvability],SMALL_FONT_ID);
-        } else if(it->game=="hashi" || it->game=="galaxies" || it->game=="link-a-pix") {
+        } else if(it->game=="hashi" || it->game=="galaxies" || it->game=="link-a-pix"||shadingGame(it->game)||objectGame(it->game)) {
           auto label=[&](bool difficulty,const std::string& value) {
             for(const auto& option:ratingOptions("hashi",difficulty)) if(option.first==value) return option.second;
             return std::string("Unrated");
@@ -574,14 +578,14 @@ void LibraryActivity::render(RenderLock&&) {
     button(renderer,l.top(1),"Source IDs",!busy);
     line(renderer,l.headline(),std::string(gameName(game))+" filters",UI_12_FONT_ID,true);
     if(game=="galaxies") button(renderer,l.demo(),"Variant: "+(f.variant.empty()?std::string("Any"):f.variant=="picture"?"Picture only":"Classic only"));
-    const char* labels[]={"Width","Height",(game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix")?"Difficulty":"Difficulty (1-5)",game=="slitherlink"?"Tiling":(game=="hashi"||game=="galaxies"||game=="link-a-pix")?"Solvability":"Solvability (1-6)","Sources"};
+    const char* labels[]={"Width","Height",(game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game))?"Difficulty":"Difficulty (1-5)",game=="slitherlink"?"Tiling":(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game))?"Solvability":"Solvability (1-6)","Sources"};
     for(int i=0;i<5;++i) {
       const bool enabled=i<2 || i==4 || game!="fill-a-pix";
       const auto r=l.row(i);
       if(enabled) {
         renderer.drawRect(r.x,r.y,r.w,r.h);
         line(renderer,{r.x,r.y,r.w,r.h/2},labels[i],UI_10_FONT_ID,true);
-        line(renderer,{r.x,r.y+r.h/2,r.w,r.h/2},f.values[i].empty()?(i<2?"Any (1-50)":"Any"):f.values[i],SMALL_FONT_ID);
+        line(renderer,{r.x,r.y+r.h/2,r.w,r.h/2},f.values[i].empty()?(i<2?(smallShading(game)?"Any (2-12)":"Any (1-50)"):"Any"):f.values[i],SMALL_FONT_ID);
       }
     }
     button(renderer,l.footer(0),"Reset");button(renderer,l.footer(1),"Queue: "+std::to_string(f.queue));

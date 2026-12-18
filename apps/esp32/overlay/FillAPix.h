@@ -4,6 +4,8 @@
 #include "Loop.h"
 #include "Galaxies.h"
 #include "LinkAPix.h"
+#include "Shading.h"
+#include "ObjectGrid.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -147,6 +149,12 @@ struct FillDefinition {
   std::string loopTiling{},loopDifficulty{};
   GalaxyGraph galaxy{};
   LinkGraph link{};
+  ShadeGrid shade{};
+  ObjectGrid object{};
+  bool objects() const {return objectGame(game);}
+  bool placement() const {return objects() && object.kind!=ObjectKind::Akari;}
+  bool basicGrid() const {return !shading()&&!objects();}
+  bool shading() const {return shadingGame(game);}
   bool linkapix() const {return game=="link-a-pix";}
   bool galaxies() const {return game=="galaxies";}
   bool slitherlink() const {return game=="slitherlink";}
@@ -156,6 +164,8 @@ struct FillDefinition {
   bool valid() const {
     if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
     if(solvability<0 || solvability>6) return false;
+    if(objects()) return object.width==width && object.height==height && object.kind==objectKind(game) && object.valid() && (solution.empty() || object.validMarks(solution,true));
+    if(shading()) return shade.width==width && shade.height==height && shade.kind==shadeKind(game) && shade.valid() && (solution.empty() || shade.validMarks(solution,true));
     if(linkapix()) return validDimensions(width,height) && link.width==width && link.height==height && link.valid() && (solution.empty() || link.validSolution(solution));
     if(galaxies()) return validDimensions(width,height) && galaxy.width==width && galaxy.height==height && galaxy.valid() && (solution.empty() || galaxy.validSolution(solution));
     if(slitherlink()) return validDimensions(width,height) && validLoopTiling(loopTiling) && loop.valid() && (solution.empty() || loop.validSolution(solution));
@@ -223,13 +233,18 @@ class FillAPix : public GridMarks {
   }
   const FillDefinition definition;
   explicit FillAPix(FillDefinition d=demo())
-      : GridMarks(d.width,d.height),definition(std::move(d)) {}
+      : GridMarks(d.width,d.height),definition(std::move(d)) {
+    if(definition.shading())for(int i=0;i<cells;++i)if(definition.shade.locked(i))lockCell(i,definition.shade.kind==ShadeKind::Nurikabe?White:Unknown);
+    if(definition.objects())for(int i=0;i<cells;++i)if(definition.object.locked(i)) {
+      char mark=definition.object.fixedMark(i);lockCell(i,mark=='#'?Black:mark=='x'?White:Unknown);
+    }
+  }
   enum class ClueState { Open, Matched, Satisfied, Conflict, Absent };
   struct Counts { int black = 0, undecided = 0; };
   struct Check { int conflicts = 0, unfinished = 0, errors = 0, remaining = 0, firstError = -1; };
 
   int clue(int x, int y) const {
-    if(definition.nonogram()) return -1;
+    if(definition.nonogram() || !definition.basicGrid()) return -1;
     char c=definition.clues[y*width+x]; return c=='.' ? -1 : c-'0';
   }
   Counts counts(int x, int y) const {
@@ -272,7 +287,7 @@ class FillAPix : public GridMarks {
   // Deductions only write unknown cells; a whole automatic batch has its own
   // history snapshot. Undo/redo and checkpoint restoration never invoke it.
   bool applyAssists(const GridAssists& options,bool atStart=false) {
-    if(strokeActive()) return false;
+    if(strokeActive() || !definition.basicGrid()) return false;
     bool changed=false;
     if(definition.nonogram()) {
       if(options.nonogramAutoTrivial!=NonogramAssistMode::EveryMove &&
@@ -324,6 +339,8 @@ class FillAPix : public GridMarks {
     return changed && replace(marks);
   }
   bool solved() const {
+    if(definition.objects())return definition.object.validMarks(apiMarks(marks),true);
+    if(definition.shading())return definition.shade.validMarks(apiMarks(marks),true);
     if(definition.nonogram()) {
       for(int y=0;y<height;++y) if(blackRuns(line(true,y))!=definition.rowClues[y]) return false;
       for(int x=0;x<width;++x) if(blackRuns(line(false,x))!=definition.columnClues[x]) return false;
@@ -337,6 +354,20 @@ class FillAPix : public GridMarks {
   bool hasSolution() const { return !definition.solution.empty(); }
   Check check() const {
     Check result;
+    if(definition.objects()) {
+      auto a=definition.object.analyze(apiMarks(marks));result.conflicts=a.conflicts;
+      if(definition.object.kind==ObjectKind::Akari)result.unfinished=a.unlit;
+      else {
+        for(auto state:a.rows)result.unfinished+=state!=ObjectState::Matched;
+        for(auto state:a.columns)result.unfinished+=state!=ObjectState::Matched;
+        for(size_t i=0;i<a.rows.size();++i)result.unfinished-=definition.object.rows[i]<0;
+        for(size_t i=0;i<a.columns.size();++i)result.unfinished-=definition.object.columns[i]<0;
+      }
+    }
+    if(definition.shading()) {
+      auto a=definition.shade.analyze(apiMarks(marks));result.conflicts=a.conflicts;
+      for(int i=0;i<cells;++i)if(marks[i]==Unknown&&!definition.shade.locked(i))++result.unfinished;
+    }
     if(definition.nonogram()) {
       for(bool row:{true,false}) for(int i=0;i<(row?height:width);++i) {
         auto state=lineState(row,i);
@@ -346,7 +377,7 @@ class FillAPix : public GridMarks {
     }
     for (int y = 0; y < height; ++y)
       for (int x = 0; x < width; ++x) {
-        const auto state = definition.nonogram()?ClueState::Absent:clueState(x,y);
+        const auto state = (definition.nonogram()||!definition.basicGrid())?ClueState::Absent:clueState(x,y);
         result.conflicts += state == ClueState::Conflict;
         result.unfinished += state == ClueState::Conflict || state == ClueState::Open;
         const auto mark = at({x,y});
@@ -376,6 +407,8 @@ class FillAPix : public GridMarks {
       if(c<'0'||c>'2') return false;
       next[i]=static_cast<Mark>(c-'0');
     }
+    if(definition.objects()&&!definition.object.validMarks(apiMarks(next)))return false;
+    if(definition.shading()&&!definition.shade.validMarks(apiMarks(next)))return false;
     output=std::move(next);
     return true;
   }
