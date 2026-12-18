@@ -66,7 +66,19 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
   if(!supportedGame(d.game) || v["schemaVersion"]!=1 || !v["width"].is<int>() || !v["height"].is<int>()) return false;
   d.id=str(v["id"]); d.key=str(v["progressKey"]); d.width=v["width"].as<int>(); d.height=v["height"].as<int>();
   if(!identityMatches(d.id,d.key,d.game) || !validDimensions(d.width,d.height)) return false;
-  if(d.objects()) {
+  if(d.regions()) {
+    auto& g=d.region;g.width=d.width;g.height=d.height;g.fillomino=d.game=="fillomino";
+    auto values=v["clues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
+    for(auto c:values){if(!c.is<int>())return false;g.clues.push_back(c.as<int>());}
+    if(!g.valid()||(!v["solution"].isNull()&&!v["solution"].is<const char*>()))return false;
+    namedRatings(v["metadata"],d);
+  } else if(d.cellLoops()) {
+    auto& g=d.cellLoop;g.width=d.width;g.height=d.height;g.yajilin=d.game=="yajilin";
+    auto values=v["clues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
+    for(auto c:values){if(!c.is<int>())return false;g.clues.push_back(c.as<int>());}
+    if(!g.valid()||(!v["solution"].isNull()&&!v["solution"].is<const char*>()))return false;
+    namedRatings(v["metadata"],d);
+  } else if(d.objects()) {
     auto& g=d.object;g.width=d.width;g.height=d.height;g.kind=objectKind(d.game);
     if(g.kind==ObjectKind::Akari) {
       auto values=v["clues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
@@ -300,7 +312,7 @@ bool PuzzleServer::catalog(const std::string& game,const CatalogFilters& filters
     p.id=str(v["id"]);p.title=title(v);p.source=source(v);p.origin=config.origin;
     p.width=v["width"].as<int>();p.height=v["height"].as<int>();
     const auto status=str(v["status"]);p.completed=status=="solved";p.started=status=="started";
-    if(str(v["game"])!=game || gameOfId(p.id)!=game || !validDimensions(p.width,p.height) || (smallShading(game)&&(p.width<2||p.height<2||p.width>12||p.height>12)) ||
+    if(str(v["game"])!=game || gameOfId(p.id)!=game || !validDimensions(p.width,p.height) || ((smallShading(game)||cellLoopGame(game)||game=="fillomino")&&(p.width<2||p.height<2||p.width>12||p.height>12)) || (game=="fillomino"&&p.width*p.height>=static_cast<int>(regionAlphabet.size())) ||
        (status!="solved" && status!="started" && status!="unstarted") || ++received>5) return false;
     if(game=="galaxies") {
       auto picture=v["metadata"]["picture"];
@@ -360,7 +372,7 @@ bool PuzzleServer::queue(const std::string& game,const CatalogFilters& filters,i
   std::vector<SavedBoard> next;
   {
     std::string raw;
-    if(!request("/offline-queue",encode(req),game=="slitherlink"?maxLoopDefinitionBytes:game=="galaxies"?maxGalaxyDefinitionBytes:game=="link-a-pix"?maxLinkDefinitionBytes:game=="hashi"?hashiDefinitionCap:32000,raw)) return false;
+    if(!request("/offline-queue",encode(req),game=="slitherlink"?maxLoopDefinitionBytes:game=="galaxies"?maxGalaxyDefinitionBytes:game=="link-a-pix"?maxLinkDefinitionBytes:game=="hashi"?hashiDefinitionCap:game=="shikaku"?maxRegionDefinitionBytes:32000,raw)) return false;
     JsonDocument doc;
     if(deserializeJson(doc,raw) || !doc["puzzles"].is<JsonArrayConst>() ||
        !doc["remaining"].is<int>() || doc["remaining"].as<int>()<0 ||
@@ -424,7 +436,7 @@ bool PuzzleServer::refreshMetadata(const std::vector<std::string>& ids) {
       d.difficultyQuarter=rating(metadata["difficulty"],4,1,5);
       d.solvability=rating(metadata["solvability"],1,1,6);
     }
-    if(d.hashi() || d.galaxies() || d.linkapix() || d.shading() || d.objects()) namedRatings(metadata,d);
+    if(d.hashi() || d.galaxies() || d.linkapix() || d.shading() || d.objects() || d.cellLoops() || d.regions()) namedRatings(metadata,d);
     if(d.slitherlink()) {auto n=str(metadata["difficulty"]);if(!normalizeGameFilter("slitherlink",FilterField::Difficulty,n,d.loopDifficulty) || n.find(',')!=std::string::npos) d.loopDifficulty.clear();}
     d.metadataFingerprint=fingerprint;
     if(!saveBoard(b)) return false;
@@ -500,7 +512,7 @@ bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
   started=false;
   JsonDocument req;req["boards"][0]["puzzleId"]=entry.id;
   std::string raw;
-  if(!request("/progress/read",encode(req),gameOfId(entry.id)=="hashi"?hashiProgressCap:16000,raw)) return false;
+  if(!request("/progress/read",encode(req),gameOfId(entry.id)=="hashi"?hashiProgressCap:gameOfId(entry.id)=="shikaku"?maxRegionMarks+2000:16000,raw)) return false;
   JsonDocument doc;
   if(deserializeJson(doc,raw) || !doc["boards"].is<JsonArrayConst>() || doc["boards"].size()!=1) {
     message="Invalid restore response.";return false;
@@ -518,8 +530,18 @@ bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
   }
   if(!p["marks"].is<const char*>()) return false;
   auto marks=str(p["marks"]);
+  if(gameOfId(entry.id)=="shikaku") {
+    if(marks.size()>maxRegionMarks||marks.find_first_not_of("0123456789,;")!=std::string::npos)return false;
+    started=!p["completed"].as<bool>()&&!marks.empty();return true;
+  }
+  // Fillomino includes givens in its blank marks. Download the definition
+  // to distinguish actual started progress from the initial givens.
+  if(gameOfId(entry.id)=="fillomino") {
+    if(marks.empty()||marks.size()>=regionAlphabet.size()||marks.find_first_not_of(regionAlphabet)!=std::string::npos)return false;
+    started=!p["completed"].as<bool>()&&marks.find_first_not_of('.')!=std::string::npos;return true;
+  }
   if(marks.empty() && gameOfId(entry.id)=="galaxies") return true;
-  if(marks.empty() || marks.find_first_not_of(gameOfId(entry.id)=="link-a-pix"?"123456789abcdefx.":"#x.")!=std::string::npos) return false;
+  if(marks.empty() || marks.find_first_not_of(gameOfId(entry.id)=="yajilin"?"123456789abcdefx.#":(gameOfId(entry.id)=="link-a-pix"||gameOfId(entry.id)=="masyu")?"123456789abcdefx.":"#x.")!=std::string::npos) return false;
   started=!p["completed"].as<bool>() && marks.size()<=(gameOfId(entry.id)=="slitherlink"?maxLoopEdges:gameOfId(entry.id)=="galaxies"?maxGalaxyEdges:static_cast<size_t>(maxGridSide*maxGridSide)) &&
     marks.find_first_not_of('.')!=std::string::npos;
   return true;
@@ -528,7 +550,7 @@ bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
 bool PuzzleServer::readProgress(const SavedBoard& b,RemoteProgress& result) {
   JsonDocument req; req["boards"][0]["puzzleId"]=b.definition.id;
   std::string raw;
-  if(!request("/progress/read",encode(req),b.definition.hashi()?hashiProgressCap:12000,raw)) return false;
+  if(!request("/progress/read",encode(req),b.definition.hashi()?hashiProgressCap:b.definition.game=="shikaku"?maxRegionMarks+2000:12000,raw)) return false;
   JsonDocument doc;
   message="Invalid progress response.";
   if(deserializeJson(doc,raw) || !doc["boards"].is<JsonArrayConst>() || doc["boards"].size()!=1) return false;
@@ -556,7 +578,7 @@ bool PuzzleServer::download(const std::string& id,SavedBoard& result) {
   SavedBoard next; next.origin=config.origin;
   {
     std::string raw;
-    if(!request("/puzzles/"+id+"?includeSolution=true","",gameOfId(id)=="slitherlink"?maxLoopDefinitionBytes:gameOfId(id)=="galaxies"?maxGalaxyDefinitionBytes:gameOfId(id)=="link-a-pix"?maxLinkDefinitionBytes:gameOfId(id)=="hashi"?hashiDefinitionCap:32000,raw)) return false;
+    if(!request("/puzzles/"+id+"?includeSolution=true","",gameOfId(id)=="slitherlink"?maxLoopDefinitionBytes:gameOfId(id)=="galaxies"?maxGalaxyDefinitionBytes:gameOfId(id)=="link-a-pix"?maxLinkDefinitionBytes:gameOfId(id)=="hashi"?hashiDefinitionCap:gameOfId(id)=="shikaku"?maxRegionDefinitionBytes:32000,raw)) return false;
     JsonDocument doc;
     if(deserializeJson(doc,raw) || !decodeDefinition(doc.as<JsonVariantConst>(),next.definition) || next.definition.id!=id) {
       message="Unsupported or invalid puzzle.";return false;

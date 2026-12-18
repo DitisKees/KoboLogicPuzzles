@@ -4,6 +4,8 @@
 #include "LoopActivity.h"
 #include "GalaxiesActivity.h"
 #include "LinkAPixActivity.h"
+#include "CellLoopActivity.h"
+#include "RegionActivity.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include "activities/network/WifiSelectionActivity.h"
@@ -28,7 +30,7 @@ const std::vector<std::pair<std::string,std::string>>& ratingOptions(std::string
   }();
   if(game=="slitherlink") return difficulty?loopDifficulty:tilings;
   if(game=="nurikabe"&&!difficulty) {static const std::vector<std::pair<std::string,std::string>> logic(hashi.begin(),hashi.end()-1);return logic;}
-  return difficulty?difficulties:(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game))?hashi:nonogram;
+  return difficulty?difficulties:(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game))?hashi:nonogram;
 }
 constexpr int perPage=5;
 struct Layout {
@@ -102,7 +104,7 @@ void LibraryActivity::editFilter(int field) {
     "Offline queue target 0-20 (0=off)"};
   const auto initial=field==5?std::to_string(f.queue):f.values[static_cast<size_t>(field)];
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer,mappedInput,
-    smallShading(game)&&field<2?(field==0?"Width 2-12 (blank=any)":"Height 2-12 (blank=any)"):prompts[field],initial,field==5?2:512,InputType::Text),
+    (smallShading(game)||cellLoopGame(game)||game=="fillomino")&&field<2?(field==0?"Width 2-12 (blank=any)":"Height 2-12 (blank=any)"):prompts[field],initial,field==5?2:512,InputType::Text),
     [this,field](const ActivityResult& r) {
       if(r.isCancelled) return;
       const auto* key=std::get_if<KeyboardResult>(&r.data);
@@ -160,7 +162,9 @@ void LibraryActivity::play(bool demo) {
   else {
     SavedBoard b;
     if(!loadBoard(selected,b)) {RenderLock lock(*this);message="Cannot read saved puzzle.";requestUpdate();return;}
-    if(b.definition.linkapix()) activity=std::make_unique<LinkAPixActivity>(renderer,mappedInput,std::move(b));
+    if(b.definition.regions())activity=std::make_unique<RegionActivity>(renderer,mappedInput,std::move(b));
+    else if(b.definition.cellLoops())activity=std::make_unique<CellLoopActivity>(renderer,mappedInput,std::move(b));
+    else if(b.definition.linkapix()) activity=std::make_unique<LinkAPixActivity>(renderer,mappedInput,std::move(b));
     else if(b.definition.galaxies()) activity=std::make_unique<GalaxiesActivity>(renderer,mappedInput,std::move(b));
     else if(b.definition.slitherlink()) activity=std::make_unique<LoopActivity>(renderer,mappedInput,std::move(b));
     else if(b.definition.hashi()) activity=std::make_unique<HashiActivity>(renderer,mappedInput,std::move(b));
@@ -478,7 +482,7 @@ void LibraryActivity::loop() {
       for(int i=0;i<5;++i) {
         if(!l.row(i).contains(p)) continue;
         if(i==4) {openNetwork(Task::Sources);return;}
-        if((i==3 && game!="fill-a-pix") || (i==2 && (game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)))) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
+        if((i==3 && game!="fill-a-pix") || (i==2 && (game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)))) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
         if(i<2 || game!="fill-a-pix") {editFilter(i);return;}
       }
       if(l.footer(0).contains(p)) {
@@ -556,7 +560,7 @@ void LibraryActivity::render(RenderLock&&) {
           std::string difficulty=it->difficultyQuarter?std::to_string(it->difficultyQuarter/4)+
             std::array<const char*,4>{"",".25",".5",".75"}[it->difficultyQuarter%4]:"Unrated";
           line(renderer,l.demo(),"Difficulty: "+difficulty+" | "+levels[it->solvability],SMALL_FONT_ID);
-        } else if(it->game=="hashi" || it->game=="galaxies" || it->game=="link-a-pix"||shadingGame(it->game)||objectGame(it->game)) {
+        } else if(it->game=="hashi" || it->game=="galaxies" || it->game=="link-a-pix"||shadingGame(it->game)||objectGame(it->game)||cellLoopGame(it->game)||regionGame(it->game)) {
           auto label=[&](bool difficulty,const std::string& value) {
             for(const auto& option:ratingOptions("hashi",difficulty)) if(option.first==value) return option.second;
             return std::string("Unrated");
@@ -578,14 +582,14 @@ void LibraryActivity::render(RenderLock&&) {
     button(renderer,l.top(1),"Source IDs",!busy);
     line(renderer,l.headline(),std::string(gameName(game))+" filters",UI_12_FONT_ID,true);
     if(game=="galaxies") button(renderer,l.demo(),"Variant: "+(f.variant.empty()?std::string("Any"):f.variant=="picture"?"Picture only":"Classic only"));
-    const char* labels[]={"Width","Height",(game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game))?"Difficulty":"Difficulty (1-5)",game=="slitherlink"?"Tiling":(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game))?"Solvability":"Solvability (1-6)","Sources"};
+    const char* labels[]={"Width","Height",(game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game))?"Difficulty":"Difficulty (1-5)",game=="slitherlink"?"Tiling":(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game))?"Solvability":"Solvability (1-6)","Sources"};
     for(int i=0;i<5;++i) {
       const bool enabled=i<2 || i==4 || game!="fill-a-pix";
       const auto r=l.row(i);
       if(enabled) {
         renderer.drawRect(r.x,r.y,r.w,r.h);
         line(renderer,{r.x,r.y,r.w,r.h/2},labels[i],UI_10_FONT_ID,true);
-        line(renderer,{r.x,r.y+r.h/2,r.w,r.h/2},f.values[i].empty()?(i<2?(smallShading(game)?"Any (2-12)":"Any (1-50)"):"Any"):f.values[i],SMALL_FONT_ID);
+        line(renderer,{r.x,r.y+r.h/2,r.w,r.h/2},f.values[i].empty()?(i<2?((smallShading(game)||cellLoopGame(game)||game=="fillomino")?"Any (2-12)":"Any (1-50)"):"Any"):f.values[i],SMALL_FONT_ID);
       }
     }
     button(renderer,l.footer(0),"Reset");button(renderer,l.footer(1),"Queue: "+std::to_string(f.queue));

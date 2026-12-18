@@ -677,7 +677,91 @@ void testObjects() {
     CatalogFilters f;f.values[2]="easy,hard";f.values[3]="basic_logic";assert(f.valid(d.game));
   }
 }
+void testCellLoops() {
+  using namespace klp;
+  CellLoopGraph masyu{3,3,false,{2,1,2,1,0,1,2,1,2}};
+  const std::string answer="6ac5.53a9";
+  assert(masyu.valid()&&masyu.validMarks(answer,true)&&masyu.validMarks("6ac5x53a9",true));
+  assert(!masyu.validMarks("6ac5#53a9")&&!masyu.validMarks("6ac5.53a8",true));
+  auto complete=masyu.analyze(answer);assert(complete.groups.size()==1&&complete.closed==1&&complete.matched==8);
+  assert(masyu.analyze("2a8...2a8").groups.size()==2);
+  auto groups=masyu.analyze("28....2a8");assert(groups.groups.size()==2&&groups.groups[0].rank==1&&groups.groups[1].rank==0);
+  assert(cellLoopLabel(0)=="A"&&cellLoopLabel(25)=="Z"&&cellLoopLabel(26)=="AA");
+  CellLoopGraph whiteCorner=masyu;whiteCorner.clues[0]=1;assert(!whiteCorner.validMarks(answer,true));
+  CellLoopGraph blackStraight=masyu;blackStraight.clues[1]=2;assert(!blackStraight.validMarks(answer,true));
+  CellLoopGraph blackNeighbor=masyu;blackNeighbor.clues[0]=2;
+  assert(blackNeighbor.analyze("6c.39....").clues[0]==CellLoopGraph::ClueState::Conflict);
+  CellLoopGraph premature{4,2,false,{2,0,0,2,0,0,0,0}};
+  auto closed=premature.analyze("6c..39..");assert(closed.closed==1&&closed.conflicts>0&&!closed.complete);
+  auto m=masyu.blank();assert(masyu.toggleEdge(m,0,1)&&m=="28.......");
+  assert(masyu.toggleEdge(m,1,2)&&m=="2a8......");
+  assert(!masyu.toggleEdge(m,1,4)); // a third branch is refused
+  assert(masyu.toggleEdge(m,1,2)&&m=="28.......");
+  assert(!masyu.markCell(m,0)&&masyu.markCell(m,4)&&m=="28..x....");
+  assert(!masyu.toggleEdge(m,1,4)&&masyu.clearCell(m,4));
+  std::string oneSided="2........";assert(masyu.validMarks(oneSided)&&masyu.analyze(oneSided).conflicts);
+  assert(masyu.clearCell(oneSided,1)&&oneSided==masyu.blank());
+  std::string branch="2e8.1....";assert(masyu.validMarks(branch)&&masyu.analyze(branch).conflicts);
+  CellLoopGraph yajilin{4,3,true,{-1,-1,-1,-1,-1,101,-1,-1,-1,-1,-1,-1}};
+  const std::string ya="6aac5.#53aa9";assert(yajilin.valid()&&yajilin.validMarks(ya,true));
+  assert(!yajilin.validMarks("6aac5x#53aa9")&&!yajilin.validMarks("6aac5..53aa9",true));
+  auto yan=yajilin.analyze("6aac5..53aa9");assert(yan.closed==1&&!yan.complete&&yan.conflicts==0);
+  auto incorrect=yajilin;incorrect.clues[5]=102;assert(!incorrect.validMarks(ya,true));
+  assert(yajilin.analyze("......##....").conflicts>0);
+  std::string black=yajilin.blank();assert(!yajilin.markCell(black,5)&&yajilin.markCell(black,6)&&black[6]=='#');
+  assert(!yajilin.toggleEdge(black,6,7)&&!yajilin.toggleEdge(black,4,5));
+  assert(yajilin.clearCell(black,6)&&black==yajilin.blank());
+  for(const auto& item:std::array<std::pair<std::string,CellLoopGraph>,2>{{{"masyu",masyu},{"yajilin",yajilin}}}) {
+    FillDefinition d;d.game=item.first;d.width=item.second.width;d.height=item.second.height;d.cellLoop=item.second;
+    d.id=d.key=d.game+"-"+std::string(64,'a');d.solution=d.game=="masyu"?answer:ya;
+    assert(d.valid()&&identityMatches(d.id,d.key,d.game)&&supportedGame(d.game));
+    auto initial=blankMarks(d);SavedBoard b{d,"http://localhost",initial,"","",false,false,false};
+    assert(b.valid()&&applyPull(b,{d.solution,std::string(32,'a'),true,true})&&b.valid());
+    std::string partial=initial;assert(d.cellLoop.toggleEdge(partial,0,1));
+    EdgeBoard<CellLoopGraph> board(d.cellLoop,partial);assert(board.replace(d.solution)&&board.state.complete&&board.undo()&&board.marks==partial&&board.redo());
+    assert(!applyPull(b,{initial,std::string(32,'b'),true,true}));
+    CatalogFilters f;f.values[2]="easy,hard";f.values[3]="basic_logic";assert(f.valid(d.game)&&f.value(0,d.game)=="2-12");
+    f.values[0]="13";assert(!f.valid(d.game));
+  }
+}
+void testRegions() {
+  using namespace klp;
+  RegionGrid sh{4,2,false,{2,0,4,0,2,0,0,0}};
+  const std::string answer="0,0,0,1;0,2,1,3;1,0,1,1";
+  assert(sh.valid()&&sh.blank().empty()&&sh.validMarks("",false)&&!sh.validMarks("",true));
+  assert(sh.validMarks(answer,true));
+  assert(!sh.validMarks("00,0,0,1")&&!sh.validMarks("0,0,0,1;")&&!sh.validMarks("0,0,0,1;0,1,1,2"));
+  assert(!sh.validMarks("1,0,1,1;0,0,0,1")&&!sh.validMarks("0,0,2,1"));
+  std::string marks;assert(sh.rectangle(marks,0,1)&&marks=="0,0,0,1");
+  assert(!sh.rectangle(marks,2,0)&&marks=="0,0,0,1");
+  assert(sh.rectangle(marks,0,4)&&marks=="0,0,1,0"&&sh.analyze(marks).conflicts==2&&sh.firstError(marks,answer)==0);
+  assert(sh.rectangle(marks,4,4,true)&&marks.empty());
+  assert(sh.rectangle(marks,2,7)&&sh.rectangle(marks,0,1)&&sh.rectangle(marks,4,5)&&marks==answer);
+  EdgeBoard<RegionGrid> board(sh,"",96);assert(board.replace(answer)&&board.state.complete&&board.undo()&&board.marks.empty()&&board.redo());
+  RegionGrid large{50,50,false,std::vector<int>(2500,1)};
+  std::vector<RegionRect> rectangles;for(int y=0;y<50;++y)for(int x=0;x<50;++x)rectangles.push_back({y,x,y,x});
+  assert(large.validMarks(large.encode(rectangles),true));
+  RegionGrid fi{3,2,true,{2,0,4,0,0,0}};
+  assert(fi.valid()&&fi.blank()=="2.4..."&&fi.validMarks("244244",true));
+  assert(!fi.validMarks("244444",true)&&!fi.validMarks("24424.",true)&&!fi.validMarks("144244"));
+  assert(fi.analyze("244.44").matched[1]&&!fi.analyze("244.44").complete);
+  marks=fi.blank();assert(!fi.number(marks,0,4)&&fi.number(marks,1,4)&&marks=="244...");
+  assert(fi.number(marks,1,0)&&marks==fi.blank());
+  RegionGrid big{10,6,true,std::vector<int>(60,0)};big.clues[0]=60;
+  assert(big.valid()&&big.blank()[0]==regionAlphabet[60]&&big.validMarks(std::string(60,regionAlphabet[60]),true));
+  RegionGrid oversized{8,8,true,std::vector<int>(64,0)};assert(!oversized.valid());
+  for(auto g:{sh,fi}) {
+    FillDefinition d;d.game=g.fillomino?"fillomino":"shikaku";d.width=g.width;d.height=g.height;d.region=g;
+    d.id=d.key=d.game+"-"+std::string(64,'a');d.solution=g.fillomino?"244244":answer;
+    SavedBoard b;b.definition=d;b.origin="http://127.0.0.1";b.marks=blankMarks(d);
+    assert(b.valid()&&applyPull(b,{d.solution,std::string(32,'b'),true,true})&&b.valid());
+    CatalogFilters f;f.values[2]="easy,hard";f.values[3]="basic_logic";assert(f.valid(d.game));
+    assert(f.value(0,d.game)==(g.fillomino?"2-12":"1-50"));
+  }
+}
 int main() {
+  testRegions();
+  testCellLoops();
   testObjects();
   testShading();
   testLinkAPix();
@@ -711,5 +795,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku, Fillomino, save/restore, geometry, OTA manifest tests passed\n";
 }
