@@ -13,7 +13,7 @@ local UIManager = require("ui/uimanager")
 
 local HashiGame = Game:extend{
     defaultMode = "bridge",
-    buttonRows = { { "bridge", "noBridge", "clear", "groups", "restart" }, { "undo", "redo", "minus", "plus", "check" } },
+    buttonRows = { { "bridge", "noBridge", "clear", "groups", "pan", "restart" }, { "undo", "redo", "minus", "plus", "check" } },
     buttonLabels = { bridge = "Bridge", noBridge = "No bridge", groups = "Groups", restart = "Restart" },
 }
 
@@ -133,8 +133,8 @@ function HashiGame:paintTo(bb)
             or all and "All groups · tap an island to inspect · Groups to exit"
             or self.mode == "groups" and "Tap an island to highlight its group"
             or disconnected and "Connect all islands"
-            or string.format("Rows %d–%d  ·  Columns %d–%d  ·  Two-finger drag to pan", self.row, self.row + l.rows - 1,
-                self.column, self.column + l.columns - 1)
+            or string.format("Rows %d–%d  ·  Columns %d–%d  ·  %s", self.row, self.row + l.rows - 1,
+                self.column, self.column + l.columns - 1, self.mode == "pan" and "Drag to pan" or "Two-finger drag to pan")
         local region = rect(l.pad, l.footerY - l.status, l.width - 2 * l.pad, l.status)
         canvas:paintRect(region.x, region.y, region.w, region.h, BB.COLOR_WHITE)
         Game.paintText(canvas, status, self.clueFace, region, BB.COLOR_BLACK)
@@ -219,7 +219,7 @@ function HashiGame:dragSource(position)
 end
 
 function HashiGame:drawBridge(first, start, finish)
-    if self.mode == "groups" then return false end
+    if self.mode == "groups" or self.mode == "pan" then return false end
     local dx, dy = finish.x - start.x, finish.y - start.y
     local horizontal = math.abs(dx) >= math.abs(dy)
     local travel = horizontal and dx or dy
@@ -255,8 +255,19 @@ function HashiGame:onGesture(gesture)
         self.touchStart = nil
         -- KOReader reports release as a tap when movement is below its pan threshold.
         if start and (kind == "tap" or kind == "hold_release") then
-            local source = self:dragSource(start)
-            if source and self:drawBridge(source, start, gesture.pos) then return true end
+            if self.mode == "pan" then
+                local dx, dy = gesture.pos.x - start.x, gesture.pos.y - start.y
+                if math.max(math.abs(dx), math.abs(dy)) >= self.dragThreshold then
+                    if not self.motion then self:beginMotion(start) end
+                    if self.motion then
+                        self:finishMotion(gesture.pos)
+                        return true
+                    end
+                end
+            elseif self.mode ~= "groups" then
+                local source = self:dragSource(start)
+                if source and self:drawBridge(source, start, gesture.pos) then return true end
+            end
         end
     end
     return Game.onGesture(self, gesture)
@@ -283,6 +294,9 @@ function HashiGame:onTap(_, gesture)
         return true
     end
 
+    -- Buttons and overview navigation still work, but taps in the grid
+    -- must never select islands or edit an edge while panning.
+    if self.mode == "pan" then return true end
     local id = self:islandAt(gesture.pos)
     local selected = self.selectedIsland
     if self.mode == "groups" then
@@ -301,7 +315,7 @@ function HashiGame:markAt() return nil end
 function HashiGame:onHold() return true end
 
 function HashiGame:beginMotion(start, multi)
-    local island = self.mode ~= "groups" and not multi and start and self:dragSource(start)
+    local island = self.mode ~= "groups" and self.mode ~= "pan" and not multi and start and self:dragSource(start)
     if island then
         self.motion = { start = start, island = island }
     else
@@ -312,7 +326,12 @@ end
 function HashiGame:onPan(_, gesture)
     if not self.motion then self:beginMotion(gesture.start_pos) end
     local motion = self.motion
-    if motion and not motion.multi and not motion.island then self:panMotion(motion, gesture.pos) end
+    if motion and not motion.multi and not motion.island then
+        -- A second finger can replace a live single-finger pan. Restore the
+        -- original viewport before applying the new gesture's displacement.
+        if self.mode == "pan" then motion.livePan = true end
+        self:panMotion(motion, gesture.pos)
+    end
     return true
 end
 
@@ -326,7 +345,8 @@ function HashiGame:finishMotion(position)
 end
 
 function HashiGame:onButton(action)
-    if action == "groups" or (self.mode == "groups" and (action == "bridge" or action == "noBridge" or action == "clear")) then
+    local editing = action == "bridge" or action == "noBridge" or action == "clear"
+    if action == "groups" or action == "pan" or (editing and (self.mode == "groups" or self.mode == "pan")) then
         if action == "groups" then
             self:ensureDisplay()
             local inspecting, all = GroupColors.next(self.mode == "groups", self.allGroups, self.display.color)

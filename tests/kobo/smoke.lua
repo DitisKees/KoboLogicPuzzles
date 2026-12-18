@@ -2716,6 +2716,59 @@ local function testHashiUI()
     assert(canvas:getPixel(northClue.x - game.bridgeClueRadius, northClue.y) == BB.COLOR_WHITE)
     game:moveViewport(1, 1)
 
+    -- Dedicated read-only navigation on the dense 50×50 board, even when
+    -- the gesture starts directly on (or just beside) a numbered island.
+    local undoCount, redoCount = #game.board.undo, #game.board.redo
+    game:onButton("groups")
+    tap(0, 0)
+    assert(game.selectedIsland)
+    local pan = assert(game.buttons.pan)
+    assert(game:buttonLabel("pan") == "Pan")
+    game:onGesture{ ges = "tap", pos = Geom:new{ x = pan.x + math.floor(pan.w / 2), y = pan.y + math.floor(pan.h / 2) } }
+    assert(game.mode == "pan" and not game.selectedIsland and not game.allGroups)
+    UI:forceRePaint()
+    assert(game.frame.buttons.pan == "active")
+    tap(0, 0)
+    tap(0, 3)
+    assert(not game.selectedIsland and game.board:marks() == marks)
+
+    -- Short touch/hold releases may otherwise create a bridge, especially on
+    -- smaller cells; this path must be safe too.
+    local panStart = point(12, 12)
+    game:onGesture{ ges = "touch", pos = panStart }
+    game:onGesture{ ges = "tap", pos = offset(panStart, -short, 0) }
+    assert(not game.motion and not game.selectedIsland and game.board:marks() == marks)
+    game:moveViewport(1, 1)
+    panStart = point(12, 12)
+    game:onGesture{ ges = "touch", pos = panStart }
+    game:onGesture{ ges = "hold", pos = panStart }
+    game:onGesture{ ges = "hold_release", pos = offset(panStart, -2 * cell, 0) }
+    assert(game.column == 3 and game.board:marks() == marks and not game.motion)
+
+    game:moveViewport(1, 1)
+    panStart = point(12, 12)
+    local panEnd = point(6, 6)
+    game:onGesture{ ges = "pan", start_pos = panStart, pos = panEnd }
+    game:onGesture{ ges = "pan_release", pos = panEnd }
+    assert(game.row == 7 and game.column == 7 and game.board:marks() == marks)
+    assert(game:save() and plugin.store.records[large.id].row == 7 and plugin.store.records[large.id].column == 7)
+    game:moveViewport(1, 1)
+    -- Start just outside the island's center and use the swipe event path.
+    local near = offset(point(12, 12), math.floor(cell / 3), 0)
+    game:onGesture{ ges = "swipe", pos = near, end_pos = offset(near, -3 * cell, -3 * cell) }
+    assert(game.row == 4 and game.column == 4 and game.board:marks() == marks)
+    game:moveViewport(1, 1)
+    panStart = point(12, 12)
+    panEnd = point(6, 6)
+    game:onGesture{ ges = "pan", start_pos = panStart, pos = point(12, 9) }
+    game:onGesture{ ges = "two_finger_pan", start_pos = panStart, pos = panEnd }
+    game:onGesture{ ges = "two_finger_pan_release", pos = panEnd }
+    assert(not game.motion and game.row == 7 and game.column == 7 and game.board:marks() == marks)
+    assert(#game.board.undo == undoCount and #game.board.redo == redoCount)
+    game:onButton("bridge")
+    assert(game.mode == "bridge" and not game.selectedIsland)
+    game:moveViewport(1, 1)
+
     local emptyStart, emptyEnd = point(13, 13), point(7, 7)
     game:onGesture{ ges = "pan", start_pos = emptyStart, pos = emptyEnd }
     game:onGesture{ ges = "pan_release", pos = emptyEnd }
