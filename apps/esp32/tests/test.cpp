@@ -724,7 +724,43 @@ void testCellLoops() {
     f.values[0]="13";assert(!f.valid(d.game));
   }
 }
+void testRegions() {
+  using namespace klp;
+  RegionGrid sh{4,2,false,{2,0,4,0,2,0,0,0}};
+  const std::string answer="0,0,0,1;0,2,1,3;1,0,1,1";
+  assert(sh.valid()&&sh.blank().empty()&&sh.validMarks("",false)&&!sh.validMarks("",true));
+  assert(sh.validMarks(answer,true));
+  assert(!sh.validMarks("00,0,0,1")&&!sh.validMarks("0,0,0,1;")&&!sh.validMarks("0,0,0,1;0,1,1,2"));
+  assert(!sh.validMarks("1,0,1,1;0,0,0,1")&&!sh.validMarks("0,0,2,1"));
+  std::string marks;assert(sh.rectangle(marks,0,1)&&marks=="0,0,0,1");
+  assert(!sh.rectangle(marks,2,0)&&marks=="0,0,0,1");
+  assert(sh.rectangle(marks,0,4)&&marks=="0,0,1,0"&&sh.analyze(marks).conflicts==2&&sh.firstError(marks,answer)==0);
+  assert(sh.rectangle(marks,4,4,true)&&marks.empty());
+  assert(sh.rectangle(marks,2,7)&&sh.rectangle(marks,0,1)&&sh.rectangle(marks,4,5)&&marks==answer);
+  EdgeBoard<RegionGrid> board(sh,"",96);assert(board.replace(answer)&&board.state.complete&&board.undo()&&board.marks.empty()&&board.redo());
+  RegionGrid large{50,50,false,std::vector<int>(2500,1)};
+  std::vector<RegionRect> rectangles;for(int y=0;y<50;++y)for(int x=0;x<50;++x)rectangles.push_back({y,x,y,x});
+  assert(large.validMarks(large.encode(rectangles),true));
+  RegionGrid fi{3,2,true,{2,0,4,0,0,0}};
+  assert(fi.valid()&&fi.blank()=="2.4..."&&fi.validMarks("244244",true));
+  assert(!fi.validMarks("244444",true)&&!fi.validMarks("24424.",true)&&!fi.validMarks("144244"));
+  assert(fi.analyze("244.44").matched[1]&&!fi.analyze("244.44").complete);
+  marks=fi.blank();assert(!fi.number(marks,0,4)&&fi.number(marks,1,4)&&marks=="244...");
+  assert(fi.number(marks,1,0)&&marks==fi.blank());
+  RegionGrid big{10,6,true,std::vector<int>(60,0)};big.clues[0]=60;
+  assert(big.valid()&&big.blank()[0]==regionAlphabet[60]&&big.validMarks(std::string(60,regionAlphabet[60]),true));
+  RegionGrid oversized{8,8,true,std::vector<int>(64,0)};assert(!oversized.valid());
+  for(auto g:{sh,fi}) {
+    FillDefinition d;d.game=g.fillomino?"fillomino":"shikaku";d.width=g.width;d.height=g.height;d.region=g;
+    d.id=d.key=d.game+"-"+std::string(64,'a');d.solution=g.fillomino?"244244":answer;
+    SavedBoard b;b.definition=d;b.origin="http://127.0.0.1";b.marks=blankMarks(d);
+    assert(b.valid()&&applyPull(b,{d.solution,std::string(32,'b'),true,true})&&b.valid());
+    CatalogFilters f;f.values[2]="easy,hard";f.values[3]="basic_logic";assert(f.valid(d.game));
+    assert(f.value(0,d.game)==(g.fillomino?"2-12":"1-50"));
+  }
+}
 int main() {
+  testRegions();
   testCellLoops();
   testObjects();
   testShading();
@@ -759,5 +795,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku, Fillomino, save/restore, geometry, OTA manifest tests passed\n";
 }

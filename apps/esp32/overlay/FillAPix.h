@@ -7,6 +7,7 @@
 #include "Shading.h"
 #include "ObjectGrid.h"
 #include "CellLoop.h"
+#include "Regions.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -153,10 +154,12 @@ struct FillDefinition {
   ShadeGrid shade{};
   ObjectGrid object{};
   CellLoopGraph cellLoop{};
+  RegionGrid region{};
+  bool regions() const {return regionGame(game); }
   bool cellLoops() const {return cellLoopGame(game);}
   bool objects() const {return objectGame(game);}
   bool placement() const {return objects() && object.kind!=ObjectKind::Akari;}
-  bool basicGrid() const {return !shading()&&!objects();}
+  bool basicGrid() const {return !shading()&&!objects()&&!regions()&&!cellLoops();}
   bool shading() const {return shadingGame(game);}
   bool linkapix() const {return game=="link-a-pix";}
   bool galaxies() const {return game=="galaxies";}
@@ -167,6 +170,7 @@ struct FillDefinition {
   bool valid() const {
     if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
     if(solvability<0 || solvability>6) return false;
+    if(regions())return region.width==width&&region.height==height&&region.fillomino==(game=="fillomino")&&region.valid()&&(solution.empty()||region.validMarks(solution,true));
     if(cellLoops())return cellLoop.width==width&&cellLoop.height==height&&cellLoop.yajilin==(game=="yajilin")&&cellLoop.valid()&&(solution.empty()||cellLoop.validMarks(solution,true));
     if(objects()) return object.width==width && object.height==height && object.kind==objectKind(game) && object.valid() && (solution.empty() || object.validMarks(solution,true));
     if(shading()) return shade.width==width && shade.height==height && shade.kind==shadeKind(game) && shade.valid() && (solution.empty() || shade.validMarks(solution,true));

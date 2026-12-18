@@ -161,9 +161,9 @@ template<class Graph> class EdgeBoard {
   const Graph& graph;
   std::string marks;
   typename Graph::State state;
-  explicit EdgeBoard(const Graph& g,std::string initial):graph(g),marks(std::move(initial)) {
+  explicit EdgeBoard(const Graph& g,std::string initial,size_t maxSnapshotSize=0):graph(g),marks(std::move(initial)) {
     if(!graph.validMarks(marks)) marks=graph.blank();
-    capacity=std::max<size_t>(2,std::min<size_t>(101,18000/std::max<size_t>(1,marks.size())));
+    capacity=std::max<size_t>(2,std::min<size_t>(101,18000/std::max<size_t>(1,std::max(marks.size(),maxSnapshotSize))));
     history.push_back(marks);state=graph.analyze(marks);
   }
   bool canUndo() const{return cursor>0;}

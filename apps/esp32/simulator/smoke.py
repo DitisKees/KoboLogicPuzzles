@@ -1445,6 +1445,132 @@ def phase_eleven(binary, out, sd):
             http.shutdown();http.server_close()
         print(f"{game}: cell loops, completion, undo/redo, filters, overview, sync, queue and restore passed")
 
+def phase_twelve(binary, out, sd):
+    """Server-backed regions: rectangle lists and numeric marks, sync and restore."""
+    fixtures=[
+        ("shikaku",4,2,{"clues":[2,0,4,0,2,0,0,0]},"0,0,0,1;0,2,1,3;1,0,1,1","0,0,0,1","","0,0,1,1",14),
+        ("fillomino",3,2,{"clues":[2,0,4,0,0,0]},"244244","244...","2.4...","2.4.4.",15),
+    ]
+    for game,width,height,fields,solution,initial,blank,restored,clicks in fixtures:
+        target=out/game;target.mkdir(parents=True)
+        device=sd/game;root=device/".crosspoint/klp";root.mkdir(parents=True)
+        (device/".crosspoint/settings.json").write_text(json.dumps({"uiTheme":1,"pluginsEnabled":0}))
+        ids=[game+"-"+f"{i:064x}" for i in range(1,5)]
+        def definition(ident):
+            return {"id":ident,"progressKey":ident,"game":game,"schemaVersion":1,"title":game.title(),
+                    "width":width,"height":height,**fields,"solution":solution,
+                    "metadata":{"attributions":[{"source":"test-source","sourceName":"Test source"}],
+                                "difficulty":"easy","solvability":"basic_logic"}}
+        def progress(ident,marks,revision,completed=False):
+            return {"puzzleId":ident,"schemaVersion":1,"marks":marks,"completed":completed,"revision":f"{revision:032x}"}
+        remote={ids[0]:progress(ids[0],initial,1),ids[2]:progress(ids[2],restored,2),ids[3]:progress(ids[3],blank,4)}
+        completed=solution
+        counts={"upload":0,"queue":0};errors=[]
+        filters={"widthFilter":str(width),"heightFilter":str(height),"difficultyFilter":"easy","solvabilityFilter":"basic_logic","sourceFilter":"test-source","order":"oldest"}
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*_): pass
+            def respond(self,obj,status=200):
+                raw=json.dumps(obj).encode();self.send_response(status);self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(raw)));self.end_headers();self.wfile.write(raw)
+            def do_GET(self):
+                path=urlparse(self.path)
+                if path.path=="/api/v2/puzzles":
+                    q=parse_qs(path.query)
+                    if q.get("game")!=[game]:return self.respond({"puzzles":[],"nextBeforeId":None})
+                    if any(q.get(k)!=[v] for k,v in filters.items()):errors.append(f"{game} filters: {q}")
+                    return self.respond({"puzzles":[dict(definition(ids[0]),status="started")],"nextBeforeId":None})
+                if path.path=="/api/v2/progress":
+                    return self.respond({"boards":[{"puzzleId":i,"progressKey":i,"revision":p["revision"]} for i,p in remote.items()]})
+                if path.path.startswith("/api/v2/puzzles/"):return self.respond(definition(path.path.rsplit("/",1)[1]))
+                return self.respond({},404)
+            def do_POST(self):
+                data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path=="/api/v2/puzzles/metadata":
+                    return self.respond({"records":{i:{"status":"changed","fingerprint":"c"*64,"metadata":{"difficulty":"medium","solvability":"basic_logic"}} for i in data["versions"]}})
+                if self.path=="/api/v2/offline-queue":
+                    counts["queue"]+=1
+                    if any(data.get(k)!=v for k,v in dict(filters,game=game).items()):errors.append(f"{game} queue filters: {data}")
+                    if ids[0] not in data["excludedPuzzleIds"]:errors.append("Started puzzle not excluded")
+                    if counts["queue"]==2:
+                        if ids[1] not in data["cachedUnstartedPuzzleIds"] or ids[1] in data["excludedPuzzleIds"]:
+                            errors.append("Blank queued puzzle was counted as started")
+                        return self.respond({"puzzles":[],"remaining":0})
+                    return self.respond({"puzzles":[definition(ids[1])],"remaining":0})
+                b=data["boards"][0];ident=b["puzzleId"]
+                if self.path=="/api/v2/progress/read":
+                    return self.respond({"boards":[{"puzzleId":ident,"progressKey":ident,"progress":remote.get(ident)}]})
+                if self.path=="/api/v2/progress":
+                    counts["upload"]+=1
+                    if b["marks"]!=completed or b["baseRevision"]!=remote[ident]["revision"] or not b["completed"]:errors.append(f"{game} upload: {b}")
+                    remote[ident]=progress(ident,b["marks"],3,True)
+                    return self.respond({"boards":[{"puzzleId":ident,"progressKey":ident,"revision":remote[ident]["revision"],"status":"saved"}]})
+                return self.respond({},404)
+        http=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        Thread(target=http.serve_forever,daemon=True).start()
+        try:
+            (root/"server.json").write_text(json.dumps({"version":1,"origin":f"http://127.0.0.1:{http.server_port}","token":""}))
+            (root/"preferences.json").write_text(json.dumps({"version":1,"hideSolved":False,
+                "fill-a-pix":{"order":"newest","queue":0},"nonogram":{"order":"newest","queue":0},game:dict(filters,queue=2)}))
+            log=run(binary,device,target,"0:WAIT:KLP_SIM_HOME list;350:QUIT","home")
+            hx,hy=map(int,re.search(HOME,log).groups()[1:3])
+            start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}"]
+            def sequence(name,actions):
+                run(binary,device,target,";".join(start+actions+["600:QUIT"]),name)
+                assert not errors,errors
+            def wait(m,done=0,delay=500):
+                pattern=re.escape(m).replace(";",r"\x3b")
+                return f"{delay}:WAIT:KLP_SIM_REGION {game} {pattern} {done}"
+            actions=["500:WAIT:KLP_SIM_LIBRARY 0 0 0 0","500:TAP:276,50","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0"]
+            for i in range(clicks):
+                actions+=["500:TAP:150,142",f"750:WAIT:KLP_SIM_LIBRARY 1 0 {int(i==clicks-1)} 0"]
+            actions+=["500:TAP:276,209","750:WAIT:KLP_SIM_LIBRARY 2 1 1 0","500:TAP:276,261",wait(initial),"350:SHOT:started.bmp"]
+            if game=="shikaku":
+                # Opposite corners, then a drag. A rectangle crossing the
+                # existing rectangle must not replace it.
+                actions+=["500:TAP:308,337","500:WAIT:KLP_SIM_REGION_UI 0 2 1 0 0",
+                          "500:TAP:180,401",wait(initial),
+                          "500:TAP:308,337","500:WAIT:KLP_SIM_REGION_UI 0 2 1 0 0",
+                          "500:TAP:372,401",wait("0,0,0,1;0,2,1,3"),
+                          "500:SWIPE:180,401,244,401",wait(completed,1,1400)]
+                before="0,0,0,1;0,2,1,3";undo="320,736";number=1
+            else:
+                actions+=["500:TAP:108,736","500:WAIT:KLP_SIM_NUMBER",
+                          "500:TAP:245,368","500:WAIT:KLP_SIM_REGION_UI 0 -1 4 0 0",
+                          "500:TAP:212,337",wait(initial),
+                          "500:SWIPE:276,401,340,401",wait("244.44",delay=1400),
+                          "500:TAP:243,736","500:WAIT:KLP_SIM_REGION_UI 2 -1 4 0 0",
+                          "500:TAP:212,337","500:WAIT:KLP_SIM_REGION_UI 0 -1 2 0 0",
+                          "500:TAP:212,401",wait(completed,1)]
+                before="244.44";undo="378,736";number=2
+            actions+=["350:SHOT:complete.bmp",f"500:TAP:{undo}",wait(before),
+                      "500:TAP:500,30","500:WAIT:KLP_SIM_TOOLS","500:TAP:180,299",wait(completed,1),
+                      "500:TAP:400,30",f"500:WAIT:KLP_SIM_REGION_UI 0 -1 {number} 0 1","350:SHOT:overview.bmp",
+                      "500:TAP:400,30",f"500:WAIT:KLP_SIM_REGION_UI 0 -1 {number} 0 0",
+                      "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 1 0"]
+            sequence("play",actions)
+            saved=root/(ids[0]+".json")
+            record=json.loads(saved.read_text())
+            assert record["marks"]==completed and record["completed"] and record["source"]=="Test source"
+            for name in ("started","complete","overview"):screenshot(target,name)
+            sequence("sync",[
+                "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,209","500:WAIT:KLP_SIM_LIBRARY 2 1 0 0",
+                "500:TAP:276,326","750:WAIT:KLP_SIM_LIBRARY 2 1 0 0","500:TAP:85,50",
+                "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,718","750:WAIT:KLP_SIM_LIBRARY 0 2 0 0",
+            ])
+            assert counts=={"upload":1,"queue":2},counts
+            record=json.loads(saved.read_text())
+            assert not record["dirty"] and record["revision"]==f"{3:032x}" and record["namedDifficulty"]=="medium"
+            assert json.loads((root/(ids[1]+".json")).read_text())["marks"]==blank
+            sequence("restore",[
+                "500:WAIT:KLP_SIM_LIBRARY 0 2 0 0","500:TAP:445,50","500:WAIT:KLP_SIM_LIBRARY 3 2 0 0",
+                "500:TAP:276,391","750:WAIT:KLP_SIM_LIBRARY 3 3 0 0",
+            ])
+            assert json.loads((root/(ids[2]+".json")).read_text())["marks"]==restored
+            assert not (root/(ids[3]+".json")).exists()
+        finally:
+            http.shutdown();http.server_close()
+        print(f"{game}: regions, completion, undo/redo, filters, overview, sync, queue and restore passed")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -1465,5 +1591,6 @@ def main():
         phase_nine(binary, artifacts / "phase9", Path(temp) / "phase9")
         phase_ten(binary, artifacts / "phase10", Path(temp) / "phase10")
         phase_eleven(binary, artifacts / "phase11", Path(temp) / "phase11")
+        phase_twelve(binary, artifacts / "phase12", Path(temp) / "phase12")
 if __name__ == "__main__":
     main()
