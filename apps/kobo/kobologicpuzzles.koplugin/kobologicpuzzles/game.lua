@@ -890,10 +890,16 @@ function Game:guardGesture(gesture)
     if self.suspended or Device.screen_saver_mode then return true end
     if not self.batteryCheck then return false end
     local library = self.buttons and self.buttons.library
-    local leaving = gesture.ges == "tap" and gesture.pos and library
+    local kind = gesture.ges
+    local leaving = kind == "tap" and gesture.pos and library
         and contains(library, gesture.pos.x, gesture.pos.y)
-    if self.batteryCheck(not leaving, true) then return false end
-    -- Do not trap the player on the board when the battery is critical.
+    -- KOReader sends an initial touch before its tap/release. Opening a
+    -- modal on that initial event would swallow the Library button's tap.
+    -- Still enforce the lock and flush pending moves, but defer the warning
+    -- until a completed gesture, and never raise it while leaving.
+    local finished = kind == "tap" or kind:match("_release$") or kind:match("swipe$")
+    local interactive = not leaving and finished and true or false
+    if self.batteryCheck(interactive, true, not interactive) then return false end
     if leaving then self:onClose() end
     return true
 end
