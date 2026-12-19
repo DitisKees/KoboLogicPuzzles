@@ -70,6 +70,7 @@ bool HashiActivity::flush() {
 void HashiActivity::onEnter() {
   Activity::onEnter();
   std::string raw;
+  if(Storage.readFileToString("KLP",std::string(libraryDir)+"/hashi-guides",3,raw))candidateGuides=raw!="off";
   if(Storage.readFileToString("KLP",basePath+".checkpoint",maxHashiEdges+16,raw) &&
      raw.substr(0,12)=="KLP-HASHI-1\n" && board.graph.validMarks(raw.substr(12))) checkpoint=raw.substr(12);
   if(Storage.readFileToString("KLP",basePath+".view",64,raw)) {
@@ -167,7 +168,10 @@ void HashiActivity::modalTap(Point p,const PuzzleLayout& l) {
   auto m=ModalLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
   int which=-1;for(int i=0;i<3;++i) if(m.buttons[i].contains(p)) which=i;
   if(which==2) {dialog=Dialog::None;return;}
-  if(dialog==Dialog::Checkpoint) {
+  if(dialog==Dialog::Island&&which==1) {
+    if(atomicWrite(std::string(libraryDir)+"/hashi-guides",candidateGuides?"off":"on"))candidateGuides=!candidateGuides;
+    else {notice="Could not save candidate guide setting";dialog=Dialog::Notice;}
+  } else if(dialog==Dialog::Checkpoint) {
     if(which==0) {
       if(atomicWrite(basePath+".checkpoint","KLP-HASHI-1\n"+board.marks)) {checkpoint=board.marks;notice="Checkpoint saved";}
       else notice="Checkpoint could not be saved";
@@ -246,7 +250,7 @@ void HashiActivity::renderBoard(const GridView& v,bool miniature) {
       if(v.bounds.contains({p.x-r,p.y-r}) && v.bounds.contains({p.x+r,p.y+r})) {
         renderer.drawLine(p.x-r,p.y-r,p.x+r,p.y+r);renderer.drawLine(p.x-r,p.y+r,p.x+r,p.y-r);
       }
-    } else if(!miniature && (error==static_cast<int>(i) || (selected>=0 && mode!=HashiMode::Groups &&
+    } else if(!miniature && (error==static_cast<int>(i) || (candidateGuides && selected>=0 && mode!=HashiMode::Groups &&
                 (selected==e.first || selected==e.second) && !board.graph.blocked(static_cast<int>(i),board.marks)))) {
       // Only guides for the selected island; the rest of the board stays clean.
       if(a.y==b.y) {
@@ -315,9 +319,10 @@ void HashiActivity::renderModal() {
     if(selected<0) line(48,"Tap an island first");
     else {
       auto island=board.graph.islands[selected];line(48,"Clue "+std::to_string(island.clue)+" | Bridges "+std::to_string(board.state.degree[selected]));
-      line(80,"Group: "+std::to_string(board.state.groupSize[board.state.group[selected]])+" islands");
+      line(80,"Group "+LoopGraph::label(board.state.groupRank[board.state.group[selected]])+": "+std::to_string(board.state.groupSize[board.state.group[selected]])+" islands");
       line(112,board.state.closed[board.state.group[selected]]?"Closed group":"Group not closed");
     }
+    button(renderer,m.buttons[1],candidateGuides?"Candidate bridges: On":"Candidate bridges: Off");
   } else if(dialog==Dialog::Checkpoint) {
     line(12,"Puzzle checkpoint");line(48,checkpoint.empty()?"Save marks to return to later":"A checkpoint is saved");
     button(renderer,m.buttons[0],checkpoint.empty()?"Save checkpoint":"Replace checkpoint");
@@ -332,7 +337,7 @@ void HashiActivity::render(RenderLock&&) {
   const auto detail=viewport.view(l.board,board.graph.width,board.graph.height);
   const auto v=viewport.view(l.board,board.graph.width,board.graph.height,overview);
   renderer.clearScreen();
-  std::string title=saved.definition.title.empty()?"Hashi":saved.definition.title;
+  std::string title=saved.definition.displayTitle().empty()?"Hashi":saved.definition.displayTitle();
   while(!title.empty() && renderer.getTextWidth(SMALL_FONT_ID,title.c_str())>l.title.w-4) {
     size_t n=title.size()-1;while(n>0 && (static_cast<unsigned char>(title[n])&0xc0)==0x80) --n;title.resize(n);
   }
@@ -348,7 +353,7 @@ void HashiActivity::render(RenderLock&&) {
   else if(overview) msg="Tap overview to jump";
   else if(msg.empty() && board.state.overfilled) msg=std::to_string(board.state.overfilled)+" overfilled islands";
   else if(msg.empty() && mode==HashiMode::Groups && selected>=0) {
-    auto g=board.state.group[selected];msg=std::to_string(board.state.groupSize[g])+" islands in group"+(board.state.closed[g]?" | Closed group":"");
+    auto g=board.state.group[selected];msg="Group "+LoopGraph::label(board.state.groupRank[g])+": "+std::to_string(board.state.groupSize[g])+" islands"+(board.state.closed[g]?" | Closed group":"");
   } else if(msg.empty() && board.state.closedGroups) msg=std::to_string(board.state.closedGroups)+" closed groups - Check";
   else if(msg.empty() && mode==HashiMode::Groups) msg="Tap an island to highlight its group";
   else if(msg.empty() && mode==HashiMode::Pan) msg="Swipe to pan | "+std::to_string(detail.firstX+1)+","+std::to_string(detail.firstY+1);

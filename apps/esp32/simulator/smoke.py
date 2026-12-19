@@ -584,8 +584,8 @@ def dense_nonogram(binary, out, sd):
     run(binary,sd,out,";".join(start+[
         f"500:WAIT:{full}","500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS",
         "500:TAP:276,443","500:WAIT:KLP_SIM_UI 0 0 7 -1",
-        "500:TAP:276,368","500:WAIT:KLP_SIM_UI 0 0 7 -1",
-        "350:SHOT:nonogram-assist.bmp","500:TAP:276,478","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+        "500:TAP:276,343","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+        "350:SHOT:nonogram-assist.bmp","500:TAP:276,510","500:WAIT:KLP_SIM_UI 0 0 0 -1",
         "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:QUIT",
     ]),"nonogram-assist")
     screenshot(out,"nonogram-assist")
@@ -593,16 +593,24 @@ def dense_nonogram(binary, out, sd):
     assert options["nonogramAutoTrivial"]=="start" and not any(options[key] for key in ("fillAutoZeros","fillAutoMax","fillAutoMatched"))
     assert json.loads(saved.read_text())["marks"]=="#"+"."*899
     # Reopen the already-started puzzle and choose each of the other modes.
-    for y,mode in ((418,"every_move"),(318,"off")):
+    for y,mode in ((393,"every_move"),(293,"off")):
         run(binary,sd,out,";".join(start+[
             f"500:WAIT:{full}","500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS",
             "500:TAP:276,443","500:WAIT:KLP_SIM_UI 0 0 7 -1",
             f"500:TAP:276,{y}","500:WAIT:KLP_SIM_UI 0 0 7 -1",
-            "500:TAP:276,478","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+            "500:TAP:276,510","500:WAIT:KLP_SIM_UI 0 0 0 -1",
             "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:QUIT",
         ]),"nonogram-assist-"+mode)
         assert json.loads((root/"assists.json").read_text())["nonogramAutoTrivial"]==mode
         assert json.loads(saved.read_text())["marks"]=="#"+"."*899
+    run(binary,sd,out,";".join(start+[
+        f"500:WAIT:{full}","500:TAP:508,30","500:WAIT:KLP_SIM_TOOLS",
+        "500:TAP:276,443","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+        "500:TAP:276,443","500:WAIT:KLP_SIM_UI 0 0 7 -1",
+        "500:TAP:276,510","500:WAIT:KLP_SIM_UI 0 0 0 -1",
+        "350:SHOT:numbered.bmp","500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:QUIT",
+    ]),"nonogram-numbered")
+    assert json.loads((root/"assists.json").read_text())["nonogramNumbers"]
     print("Dense Nonogram: automatic fit, individual fulfilled clues, undo, clue inspection, zoom/pan, Tools Fit and persistence passed")
 
 def mixed_nonogram(binary, out, sd):
@@ -1571,6 +1579,133 @@ def phase_twelve(binary, out, sd):
             http.shutdown();http.server_close()
         print(f"{game}: regions, completion, undo/redo, filters, overview, sync, queue and restore passed")
 
+def phase_thirteen(binary, out, sd):
+    """Shakashaka native marks, direction picker, translations and library navigation."""
+    fixtures=[("shakashaka",3,2,{"clues":[-2,-2,1,-2,-2,1]},"12.43.","1.....","......","12....",16)]
+    for game,width,height,fields,solution,initial,blank,restored,clicks in fixtures:
+        target=out/game;target.mkdir(parents=True)
+        device=sd/game;root=device/".crosspoint/klp";root.mkdir(parents=True)
+        (device/".crosspoint/settings.json").write_text(json.dumps({"uiTheme":1,"pluginsEnabled":0}))
+        ids=[game+"-"+f"{i:064x}" for i in range(1,5)]
+        def definition(ident):
+            return {"id":ident,"progressKey":ident,"game":game,"schemaVersion":1,"title":game.title(),
+                    "width":width,"height":height,**fields,"solution":solution,
+                    "titleTranslations":{"original":game.title(),"values":{"en":"English triangle","nl":"Nederlandse driehoeken"}},
+                    "metadata":{"attributions":[{"source":"test-source","sourceName":"Test source"}],
+                                "difficulty":"easy","solvability":"basic_logic"}}
+        def progress(ident,marks,revision,completed=False):
+            return {"puzzleId":ident,"schemaVersion":1,"marks":marks,"completed":completed,"revision":f"{revision:032x}"}
+        remote={ids[0]:progress(ids[0],initial,1),ids[2]:progress(ids[2],restored,2),ids[3]:progress(ids[3],blank,4)}
+        completed=solution
+        counts={"upload":0,"queue":0};errors=[]
+        filters={"widthFilter":str(width),"heightFilter":str(height),"difficultyFilter":"easy","solvabilityFilter":"basic_logic","sourceFilter":"test-source","order":"oldest"}
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*_): pass
+            def respond(self,obj,status=200):
+                raw=json.dumps(obj).encode();self.send_response(status);self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(raw)));self.end_headers();self.wfile.write(raw)
+            def do_GET(self):
+                path=urlparse(self.path)
+                if path.path=="/api/v2/puzzles":
+                    q=parse_qs(path.query)
+                    if q.get("game")!=[game]:return self.respond({"puzzles":[],"nextBeforeId":None})
+                    if any(q.get(k)!=[v] for k,v in filters.items()):errors.append(f"{game} filters: {q}")
+                    return self.respond({"puzzles":[dict(definition(ids[0]),status="started")],"nextBeforeId":None})
+                if path.path=="/api/v2/progress":
+                    return self.respond({"boards":[{"puzzleId":i,"progressKey":i,"revision":p["revision"]} for i,p in remote.items()]})
+                if path.path.startswith("/api/v2/puzzles/"):return self.respond(definition(path.path.rsplit("/",1)[1]))
+                return self.respond({},404)
+            def do_POST(self):
+                data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path=="/api/v2/puzzles/metadata":
+                    return self.respond({"records":{i:{"status":"changed","fingerprint":"c"*64,"metadata":{"difficulty":"medium","solvability":"basic_logic"}} for i in data["versions"]}})
+                if self.path=="/api/v2/offline-queue":
+                    counts["queue"]+=1
+                    if any(data.get(k)!=v for k,v in dict(filters,game=game).items()):errors.append(f"{game} queue filters: {data}")
+                    if ids[0] not in data["excludedPuzzleIds"]:errors.append("Started puzzle not excluded")
+                    if counts["queue"]==2:
+                        if ids[1] not in data["cachedUnstartedPuzzleIds"] or ids[1] in data["excludedPuzzleIds"]:
+                            errors.append("Blank queued puzzle was counted as started")
+                        return self.respond({"puzzles":[],"remaining":0})
+                    return self.respond({"puzzles":[definition(ids[1])],"remaining":0})
+                b=data["boards"][0];ident=b["puzzleId"]
+                if self.path=="/api/v2/progress/read":
+                    return self.respond({"boards":[{"puzzleId":ident,"progressKey":ident,"progress":remote.get(ident)}]})
+                if self.path=="/api/v2/progress":
+                    counts["upload"]+=1
+                    if b["marks"]!=completed or b["baseRevision"]!=remote[ident]["revision"] or not b["completed"]:errors.append(f"{game} upload: {b}")
+                    remote[ident]=progress(ident,b["marks"],3,True)
+                    return self.respond({"boards":[{"puzzleId":ident,"progressKey":ident,"revision":remote[ident]["revision"],"status":"saved"}]})
+                return self.respond({},404)
+        http=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        Thread(target=http.serve_forever,daemon=True).start()
+        try:
+            (root/"server.json").write_text(json.dumps({"version":1,"origin":f"http://127.0.0.1:{http.server_port}","token":""}))
+            (root/"preferences.json").write_text(json.dumps({"version":1,"hideSolved":False,"titleLanguage":"nl",
+                "fill-a-pix":{"order":"newest","queue":0},"nonogram":{"order":"newest","queue":0},game:dict(filters,queue=2)}))
+            log=run(binary,device,target,"0:WAIT:KLP_SIM_HOME list;350:QUIT","home")
+            hx,hy=map(int,re.search(HOME,log).groups()[1:3])
+            start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}"]
+            def sequence(name,actions):
+                run(binary,device,target,";".join(start+actions+["600:QUIT"]),name)
+                assert not errors,errors
+            def wait(m,done=0,delay=500):
+                pattern=re.escape(m).replace(";",r"\x3b")
+                return f"{delay}:WAIT:KLP_SIM_TRIANGLE {game} {pattern} {done}"
+            actions=["500:WAIT:KLP_SIM_LIBRARY 0 0 0 0","500:TAP:276,50","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0"]
+            actions+=["500:TAP:276,99","500:WAIT:KLP_SIM_LIBRARY 9 0 0 0",
+                      "500:TAP:150,315","750:WAIT:KLP_SIM_LIBRARY 1 0 1 0",
+                      "500:TAP:276,209","750:WAIT:KLP_SIM_LIBRARY 2 1 1 0","500:TAP:276,261",wait(initial),"350:SHOT:started.bmp"]
+            actions+=["500:TAP:108,736","500:WAIT:KLP_SIM_TRIANGLE_UI 1 -?[0-9]+ 1 0 0",
+                      "500:TAP:340,337",wait(initial),
+                      "500:TAP:212,401",wait("1..x.."),
+                      "500:TAP:175,736","500:WAIT:KLP_SIM_TRIANGLE_UI 2 -?[0-9]+ 1 0 0","500:TAP:212,401",wait(initial),
+                      "500:TAP:41,736","500:WAIT:KLP_SIM_DIRECTION","500:TAP:350,324",
+                      "500:WAIT:KLP_SIM_TRIANGLE_UI 0 -?[0-9]+ 2 0 0",
+                      "500:TAP:276,337",wait("12...."),
+                      "500:TAP:41,736","500:WAIT:KLP_SIM_DIRECTION","500:TAP:198,412",
+                      "500:WAIT:KLP_SIM_TRIANGLE_UI 0 -?[0-9]+ 4 0 0",
+                      "500:TAP:212,401",wait("12.4.."),
+                      "500:TAP:41,736","500:WAIT:KLP_SIM_DIRECTION","500:TAP:350,412",
+                      "500:WAIT:KLP_SIM_TRIANGLE_UI 0 -?[0-9]+ 3 0 0",
+                      "500:TAP:276,401",wait(completed,1)]
+            before="12.4..";undo="378,736";number=3
+            actions+=["350:SHOT:complete.bmp",f"500:TAP:{undo}",wait(before),
+                      "500:TAP:500,30","500:WAIT:KLP_SIM_TOOLS","500:TAP:180,299",wait(completed,1),
+                      "500:TAP:400,30",f"500:WAIT:KLP_SIM_TRIANGLE_UI 0 -?[0-9]+ {number} 0 1","350:SHOT:overview.bmp",
+                      "500:TAP:400,30",f"500:WAIT:KLP_SIM_TRIANGLE_UI 0 -?[0-9]+ {number} 0 0",
+                      "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 1 0"]
+            sequence("play",actions)
+            saved=root/(ids[0]+".json")
+            record=json.loads(saved.read_text())
+            assert record["marks"]==completed and record["completed"] and record["source"]=="Test source"
+            assert record["titleTranslations"]["nl"]=="Nederlandse driehoeken"
+            assert json.loads((root/"preferences.json").read_text())["lastPlayed"]==ids[0]
+            for name in ("started","complete","overview"):screenshot(target,name)
+            sequence("sync",[
+                "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,209","500:WAIT:KLP_SIM_LIBRARY 2 1 0 0",
+                "500:TAP:276,326","750:WAIT:KLP_SIM_LIBRARY 2 1 0 0","500:TAP:85,50",
+                "500:WAIT:KLP_SIM_LIBRARY 0 1 0 0","500:TAP:276,718","750:WAIT:KLP_SIM_LIBRARY 0 2 0 0",
+            ])
+            assert counts=={"upload":1,"queue":2},counts
+            record=json.loads(saved.read_text())
+            assert not record["dirty"] and record["revision"]==f"{3:032x}" and record["namedDifficulty"]=="medium"
+            assert json.loads((root/(ids[1]+".json")).read_text())["marks"]==blank
+            sequence("restore",[
+                "500:WAIT:KLP_SIM_LIBRARY 0 2 0 0","500:TAP:445,50","500:WAIT:KLP_SIM_LIBRARY 3 2 0 0",
+                "500:TAP:276,391","750:WAIT:KLP_SIM_LIBRARY 3 3 0 0",
+            ])
+            assert json.loads((root/(ids[2]+".json")).read_text())["marks"]==restored
+            assert not (root/(ids[3]+".json")).exists()
+            sequence("continue",[
+                "500:WAIT:KLP_SIM_LIBRARY 0 3 0 0","500:TAP:150,100","500:WAIT:KLP_SIM_LIBRARY 9 3 0 0",
+                "500:TAP:150,315","500:WAIT:KLP_SIM_LIBRARY 0 3 0 0",
+                "500:TAP:400,100",wait(restored),"350:SHOT:continue.bmp",
+            ])
+        finally:
+            http.shutdown();http.server_close()
+        print(f"{game}: triangles, direct game picker, translated titles, Continue, completion, undo/redo, filters, overview, sync, queue and restore passed")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -1592,5 +1727,6 @@ def main():
         phase_ten(binary, artifacts / "phase10", Path(temp) / "phase10")
         phase_eleven(binary, artifacts / "phase11", Path(temp) / "phase11")
         phase_twelve(binary, artifacts / "phase12", Path(temp) / "phase12")
+        phase_thirteen(binary, artifacts / "phase13", Path(temp) / "phase13")
 if __name__ == "__main__":
     main()

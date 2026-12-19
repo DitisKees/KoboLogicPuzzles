@@ -182,6 +182,7 @@ void RegionActivity::tap(Point p,const PuzzleLayout& l) {
   int i=index(c);status.clear();
   if(mode==Mode::Clear){clearCell(i);return;}
   if(mode==Mode::Pan)return;
+  if(mode==Mode::Groups){selected=board.state.owner[i]>=0?i:-1;return;}
   if(g.fillomino) {
     if(mode==Mode::Pick){int n=regionValue(board.marks[i]);if(n>0){number=n;mode=Mode::Draw;}return;}
     auto next=board.marks;if(g.number(next,i,number))changed(board.replace(std::move(next)));
@@ -212,7 +213,8 @@ void RegionActivity::modalTap(Point p,const PuzzleLayout& l) {
   int which=-1;for(int i=0;i<3;++i)if(m.buttons[i].contains(p))which=i;
   if(which<0)return;
   if(which==2){dialog=Dialog::None;return;}
-  if(dialog==Dialog::Checkpoint) {
+  if(dialog==Dialog::Rules&&board.graph.fillomino&&which==1){mode=mode==Mode::Groups?Mode::Draw:Mode::Groups;selected=-1;dialog=Dialog::None;}
+  else if(dialog==Dialog::Checkpoint) {
     if(which==0) {
       if(atomicWrite(basePath+".checkpoint","KLP-REGION-1\n"+board.marks)){checkpoint=board.marks;hasCheckpoint=true;notice="Checkpoint saved";}
       else notice="Checkpoint could not be saved";
@@ -247,7 +249,7 @@ void RegionActivity::loop() {
     }
     if(motion.active&&held) {
       int lx=0,ly=0;
-      if(!motion.dragging&&mode!=Mode::Pan&&mode!=Mode::Pick&&mappedInput.wasScreenLongPress(lx,ly)) {
+      if(!motion.dragging&&mode!=Mode::Pan&&mode!=Mode::Pick&&mode!=Mode::Groups&&mappedInput.wasScreenLongPress(lx,ly)) {
         selected=-1;clearCell(index(motion.cell));motion.reset();redraw=true;
       } else {
         const bool start=motion.move({hx,hy});
@@ -280,11 +282,12 @@ void RegionActivity::loop() {
 void RegionActivity::renderBoard(const GridView& v,bool miniature) {
   const auto& g=board.graph;const auto& state=previewActive?previewState:board.state;
   const auto& marks=previewActive?preview:board.marks;int pitch=v.cell;
+  const int focus=mode==Mode::Groups&&selected>=0?state.owner[selected]:-1;
   for(int y=v.firstY;y<v.firstY+v.rows;++y)for(int x=v.firstX;x<v.firstX+v.columns;++x) {
     int i=y*g.width+x;auto r=v.cellRect({x,y});auto c=r.center();
-    if(state.matched[i])renderer.fillRectDither(r.x+1,r.y+1,r.w-1,r.h-1,Color::LightGray);
+    if(state.matched[i]||(!miniature&&focus>=0&&state.owner[i]==focus))renderer.fillRectDither(r.x+1,r.y+1,r.w-1,r.h-1,Color::LightGray);
     if(state.owner[i]>=0) {
-      const int thick=std::max(2,pitch/15);
+      const int thick=std::max(2,pitch/(focus>=0&&state.owner[i]==focus?8:15));
       for(int d=0;d<4;++d) {
         int j=g.neighbor(i,d);if(j>=0&&state.owner[j]==state.owner[i])continue;
         if(d==0)renderer.fillRect(r.x,r.y,r.w,thick);
@@ -350,7 +353,8 @@ void RegionActivity::renderModal() {
       line(38,"Equal neighbors belong to one region.");
       line(66,"Each region must contain that many cells.");
       line(94,"Number selects a size; Pick copies a cell.");
-      line(130,"Tap or drag to enter; givens are locked.");
+      line(130,"Tap or drag to non-givens.");
+      button(renderer,m.buttons[1],mode==Mode::Groups?"Exit group inspection":"Inspect groups");
     } else {
       line(10,"Cover the board with rectangles.");
       line(38,"Each contains exactly one number.");
@@ -376,7 +380,7 @@ void RegionActivity::renderModal() {
 }
 void RegionActivity::render(RenderLock&&) {
   const auto& g=board.graph;auto l=layout();auto v=view(l,overview);renderer.clearScreen();
-  std::string title=saved.definition.title.empty()?gameName(saved.definition.game):saved.definition.title;
+  std::string title=saved.definition.displayTitle().empty()?gameName(saved.definition.game):saved.definition.displayTitle();
   while(!title.empty()&&renderer.getTextWidth(SMALL_FONT_ID,title.c_str())>l.title.w-4){size_t n=title.size()-1;while(n>0&&(static_cast<unsigned char>(title[n])&0xc0)==0x80)--n;title.resize(n);}
   text(renderer,l.title,title.c_str(),true,SMALL_FONT_ID);renderBoard(v,overview);
   const auto& state=previewActive?previewState:board.state;std::string msg;
@@ -385,6 +389,10 @@ void RegionActivity::render(RenderLock&&) {
   else if(overview)msg="Tap overview to jump";
   else if(!status.empty())msg=status;
   else if(state.conflicts)msg=std::to_string(state.conflicts)+" conflicting cells - Check";
+  else if(mode==Mode::Groups) {
+    int owner=selected>=0?state.owner[selected]:-1;
+    msg=owner<0?"Groups: tap a number to inspect":"Region "+std::to_string(std::count(state.owner.begin(),state.owner.end(),owner))+" / "+std::to_string(regionValue(board.marks[selected]))+" cells";
+  }
   else if(mode==Mode::Pick)msg="Tap a number to copy it";
   else if(mode==Mode::Pan)msg="Swipe to pan";
   else if(!g.fillomino&&selected>=0)msg="Tap the opposite corner";

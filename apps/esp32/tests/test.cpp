@@ -170,7 +170,7 @@ void testGridAssists() {
   assert(tools.settings.h>=44 && !tools.close.contains(tools.settings.center()));
   const auto dialog=AssistLayout::make(552,768);
   assert(dialog.count==3);
-  for(auto toggle:dialog.toggles) assert(toggle.h>=44 && !dialog.close.contains(toggle.center()));
+  for(int i=0;i<dialog.count;++i)if(auto toggle=dialog.toggles[i];true) assert(toggle.h>=44 && !dialog.close.contains(toggle.center()));
 }
 void testView() {
   using namespace klp;
@@ -759,7 +759,34 @@ void testRegions() {
     assert(f.value(0,d.game)==(g.fillomino?"2-12":"1-50"));
   }
 }
+void testTrianglesAndParity() {
+  using namespace klp;
+  TriangleGrid g{3,2,{-2,-2,1,-2,-2,1}};
+  assert(g.valid()&&g.blank()=="......"&&g.validMarks("12.43.",true));
+  assert(g.validMarks("1.....")&&!g.validMarks("12.42.",true));
+  assert(!g.validMarks("12143.")&&!g.validMarks("12.43#",false));
+  assert(g.validMarks("12.43.",true)&&g.analyze("12.43.").matched==2);
+  auto partial=g.analyze("1.....");assert(partial.conflicts==0&&!partial.complete);
+  auto marks=g.blank();assert(g.mark(marks,0,'1')&&!g.mark(marks,2,'x')&&g.cycle('4')=='x'&&g.cycle('x')=='.');
+  assert(g.firstError("2.....","12.43.")==0);
+  EdgeBoard<TriangleGrid> board(g,marks);assert(board.replace("12.43.")&&board.state.complete&&board.undo()&&board.marks==marks&&board.redo());
+  for(int a=0;a<6;++a)for(int b=0;b<6;++b)for(int c=0;c<6;++c)for(int d=0;d<6;++d){
+    std::array<int,4> tiles{a,b,c,d};assert(triangleCornerSupport()[triangleCornerKey(tiles)]==validTriangleCorner(tiles));
+  }
+  FillDefinition def;def.game="shakashaka";def.width=3;def.height=2;def.triangles=g;def.id=def.key="shakashaka-"+std::string(64,'a');def.solution="12.43.";
+  def.title="English legacy";def.originalTitle="Original";def.titleTranslations={{"en","English"},{"nl","Nederlands"}};def.titlesCached=true;
+  assert(def.valid()&&def.titleFor("nl")=="Nederlands"&&def.titleFor("fr")=="Original"&&def.titleFor("original")=="Original");
+  assert(validTitleLanguage("en")&&validTitleLanguage("nl")&&validTitleLanguage("zh-hans")&&!validTitleLanguage("../etc")&&!validTitleLanguage("a--b"));
+  SavedBoard b;b.definition=def;b.origin="http://localhost";b.marks=blankMarks(def);
+  assert(b.valid()&&applyPull(b,{def.solution,std::string(32,'b'),true,true})&&b.valid());
+  CatalogFilters f;f.values[2]="easy";f.values[3]="basic_logic";assert(f.valid(def.game)&&f.value(0,def.game)=="1-50");
+  const auto layout=AssistLayout::make(552,768,true);assert(layout.count==4);
+  for(int i=0;i<layout.count;++i)assert(layout.toggles[i].h>=44&&!layout.close.contains(layout.toggles[i].center()));
+  HashiGraph h;assert(h.build(3,3,"2.2...2.2"));auto state=h.analyze("1...");
+  assert(state.groups==3&&state.groupRank[state.group[0]]==0);
+}
 int main() {
+  testTrianglesAndParity();
   testRegions();
   testCellLoops();
   testObjects();
@@ -795,5 +822,5 @@ int main() {
   assert(!klp::parseManifest(make("0.1.1","eego_a4","1",std::string(64,'g')),m));
   assert(!klp::parseManifest(valid+"extra\n",m));
   assert(!klp::parseManifest(valid.substr(0,valid.size()-1),m));
-  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku, Fillomino, save/restore, geometry, OTA manifest tests passed\n";
+  std::cout<<"Fill-a-Pix, Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku, Fillomino, Shakashaka, save/restore, geometry, OTA manifest tests passed\n";
 }

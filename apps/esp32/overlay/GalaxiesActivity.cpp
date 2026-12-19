@@ -297,7 +297,7 @@ void GalaxiesActivity::renderModal() {
 void GalaxiesActivity::render(RenderLock&&) {
   auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());auto v=viewport.view(l.board,overview);
   renderer.clearScreen();
-  std::string title=saved.definition.title.empty()?"Galaxies":saved.definition.title;
+  std::string title=saved.definition.displayTitle().empty()?"Galaxies":saved.definition.displayTitle();
   while(!title.empty()&&renderer.getTextWidth(SMALL_FONT_ID,title.c_str())>l.title.w-4){size_t n=title.size()-1;while(n>0&&(static_cast<unsigned char>(title[n])&0xc0)==0x80)--n;title.resize(n);}
   text(renderer,l.title,title.c_str(),true,SMALL_FONT_ID);renderBoard(v,overview);
   if(overview && !(board.graph.picture&&board.state.complete)) {

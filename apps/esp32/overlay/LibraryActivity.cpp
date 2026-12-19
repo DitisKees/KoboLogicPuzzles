@@ -6,6 +6,7 @@
 #include "LinkAPixActivity.h"
 #include "CellLoopActivity.h"
 #include "RegionActivity.h"
+#include "TriangleActivity.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include "activities/network/WifiSelectionActivity.h"
@@ -30,9 +31,13 @@ const std::vector<std::pair<std::string,std::string>>& ratingOptions(std::string
   }();
   if(game=="slitherlink") return difficulty?loopDifficulty:tilings;
   if(game=="nurikabe"&&!difficulty) {static const std::vector<std::pair<std::string,std::string>> logic(hashi.begin(),hashi.end()-1);return logic;}
-  return difficulty?difficulties:(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game))?hashi:nonogram;
+  return difficulty?difficulties:(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game))?hashi:nonogram;
 }
 constexpr int perPage=5;
+// A direct picker avoids seventeen sequential server requests when moving
+// between games. Keep the original cycle shortcut for existing users.
+constexpr std::array<const char*,18> pickerGames={"","nonogram","fill-a-pix","nurikabe","tapa","heyawake","shakashaka","hashi","slitherlink","link-a-pix","masyu","yajilin","galaxies","shikaku","fillomino","tents","battleships","akari"};
+
 struct Layout {
   int w,h;
   Rect top(int i) const {
@@ -40,6 +45,8 @@ struct Layout {
     return {28+i*(width+5),28,width,44};
   }
   Rect headline() const {return {28,81,w-56,36};}
+  Rect headerHalf(int i) const {auto r=headline();r.w=(r.w-5)/2;r.x+=i*(r.w+5);r.h=40;return r;}
+  Rect gameButton(int i)const {int width=(w-61)/2;return {28+(i%2)*(width+5),126+(i/2)*55,width,48};}
   Rect row(int i) const {return {28,169+i*((h-290)/perPage),w-56,(h-290)/perPage-6};}
   Rect wide(int i) const {return {28,169+i*65,w-56,55};}
   Rect footer(int i) const {int width=(w-56-10)/3;return {28+i*(width+5),h-72,width,44};}
@@ -83,15 +90,35 @@ void entry(const GfxRenderer& g,Rect r,const LibrarySummary& p) {
 }
 
 void LibraryActivity::reload() {
-  libraryOk=listBoards(library);
+  libraryOk=listBoards(library,preferences.titleLanguage);
   if(!libraryOk) {library.clear();message="Cannot read library index. Files kept.";}
   updateVisible();
 }
 void LibraryActivity::updateVisible() {
   visible.clear();
   for(size_t i=0;i<library.size();++i)
-    if(!preferences.hideSolved || !library[i].completed || library[i].dirty || library[i].conflict || !library[i].readable) visible.push_back(i);
+    if((libraryGame.empty()||library[i].game==libraryGame||!library[i].readable) &&
+       (!preferences.hideSolved || !library[i].completed || library[i].dirty || library[i].conflict || !library[i].readable)) visible.push_back(i);
   if(page*perPage>=visible.size()) page=visible.empty()?0:(visible.size()-1)/perPage;
+}
+std::string LibraryActivity::continueId()const {
+  auto playable=[](const LibrarySummary& b){return b.readable&&!b.completed&&!b.conflict;};
+  for(const auto& b:library)if(b.id==preferences.lastPlayed&&playable(b))return b.id;
+  for(const auto& b:library)if(playable(b)&&b.started)return b.id;
+  return {};
+}
+void LibraryActivity::editTitleLanguage() {
+  startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer,mappedInput,
+    "Title language (en, nl, original or code)",preferences.titleLanguage,16,InputType::Text),
+    [this](const ActivityResult& r) {
+      if(r.isCancelled)return;
+      const auto* key=std::get_if<KeyboardResult>(&r.data);if(!key)return;
+      RenderLock lock(*this);auto value=trim(key->text);
+      for(char& c:value)if(c>='A'&&c<='Z')c=static_cast<char>(c+'a'-'A');
+      if(!validTitleLanguage(value)){message="Enter a language code or original.";return;}
+      auto next=preferences;next.titleLanguage=value;
+      if(savePrefs(std::move(next)))reload();
+    });
 }
 bool LibraryActivity::savePrefs(Preferences next) {
   if(!savePreferences(next)) {message="Filters not saved. Previous settings kept.";return false;}
@@ -162,7 +189,13 @@ void LibraryActivity::play(bool demo) {
   else {
     SavedBoard b;
     if(!loadBoard(selected,b)) {RenderLock lock(*this);message="Cannot read saved puzzle.";requestUpdate();return;}
-    if(b.definition.regions())activity=std::make_unique<RegionActivity>(renderer,mappedInput,std::move(b));
+    b.definition.displayLanguage=preferences.titleLanguage;
+    if(!b.completed&&!b.conflict&&preferences.lastPlayed!=selected) {
+      auto next=preferences;next.lastPlayed=selected;
+      if(savePreferences(next))preferences=std::move(next);
+    }
+    if(b.definition.shakashaka())activity=std::make_unique<TriangleActivity>(renderer,mappedInput,std::move(b));
+    else if(b.definition.regions())activity=std::make_unique<RegionActivity>(renderer,mappedInput,std::move(b));
     else if(b.definition.cellLoops())activity=std::make_unique<CellLoopActivity>(renderer,mappedInput,std::move(b));
     else if(b.definition.linkapix()) activity=std::make_unique<LinkAPixActivity>(renderer,mappedInput,std::move(b));
     else if(b.definition.galaxies()) activity=std::make_unique<GalaxiesActivity>(renderer,mappedInput,std::move(b));
@@ -352,7 +385,7 @@ void LibraryActivity::runNetwork() {
         current==Task::Sync||current==Task::SyncAll||current==Task::KeepLocal||current==Task::UseServer?"Syncing progress...":"Loading catalog...";
   }
   requestUpdateAndWait();
-  PuzzleServer server(config);
+  PuzzleServer server(config,preferences.titleLanguage);
   CatalogPage next;
   SavedBoard board;
   std::string chosen=selected;
@@ -413,7 +446,7 @@ void LibraryActivity::goBack() {
   if(screen==Screen::Library) onGoHome(HomeMenuItem::LOGIC_PUZZLES);
   else {
     RenderLock lock(*this);
-    screen=screen==Screen::Confirm?Screen::Detail:screen==Screen::Filters?Screen::Catalog:(screen==Screen::Sources || screen==Screen::Solvability || screen==Screen::Difficulty)?Screen::Filters:Screen::Library;message.clear();requestUpdate();
+    screen=screen==Screen::Games?(chooseCatalog?Screen::Catalog:Screen::Library):screen==Screen::Confirm?Screen::Detail:screen==Screen::Filters?Screen::Catalog:(screen==Screen::Sources || screen==Screen::Solvability || screen==Screen::Difficulty)?Screen::Filters:Screen::Library;message.clear();requestUpdate();
   }
 }
 void LibraryActivity::loop() {
@@ -426,8 +459,10 @@ void LibraryActivity::loop() {
   if(l.top(0).contains(p)) {goBack();return;}
   switch(screen) {
     case Screen::Library:
-      if(l.top(1).contains(p)) {openNetwork(Task::Catalog);return;}
+      if(l.top(1).contains(p)) {if(!libraryGame.empty())game=libraryGame;openNetwork(Task::Catalog);return;}
       if(l.top(2).contains(p)) {RenderLock lock(*this);screen=Screen::Settings;message.clear();break;}
+      if(l.headerHalf(0).contains(p)) {RenderLock lock(*this);chooseCatalog=false;screen=Screen::Games;message.clear();break;}
+      if(l.headerHalf(1).contains(p)) {auto id=continueId();if(!id.empty()){selected=std::move(id);play(false);return;}}
       if(l.demo().contains(p)) {play(true);return;}
       if(l.footer(0).contains(p) && page>0) {RenderLock lock(*this);--page;break;}
       if(l.footer(1).contains(p)) {openNetwork(Task::SyncAll);return;}
@@ -438,6 +473,7 @@ void LibraryActivity::loop() {
         }
       break;
     case Screen::Catalog:
+      if(l.headline().contains(p)) {RenderLock lock(*this);chooseCatalog=true;screen=Screen::Games;message.clear();break;}
       if(l.half(0).contains(p)) {
         {RenderLock lock(*this);game=nextGame(game);catalog={};}
         openNetwork(Task::Catalog);return;
@@ -475,6 +511,16 @@ void LibraryActivity::loop() {
       if(l.wide(1).contains(p)) {settings(true);return;}
       if(l.wide(2).contains(p)) {RenderLock lock(*this);auto next=preferences;next.hideSolved=!next.hideSolved;savePrefs(std::move(next));}
       if(l.wide(3).contains(p)) {openNetwork(Task::Restore);return;}
+      if(l.wide(4).contains(p)) {editTitleLanguage();return;}
+      break;
+    case Screen::Games:
+      for(size_t i=0;i<pickerGames.size();++i)if((i!=0||!chooseCatalog)&&l.gameButton(static_cast<int>(i)).contains(p)) {
+        if(chooseCatalog) {
+          {RenderLock lock(*this);game=pickerGames[i];catalog={};screen=Screen::Catalog;}
+          openNetwork(Task::Catalog);return;
+        }
+        RenderLock lock(*this);libraryGame=pickerGames[i];page=0;updateVisible();screen=Screen::Library;break;
+      }
       break;
     case Screen::Filters:
       if(l.top(1).contains(p)) {editFilter(4);return;}
@@ -482,7 +528,7 @@ void LibraryActivity::loop() {
       for(int i=0;i<5;++i) {
         if(!l.row(i).contains(p)) continue;
         if(i==4) {openNetwork(Task::Sources);return;}
-        if((i==3 && game!="fill-a-pix") || (i==2 && (game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)))) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
+        if((i==3 && game!="fill-a-pix") || (i==2 && (game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game)))) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
         if(i<2 || game!="fill-a-pix") {editFilter(i);return;}
       }
       if(l.footer(0).contains(p)) {
@@ -532,7 +578,8 @@ void LibraryActivity::render(RenderLock&&) {
   button(renderer,l.top(0),screen==Screen::Library?"Home":"Back",!busy);
   if(screen==Screen::Library) {
     button(renderer,l.top(1),"Browse",!busy);button(renderer,l.top(2),"Settings",!busy);
-    line(renderer,l.headline(),"Puzzle library | "+std::to_string(library.size())+"/"+std::to_string(maxLibrary),UI_12_FONT_ID,true);
+    button(renderer,l.headerHalf(0),(libraryGame.empty()?std::string("All games"):gameName(libraryGame))+" ("+std::to_string(visible.size())+")");
+    button(renderer,l.headerHalf(1),"Continue",!continueId().empty()&&!busy);
     button(renderer,l.demo(),"Play demo: Heart");
     for(int i=0;i<perPage;++i) if(page*perPage+i<visible.size()) entry(renderer,l.row(i),library[visible[page*perPage+i]]);
     if(visible.empty()) line(renderer,l.row(0),library.empty()?"Download puzzles with Browse.":"No visible puzzles.");
@@ -542,11 +589,19 @@ void LibraryActivity::render(RenderLock&&) {
   } else if(screen==Screen::Catalog) {
     const auto& order=preferences.forGame(game).order;
     button(renderer,l.top(1),order=="newest"?"Newest first":order=="oldest"?"Oldest first":order=="balanced"?"Balanced random":"Random",!busy);button(renderer,l.top(2),"Refresh",!busy);
-    line(renderer,l.headline(),std::string(gameName(game))+" catalog",UI_12_FONT_ID,true);
+    button(renderer,l.headline(),std::string(gameName(game))+" catalog - choose game",!busy);
     button(renderer,l.half(0),std::string("Switch: ")+gameName(nextGame(game)),!busy);
     button(renderer,l.half(1),"Filters",!busy);
     for(size_t i=0;i<catalog.puzzles.size();++i) entry(renderer,l.row(static_cast<int>(i)),catalog.puzzles[i]);
     button(renderer,l.footer(2),"Next",!catalog.beforeId.empty()&&!busy);
+  } else if(screen==Screen::Games) {
+    line(renderer,l.headline(),chooseCatalog?"Choose catalog game":"Filter offline library",UI_12_FONT_ID,true);
+    for(size_t i=0;i<pickerGames.size();++i) {
+      if(i==0&&chooseCatalog)continue;
+      std::string code=pickerGames[i],name=code.empty()?"All games":gameName(code);
+      if(!chooseCatalog){int count=0;for(const auto& b:library)if((code.empty()||b.game==code)&&(!preferences.hideSolved||!b.completed||b.dirty||b.conflict))++count;name+=" ("+std::to_string(count)+")";}
+      button(renderer,l.gameButton(static_cast<int>(i)),name);
+    }
   } else if(screen==Screen::Detail) {
     auto it=std::find_if(library.begin(),library.end(),[&](const auto& item){return item.id==selected;});
     if(it!=library.end()) {
@@ -560,7 +615,7 @@ void LibraryActivity::render(RenderLock&&) {
           std::string difficulty=it->difficultyQuarter?std::to_string(it->difficultyQuarter/4)+
             std::array<const char*,4>{"",".25",".5",".75"}[it->difficultyQuarter%4]:"Unrated";
           line(renderer,l.demo(),"Difficulty: "+difficulty+" | "+levels[it->solvability],SMALL_FONT_ID);
-        } else if(it->game=="hashi" || it->game=="galaxies" || it->game=="link-a-pix"||shadingGame(it->game)||objectGame(it->game)||cellLoopGame(it->game)||regionGame(it->game)) {
+        } else if(it->game=="hashi" || it->game=="galaxies" || it->game=="link-a-pix"||shadingGame(it->game)||objectGame(it->game)||cellLoopGame(it->game)||regionGame(it->game)||triangleGame(it->game)) {
           auto label=[&](bool difficulty,const std::string& value) {
             for(const auto& option:ratingOptions("hashi",difficulty)) if(option.first==value) return option.second;
             return std::string("Unrated");
@@ -576,13 +631,14 @@ void LibraryActivity::render(RenderLock&&) {
     button(renderer,l.wide(1),config.token.empty()?"Set optional device token":"Replace / clear device token");
     button(renderer,l.wide(2),preferences.hideSolved?"Show solved puzzles: Off":"Show solved puzzles: On");
     button(renderer,l.wide(3),"Restore started",!busy);
+    button(renderer,l.wide(4),"Puzzle title language: "+preferences.titleLanguage);
     line(renderer,l.wide(4),"HTTPS needs SD root CA; HTTP trusted LAN only.");
   } else if(screen==Screen::Filters) {
     const auto& f=preferences.forGame(game);
     button(renderer,l.top(1),"Source IDs",!busy);
     line(renderer,l.headline(),std::string(gameName(game))+" filters",UI_12_FONT_ID,true);
     if(game=="galaxies") button(renderer,l.demo(),"Variant: "+(f.variant.empty()?std::string("Any"):f.variant=="picture"?"Picture only":"Classic only"));
-    const char* labels[]={"Width","Height",(game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game))?"Difficulty":"Difficulty (1-5)",game=="slitherlink"?"Tiling":(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game))?"Solvability":"Solvability (1-6)","Sources"};
+    const char* labels[]={"Width","Height",(game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game))?"Difficulty":"Difficulty (1-5)",game=="slitherlink"?"Tiling":(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game))?"Solvability":"Solvability (1-6)","Sources"};
     for(int i=0;i<5;++i) {
       const bool enabled=i<2 || i==4 || game!="fill-a-pix";
       const auto r=l.row(i);
