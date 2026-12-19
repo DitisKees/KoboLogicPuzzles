@@ -108,11 +108,27 @@ function LogicPuzzles:checkBattery(interactive, quiet, cached)
             progress = (self.batterySaved or (not self.game.pendingSave and not self.game:viewChanged())) and "\nPuzzle progress saved."
                 or "\nLatest progress could not be saved. Connect a charger and retry leaving the board."
         end
-        self.batteryDialog = InfoMessage:new{
-            text = string.format("Battery critically low — %d%%.%s\n\nGameplay, sync and updates are paused. Connect a charger to continue. You can still return to the library or exit the plugin.", self.batteryCapacity, progress),
-            modal = true,
+        local game = self.game
+        local dialog
+        local buttons = {}
+        -- Only offer direct exit if the board itself is visible. A checkpoint,
+        -- restart or other confirmation underneath the warning must be
+        -- dismissed normally, not left alive after its board has closed.
+        if game and UIManager:getTopmostVisibleWidget() == game then
+            buttons[#buttons + 1] = {{ text = "Return to library", callback = function()
+                UIManager:close(dialog)
+                if self.game == game and UIManager:getTopmostVisibleWidget() == game then
+                    game:onClose()
+                end
+            end }}
+        end
+        buttons[#buttons + 1] = {{ text = "Dismiss", callback = function() UIManager:close(dialog) end }}
+        dialog = ButtonDialog:new{
+            title = string.format("Battery critically low — %d%%.%s\n\nGameplay, sync and updates are paused. Connect a charger to continue. You can still return to the library or exit the plugin.", self.batteryCapacity, progress),
+            buttons = buttons, modal = true, honor_silent_mode = false,
         }
-        UIManager:show(self.batteryDialog)
+        self.batteryDialog = dialog
+        UIManager:show(dialog)
     end
     return false
 end
@@ -393,7 +409,7 @@ function LogicPuzzles:showGame(id)
         board = rules:new(record.puzzle, record.marks, (game == "nonogram" or game == "fill-a-pix") and self.store.settings or nil),
         record = record,
         store = self.store,
-        batteryCheck = function(interactive, cached) return self:checkBattery(interactive, false, cached) end,
+        batteryCheck = function(interactive, cached, quiet) return self:checkBattery(interactive, quiet, cached) end,
         cycleTapDelay = game == "nonogram" and 0.15 or nil,
         showGridNumbers = game == "nonogram" and self.store.settings.nonogramNumbers,
         fetchSolution = fetchSolution and function(active) self:fetchSolution(active) end or nil,

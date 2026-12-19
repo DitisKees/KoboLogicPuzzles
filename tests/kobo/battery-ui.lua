@@ -8,6 +8,7 @@ local API = require("kobologicpuzzles/api")
 local Network = require("ui/network/manager")
 local Trapper = require("ui/trapper")
 local Geom = require("ui/geometry")
+local Event = require("ui/event")
 
 local power = Device:getPowerDevice()
 local originalHasBattery, originalCapacity, originalCharging =
@@ -35,6 +36,19 @@ local function tapCell(game, row, column)
         x = l.gridX + (column - game.column + 0.5) * l.cell,
         y = l.gridY + (row - game.row + 0.5) * l.cell,
     } })
+end
+local function gesture(kind, pos)
+    UI:sendEvent(Event:new("Gesture", { ges = kind, pos = pos }))
+end
+local function libraryPosition(game)
+    local button = game.buttons.library
+    return Geom:new{ x = button.x + math.floor(button.w / 2), y = button.y + math.floor(button.h / 2) }
+end
+local function tapLibrary(game)
+    local pos = libraryPosition(game)
+    gesture("touch", pos)
+    assert(UI:getTopmostVisibleWidget() == game, "Initial touch must not raise a battery dialog")
+    gesture("tap", pos)
 end
 local function setting(dialog)
     for _, row in ipairs(dialog.buttons) do
@@ -67,8 +81,9 @@ local task = plugin.batteryTask
 UI:unschedule(task)
 task()
 assert(plugin.batteryState == "critical" and plugin.batteryTask)
-assert(plugin.batteryDialog.text:find("Puzzle progress saved", 1, true))
+assert(plugin.batteryDialog.title:find("Puzzle progress saved", 1, true))
 assert(not game.cycleTap and not game.autosaveTask)
+assert(#plugin.batteryDialog.buttons == 1 and plugin.batteryDialog.buttons[1][1].text == "Dismiss")
 local saved = assert(Store.open(store.root)).records[1].marks
 assert(saved and saved == game.board:marks() and saved:sub(1, 1) == "#")
 dismissCritical()
@@ -93,8 +108,7 @@ assert(plugin.batteryState == "critical")
 assert(assert(Store.open(store.root)).records[1].marks == game.board:marks())
 dismissCritical()
 -- The Library button remains a safe way out even while locked.
-local button = game.buttons.library
-game:onGesture{ ges = "tap", pos = Geom:new{ x = button.x + button.w/2, y = button.y + button.h/2 } }
+tapLibrary(game)
 assert(not plugin.game and plugin.library)
 plugin.library:onClose()
 assert(not plugin.library)
@@ -161,13 +175,48 @@ capacity = 15
 assert(plugin:checkBattery(false))
 plugin:showGame(hashi.id)
 active = assert(plugin.game)
-capacity = 5
+capacity = 3
 plugin:checkBattery(false)
+local marks = active.board:marks()
+assert(plugin.batteryDialog.buttons[1][1].text == "Return to library")
 dismissCritical()
-active:onGesture{ ges = "touch", pos = { x = 1, y = 1 } }
-assert(not active.touchStart and plugin.batteryDialog)
+local island = Geom:new{ x = active.grid.x + math.floor(active.layout.cell / 2),
+    y = active.grid.y + math.floor(active.layout.cell / 2) }
+gesture("touch", island)
+assert(not active.touchStart and UI:getTopmostVisibleWidget() == active)
+gesture("tap", island)
+assert(active.board:marks() == marks and not active.selectedIsland)
 dismissCritical()
-active:onClose()
+-- Regression: the real touch + tap sequence, dispatched through UIManager
+-- (rather than calling game:onClose or only synthesizing a tap), must exit
+-- at 3% without the touch opening a modal that swallows the release.
+tapLibrary(active)
+assert(not plugin.game and plugin.library and UI:getTopmostVisibleWidget() == plugin.library)
+plugin.library:onClose()
+
+-- Also permit exit if the first critical reading happens on the touch
+-- itself, before the periodic monitor has had a chance to warn the user.
+capacity = 15
+assert(plugin:checkBattery(false))
+plugin:showGame(hashi.id)
+active = assert(plugin.game)
+capacity = 3
+plugin.batteryLastCheck = nil
+tapLibrary(active)
+assert(not plugin.game and plugin.library and UI:getTopmostVisibleWidget() == plugin.library)
+plugin.library:onClose()
+
+-- The warning provides a direct safe exit without requiring its dismissal.
+capacity = 15
+assert(plugin:checkBattery(false))
+plugin:showGame(hashi.id)
+active = assert(plugin.game)
+capacity = 3
+plugin:checkBattery(false)
+local exit = plugin.batteryDialog.buttons[1][1]
+assert(exit.text == "Return to library")
+exit.callback()
+assert(not plugin.game and plugin.library and UI:getTopmostVisibleWidget() == plugin.library)
 plugin.library:onClose()
 
 -- A failed critical save must not claim success or discard the live board.
@@ -182,8 +231,13 @@ local originalSave = store.saveGame
 store.saveGame = function() return nil, "simulated storage failure" end
 capacity = 5
 plugin:checkBattery(false)
-assert(plugin.batteryDialog.text:find("could not be saved", 1, true) and game.pendingSave)
-dismissCritical()
+assert(plugin.batteryDialog.title:find("could not be saved", 1, true) and game.pendingSave)
+assert(plugin.batteryDialog.buttons[1][1].text == "Return to library")
+plugin.batteryDialog.buttons[1][1].callback()
+assert(plugin.game == game and game.pendingSave and UI:isWidgetShown(game))
+local errorMessage = UI:getTopmostVisibleWidget()
+assert(errorMessage.text:find("Progress could not be saved", 1, true))
+UI:close(errorMessage)
 store.saveGame = originalSave
 charging = true
 plugin.home:onCharging()
