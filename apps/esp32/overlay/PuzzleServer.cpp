@@ -1,5 +1,10 @@
 #include "PuzzleServer.h"
 #include "PuzzleJson.h"
+#include "TrustRoots.h"
+#include "TlsPolicy.h"
+#ifndef SIMULATOR
+#include <TrustedTime.h>
+#endif
 #include <Arduino.h>
 #include <cmath>
 #include <ArduinoJson.h>
@@ -260,11 +265,22 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
   response.clear();
   if(!config.valid()) {message="Configure the server first.";return false;}
   std::string ca;
+  const char* roots=nullptr;
   if(config.origin.substr(0,8)=="https://") {
+    roots=publicRoots;
 #ifndef SIMULATOR
-    if(!Storage.readFileToString("KLP",std::string(libraryDir)+"/server-ca.pem",8192,ca) ||
-        ca.find("-----BEGIN CERTIFICATE-----")==std::string::npos) {
-      message="HTTPS needs server-ca.pem on SD.";return false;
+    const auto caPath=std::string(libraryDir)+"/server-ca.pem";
+    if(Storage.exists(caPath.c_str())) {
+      if(!Storage.readFileToString("KLP",caPath,8192,ca) || !validCustomCa(ca)) {
+        message="Invalid server-ca.pem on SD.";return false;
+      }
+      roots=ca.c_str();
+    }
+    if(trustedtime::trustedNow()==0) {
+      trustedtime::syncNow(5000);
+      if(trustedtime::trustedNow()==0) {
+        message="Set the clock before HTTPS.";return false;
+      }
     }
     if(ESP.getFreeHeap()<40000 || ESP.getMaxAllocHeap()<20000) {
       message="Not enough memory for HTTPS.";return false;
@@ -273,9 +289,9 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
   }
   WifiPowerSaveGuard guard;
   freeink::SecureHttpClient http;
-  if(!ca.empty()) http.setCACert(ca.c_str());
-  // Native curl uses the host trust store. Hardware uses the explicit root,
-  // never setInsecure(). Redirects are disabled: credentials go only to this origin.
+  if(roots) http.setCACert(roots);
+  // Native curl uses the host trust store. Hardware uses public roots or
+  // an explicit SD override. Never fall back to insecure HTTPS or redirects.
   http.setTimeout(12000);
   http.setReuse(false);
   http.setUserAgent("KoboLogicPuzzles-A4");

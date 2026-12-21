@@ -4,9 +4,10 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from upstream_pins import load_pins
 
 HERE = Path(__file__).resolve().parent
-UPSTREAM = "67cd59b8ee37008f0d766fd36ee4be4cebf0fb50"
+UPSTREAM = load_pins()["crosspoint"]["commit"]
 
 def replace(root, path, old, new):
     file = root / path
@@ -68,12 +69,35 @@ def apply_overlay(root):
     p = "src/activities/settings/AboutActivity.cpp"
     replace(root,p,'#include "MappedInputManager.h"','#include "MappedInputManager.h"\n#include "klp/Version.h"')
     replace(root,p,"rowValues_[ITEM_FIRMWARE] = CROSSPOINT_VERSION;","rowValues_[ITEM_FIRMWARE] = std::string(CROSSPOINT_VERSION) + \" / KLP \" + klp::firmwareVersion;")
+    # The SDK's verified path must fail on a rejected root bundle or hostname
+    # setup failure, not merely rely on its default verification settings.
+    # Do not change unrelated upstream clients that explicitly opt out.
+    p = "freeink-sdk/libs/network/SecureNet/src/SecureClient.cpp"
+    replace(root,p,"#include <wolfssl/ssl.h>", """#include <wolfssl/ssl.h>
+#if defined(NO_ASN_TIME) || defined(NO_ASN_TIME_CHECK)
+#error "KLP requires certificate validity-period verification"
+#endif""")
+    replace(root,p,"""  } else if (_rootCA) {
+    wolfSSL_CTX_load_verify_buffer(ctx, reinterpret_cast<const unsigned char*>(_rootCA),
+                                   strlen(_rootCA), WOLFSSL_FILETYPE_PEM);
+  }""", """  } else {
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, nullptr);
+    if (!_rootCA || wolfSSL_CTX_load_verify_buffer(ctx, reinterpret_cast<const unsigned char*>(_rootCA),
+                                                   strlen(_rootCA), WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS) {
+      stop();
+      return 0;
+    }
+  }""")
+    replace(root,p,"  if (!_insecure) wolfSSL_check_domain_name(ssl, host);","""  if (!_insecure && wolfSSL_check_domain_name(ssl, host) != WOLFSSL_SUCCESS) {
+    stop();
+    return 0;
+  }""")
     p = "src/network/OtaUpdater.h"
     replace(root,p,"#include <string>","#include <string>\n#include <array>\n#include <cstdint>")
     replace(root,p,"  size_t otaSize = 0;","  size_t otaSize = 0;\n  std::array<uint8_t,32> expectedDigest{};")
     replace(root,p,"    WRONG_DEVICE_ERROR,","    WRONG_DEVICE_ERROR,\n    LOW_BATTERY_ERROR,")
     p = "src/network/OtaUpdater.cpp"
-    replace(root,p,"#include <ReleaseJsonParser.h>","#include <HalPowerManager.h>\n#include <mbedtls/sha256.h>\n#include \"klp/OtaFeed.h\"\n#include \"klp/Version.h\"")
+    replace(root,p,"#include <ReleaseJsonParser.h>","#include <HalPowerManager.h>\n#include <mbedtls/sha256.h>\n#include \"klp/OtaFeed.h\"\n#include \"klp/Version.h\"\n#include \"klp/VerifiedOta.h\"")
     file = root / p
     text = file.read_text()
     start = text.index("namespace {\nconstexpr char latestReleaseUrl")
@@ -89,7 +113,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
   char buffer[256];
   size_t used = 0;
   const std::string feed = std::string(releaseRoot) + "esp32-ota/manifest-eego_a4.txt";
-  if (!HttpDownloader::fetchUrl(feed, [&](const uint8_t* bytes, size_t len) {
+  if (!klp::downloadVerifiedOta(feed, [&](const uint8_t* bytes, size_t len) {
         if (len > sizeof(buffer)-used) return false;
         std::memcpy(buffer+used,bytes,len);
         used += len;
@@ -114,6 +138,11 @@ bool OtaUpdater::isUpdateNewer() const {
 
 ''' + text[end:]
     file.write_text(text)
+    replace(root,p,"""  // ourselves and stream the firmware through HttpDownloader, which runs over
+  // wolfSSL when FREEINK_NET_WOLFSSL is set, reusing its redirect handling for the
+  // GitHub -> CDN hop.""","""  // ourselves and stream through KLP's verified HTTPS transport, restricting
+  // redirects to GitHub release hosts and requiring certificate validation.""")
+    replace(root,p,"HttpDownloader::fetchUrl(otaUrl,", "klp::downloadVerifiedOta(otaUrl,")
     replace(root,p,"  if (!updatePartition) {","  uint16_t battery = 0;\n  if (!powerManager.readBatteryPercentage(battery) || battery < 40) return LOW_BATTERY_ERROR;\n  if (!updatePartition || otaSize == 0 || otaSize > updatePartition->size) {")
     replace(root,p,"esp_ota_begin(updatePartition, OTA_SIZE_UNKNOWN, &otaHandle)","esp_ota_begin(updatePartition, otaSize, &otaHandle)")
     replace(root,p,"  board_tag::Scanner tagScanner;","""  board_tag::Scanner tagScanner;
