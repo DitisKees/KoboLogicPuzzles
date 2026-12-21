@@ -1,0 +1,9 @@
+{
+  "crosspoint": {
+    "release": "2.1.0",
+    "commit": "67cd59b8ee37008f0d766fd36ee4be4cebf0fb50"
+  },
+  "simulator": {
+    "commit": "0cbacf8a59edf5a8927ff8d4792c9196c7ba635e"
+  }
+}

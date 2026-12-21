@@ -1,0 +1,90 @@
+name: ESP32 CrossPoint upstream monitor
+on:
+  schedule:
+    - cron: '27 5 * * *'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional published CrossPoint release tag (including A4 betas)'
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: esp32-upstream-monitor
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+      - name: Check for a newer reviewed candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never overwrite pending human compatibility fixes or create parallel PRs.
+          pending=$(gh pr list --state open --base main --limit 100 --json headRefName,headRefOid --jq '[.[] | select(.headRefName | startswith("automation/esp32-crosspoint-"))]')
+          if [ "$(jq length <<< "$pending")" != 0 ]; then
+            echo "An upstream upgrade is already under review."
+            if [ "$(jq length <<< "$pending")" = 1 ]; then
+              branch=$(jq -r '.[0].headRefName' <<< "$pending")
+              sha=$(jq -r '.[0].headRefOid' <<< "$pending")
+              # Recover if an earlier PR creation succeeded but dispatch failed.
+              runs=$(gh run list --workflow esp32-firmware.yml --commit "$sha" --json databaseId --jq length)
+              if [ "$runs" = 0 ]; then gh workflow run esp32-firmware.yml --ref "$branch" -f publish=false; fi
+            fi
+            exit 0
+          fi
+          args=(--write)
+          if [ -n "$RELEASE_TAG" ]; then args+=(--tag "$RELEASE_TAG"); fi
+          python3 apps/esp32/upstream_update.py "${args[@]}"
+          if git diff --quiet -- apps/esp32/upstream.json; then exit 0; fi
+          new_sha=$(python3 -c 'import json; print(json.load(open("apps/esp32/upstream.json"))["crosspoint"]["commit"])')
+          branch="automation/esp32-crosspoint-$new_sha"
+          # Do not recreate a deliberately closed PR for the same upstream release.
+          prior=$(gh pr list --state all --head "$branch" --json number --jq length)
+          if [ "$prior" != 0 ]; then echo "This candidate was already reviewed."; exit 0; fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - name: Open upgrade pull request and dispatch the firmware checks
+        if: steps.candidate.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.candidate.outputs.branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release=$(python3 -c 'import json; print(json.load(open("apps/esp32/upstream.json"))["crosspoint"]["release"])')
+          old=$(git show HEAD:apps/esp32/upstream.json | python3 -c 'import sys,json; print(json.load(sys.stdin)["crosspoint"]["commit"])')
+          new=${BRANCH#automation/esp32-crosspoint-}
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$BRANCH"; then
+            # A previous attempt may have pushed before PR creation failed.
+            # Reuse only an unchanged bot proposal; do not overwrite any branch.
+            git fetch origin "$BRANCH"
+            git diff --exit-code FETCH_HEAD -- apps/esp32/upstream.json apps/esp32/VERSION
+            git diff --quiet HEAD FETCH_HEAD -- . ':!apps/esp32/upstream.json' ':!apps/esp32/VERSION'
+          else
+            git switch -c "$BRANCH"
+            git add apps/esp32/upstream.json apps/esp32/VERSION
+            git commit -m "ESP32: upgrade CrossPoint to $release"
+            git push origin "$BRANCH"
+          fi
+          body=$(printf 'Proposed upstream update: %s.\n\nCrossPoint changes: https://github.com/crosspoint-reader/crosspoint-reader/compare/%s...%s\n\nThe SDK comes from the pinned recursive submodules; the simulator candidate is pinned alongside it. Review overlay compatibility and test on real hardware before publishing. No automatic merge or OTA publication.' "$release" "$old" "$new")
+          gh pr create --base main --head "$BRANCH" --title "ESP32: upgrade CrossPoint to $release" --body "$body"
+          # PRs created using GITHUB_TOKEN do not reliably trigger pull_request
+          # workflows. workflow_dispatch is explicitly allowed, with publishing off.
+          gh workflow run esp32-firmware.yml --ref "$BRANCH" -f publish=false

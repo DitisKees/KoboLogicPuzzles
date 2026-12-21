@@ -1,12 +1,12 @@
 # EEGOREAD A4 client (experimental)
 
 KoboLogicPuzzles for the ESP32-S3 EEGOREAD A4 is a reading-first extension of
-CrossPoint Reader 2.1.0, pinned to commit
-`67cd59b8ee37008f0d766fd36ee4be4cebf0fb50` (including its SDK submodules).
+CrossPoint Reader, pinned in [upstream.json](upstream.json) together with its
+SDK submodules and desktop simulator.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.15.0 adds Shakashaka and a monochrome UI/feature parity pass. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.16.0 adds built-in HTTPS trust, verified OTA downloads and an upstream upgrade monitor to the existing monochrome UI/feature parity pass. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
 
@@ -17,13 +17,18 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    a trusted LAN client listener (8081 is normally the private management
    listener in Token mode), or `https://puzzles.example.net`.
 2. In remote Token mode, set the device token (64 hexadecimal digits).
-   Tokens are accepted only with HTTPS. On the physical A4, copy the PEM
-   root CA certificate for your reverse proxy to
-   `/.crosspoint/klp/server-ca.pem` on the SD card before connecting.
-   Obtain the root from a trusted source; the firmware verifies the
-   server with the pinned SDK's CA/hostname validation and refuses
-   redirects. The native simulator uses host curl and its trust store
-   instead. Never configure a public HTTP server.
+   Tokens are accepted only with HTTPS. Public Let's Encrypt certificates
+   work without additional files on the A4: ISRG Root X1 and X2 are included
+   in the firmware's [curated public CA store](certificates/README.md).
+   Use the DNS hostname covered by your certificate, not a LAN IP address.
+   For an internal CA or a public CA outside this store, optionally copy
+   trusted PEM root certificate(s) to `/.crosspoint/klp/server-ca.pem` on
+   the SD card. This explicitly replaces (not extends) the built-in server
+   roots; remove the file to restore the defaults. Invalid or unreadable
+   overrides fail closed. HTTPS requires a reliable clock (Wi-Fi time sync
+   is attempted if needed), validates the certificate chain and hostname,
+   and refuses redirects. The native simulator uses host curl and its
+   trust store instead. Never configure a public HTTP server.
 3. **Browse** lists five catalog puzzles at a time. Switch between Fill-a-Pix,
    Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku, Fillomino and Shakashaka. Tap the catalog heading to select a game directly. Tapa, Heyawake, Masyu, Yajilin and Fillomino follow the server’s 2–12 dimension range; Fillomino is additionally limited to 61 cells by the server’s numeric encoding; the other games support catalog dimensions up to 50×50
    on the A4. Tap the order control for newest first, oldest first, random,
@@ -343,7 +348,8 @@ For manual preparation:
 
 ```sh
 git clone --recurse-submodules https://github.com/crosspoint-reader/crosspoint-reader.git crosspoint-upstream
-git -C crosspoint-upstream checkout 67cd59b8ee37008f0d766fd36ee4be4cebf0fb50
+CP_PIN=$(python3 -c 'import json; print(json.load(open("apps/esp32/upstream.json"))["crosspoint"]["commit"])')
+git -C crosspoint-upstream checkout "$CP_PIN"
 git -C crosspoint-upstream submodule update --init --recursive
 python apps/esp32/prepare.py crosspoint-upstream
 cd crosspoint-upstream
@@ -359,7 +365,7 @@ update, not an automatic merge of upstream source.
 
 The **ESP32 A4 firmware** workflow also builds the same reader and puzzle
 overlay as a native desktop application using the CrossPoint Simulator
-pinned to `0cbacf8a59edf5a8927ff8d4792c9196c7ba635e`. No physical device or
+pinned in the same upstream lock. No physical device or
 firmware flashing is involved.
 
 From PR or manually dispatched workflow runs, download one of these artifacts:
@@ -400,7 +406,8 @@ Prepare the pinned firmware checkout as above, and then from the repository root
 
 ```sh
 git clone https://github.com/crosspoint-reader/crosspoint-simulator.git simulator-upstream
-git -C simulator-upstream checkout 0cbacf8a59edf5a8927ff8d4792c9196c7ba635e
+SIM_PIN=$(python3 -c 'import json; print(json.load(open("apps/esp32/upstream.json"))["simulator"]["commit"])')
+git -C simulator-upstream checkout "$SIM_PIN"
 # Linux/WSL:
 sudo apt install libsdl2-dev libssl-dev curl
 python apps/esp32/simulator/prepare.py crosspoint-upstream simulator-upstream --host linux
@@ -451,7 +458,13 @@ OTA partition. The dedicated GitHub release `esp32-ota` holds a small strict
 manifest (format, version, board, byte length, SHA-256). Its version identifies a
 separate `esp32-vX.Y.Z` release. The updater rejects malformed versions,
 downgrades, wrong board/MCU, oversized/truncated downloads, hash mismatches,
-and installation below 40% battery or without a reliable battery reading. The
+and installation below 40% battery or without a reliable battery reading. Both the manifest and firmware are fetched via a dedicated HTTPS transport
+using the embedded public roots, with certificate-chain, hostname and time
+validation at every hop. Redirects are restricted to known GitHub release
+hosts; the server CA override cannot affect OTA trust. Interrupted transfers
+are aborted without selecting the inactive partition and can be retried from
+the beginning (no partial-download resume). Other CrossPoint reader network
+features retain their upstream behavior. The
 existing CrossPoint ESP image validation still runs before selecting the boot
 partition. HTTPS and the repository's release permissions are the trust
 boundary; this is not independently signed firmware. Automatic recovery from
@@ -465,6 +478,30 @@ No ESP32 release is marked latest, and PR builds never publish firmware.
 CI checks firmware size against the A4 0x640000 OTA partition and packages the
 upstream license. The pinned upstream and extension sources correspond to the
 versioned release tag.
+
+### Upstream updates
+
+The **ESP32 CrossPoint upstream monitor** checks for newer stable CrossPoint
+releases daily. It can also be dispatched manually with an explicit published
+release tag (for example an A4 beta). It proposes forward-only changes to
+the CrossPoint and simulator revisions in `upstream.json` and bumps the
+firmware patch version. SDK revisions follow CrossPoint's pinned submodules.
+Only one automated upgrade PR is open at a time; it does not overwrite
+manual compatibility fixes or recreate deliberately closed candidates.
+The firmware workflow is dispatched with publishing disabled, building the
+A4 and both desktop simulators and exercising their smoke tests.
+Review the PR and fix any changed overlay contexts before merging. Physical
+testing and a separate explicit publishing dispatch remain required.
+
+If GitHub blocks automated PR creation, enable **Settings → Actions →
+General → Allow GitHub Actions to create and approve pull requests** in the
+repository (subject to organization policy). No additional PAT is needed.
+The monitor does not automatically merge or approve its own PR.
+
+The CA bundle has its own fingerprint and expiry check:
+`python3 apps/esp32/check_roots.py`. Review the trusted roots
+when upstream CA chains change; the bundle is intentionally curated rather
+than a complete browser trust store.
 
 ## Development roadmap
 
@@ -481,6 +518,8 @@ versioned release tag.
 | 12 | Shikaku, Fillomino (regions) | Implemented |
 | 13 | Shakashaka | Implemented |
 | 14 | KOReader feature parity and UI consistency | Implemented (monochrome parity pass; platform differences above) |
+| 14a | Public HTTPS roots and verified OTA transport | Implemented; physical validation pending |
+| 14b | Automated upstream upgrade proposals | Implemented |
 | 15 | Physical A4 optimization and OTA validation | Planned |
 
 Physical validation can run in parallel as soon as the device arrives;

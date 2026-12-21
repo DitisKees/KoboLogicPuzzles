@@ -19,7 +19,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  pins:
+    runs-on: ubuntu-latest
+    outputs:
+      crosspoint: ${{ steps.pins.outputs.crosspoint }}
+      simulator: ${{ steps.pins.outputs.simulator }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: pins
+        run: python3 apps/esp32/upstream_pins.py >> "$GITHUB_OUTPUT"
   build:
+    needs: pins
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -30,10 +42,12 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic apps/esp32/tests/test.cpp -o /tmp/klp-esp32-tests
           /tmp/klp-esp32-tests
+          python3 apps/esp32/check_roots.py
+          python3 -m unittest discover -s apps/esp32/tests -p "test_*.py"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: crosspoint-reader/crosspoint-reader
-          ref: 67cd59b8ee37008f0d766fd36ee4be4cebf0fb50
+          ref: ${{ needs.pins.outputs.crosspoint }}
           path: crosspoint-upstream
           submodules: recursive
           persist-credentials: false
@@ -71,6 +85,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   simulator:
+    needs: pins
     name: Simulator (${{ matrix.host }})
     strategy:
       fail-fast: false
@@ -94,14 +109,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: crosspoint-reader/crosspoint-reader
-          ref: 67cd59b8ee37008f0d766fd36ee4be4cebf0fb50
+          ref: ${{ needs.pins.outputs.crosspoint }}
           path: crosspoint-upstream
           submodules: recursive
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: crosspoint-reader/crosspoint-simulator
-          ref: 0cbacf8a59edf5a8927ff8d4792c9196c7ba635e
+          ref: ${{ needs.pins.outputs.simulator }}
           path: simulator-upstream
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -214,4 +229,3 @@ jobs:
               --title "EEGOREAD A4 OTA channel" --notes "Machine-readable update manifest. Firmware is in the versioned ESP32 releases."
           fi
           gh release upload esp32-ota esp32-dist/manifest-eego_a4.txt --clobber
-

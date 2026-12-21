@@ -4,8 +4,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 
-PIN = "0cbacf8a59edf5a8927ff8d4792c9196c7ba635e"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from upstream_pins import load_pins
+
+PIN = load_pins()["simulator"]["commit"]
 URL = "https://github.com/crosspoint-reader/crosspoint-simulator"
 BOARD_HOOK = "  pre:scripts/klp_simulator_board.py\n"
 

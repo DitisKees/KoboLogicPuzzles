@@ -1,3 +1,4 @@
+#include "../overlay/VerifiedOta.h"
 #include "../overlay/FillAPix.h"
 #include "../overlay/LibraryModel.h"
 #include "../overlay/CatalogFilters.h"
@@ -785,7 +786,77 @@ void testTrianglesAndParity() {
   HashiGraph h;assert(h.build(3,3,"2.2...2.2"));auto state=h.analyze("1...");
   assert(state.groups==3&&state.groupRank[state.group[0]]==0);
 }
+// The SDK transport is replaced by a scripted client here; verify that the
+// same production redirect code applies the public CA at every hop and
+// cannot stream a redirect, HTTP downgrade or error body into flash.
+struct OtaMock {
+  struct Reply {int status; std::string location,body; bool complete=true;};
+  inline static std::vector<Reply> script{};
+  inline static size_t calls=0,caCalls=0;
+  inline static std::vector<std::string> urls{};
+  int status=0;bool complete=false,ca=false;
+  static void reset(std::vector<Reply> replies) {
+    script=std::move(replies);calls=caCalls=0;urls.clear();
+  }
+  void setCACert(const char* root){assert(root==klp::publicRoots);ca=true;++caCalls;}
+  void setTimeout(int value){assert(value==60000);}
+  void setReuse(bool value){assert(!value);}
+  void setUserAgent(const std::string& value){assert(!value.empty());}
+  bool begin(const std::string& url){assert(ca);urls.push_back(url);return true;}
+  int GET(const klp::OtaSink& f) {
+    assert(calls<script.size());auto& r=script[calls++];status=r.status;
+    complete=r.complete;
+    if(!r.body.empty()&&!f(reinterpret_cast<const uint8_t*>(r.body.data()),r.body.size()))complete=false;
+    return status;
+  }
+  int getStatus()const{return status;}
+  bool responseComplete()const{return complete;}
+  std::string getHeader(std::string_view header)const{assert(header=="Location");return script[calls-1].location;}
+  static bool resolveUrl(const std::string& base,const std::string& location,std::string& out) {
+    if(location.substr(0,2)=="//")out="https:"+location;
+    else if(location.substr(0,1)=="/")out=base.substr(0,base.find('/',8))+location;
+    else out=location;
+    return !out.empty();
+  }
+};
+static void testVerifiedOta() {
+  using namespace klp;
+  const std::string start="https://github.com/DitisKees/KoboLogicPuzzles/releases/download/test.bin";
+  const std::string asset="https://release-assets.githubusercontent.com/asset?sig=123";
+  assert(allowedUpdateUrl(start)&&allowedUpdateUrl(asset));
+  for(auto u:{"http://github.com/a","https://github.com.evil/a","https://github.com@evil/a","https://evil@github.com/a",
+              "https://github.com:443/a","https://github.com\\evil/a","https://github.com/a#b","https://github.com/a\r\n",
+              "https://github.com","https://example.net/asset"})assert(!allowedUpdateUrl(u));
+  std::string pem="-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n";
+  assert(validCustomCa(pem)&&validCustomCa(pem+pem));
+  assert(!validCustomCa("")&&!validCustomCa(pem+"garbage")&&!validCustomCa(pem.substr(0,30)));
+  assert(!validCustomCa("-----BEGIN PRIVATE KEY-----\nQUJD\n-----END PRIVATE KEY-----"));
+  const std::string roots=publicRoots;assert(roots.find("-----BEGIN CERTIFICATE-----")!=std::string::npos);
+  std::string body;
+  auto sink=[&](const uint8_t* b,size_t n){body.append(reinterpret_cast<const char*>(b),n);return true;};
+  auto available=[](){return true;};
+  OtaMock::reset({{302,asset,"redirect body"},{200,"","firmware"}});
+  assert(fetchVerifiedOta<OtaMock>(start,sink,available)&&body=="firmware"&&OtaMock::caCalls==2);
+  assert(OtaMock::urls==std::vector<std::string>({start,asset}));
+  for(const char* bad:{"http://github.com/unsafe","https://example.net/unsafe","//evil.test/unsafe",""}) {
+    body.clear();OtaMock::reset({{302,bad,"redirect body"}});
+    assert(!fetchVerifiedOta<OtaMock>(start,sink,available)&&body.empty()&&OtaMock::calls==1);
+  }
+  body.clear();OtaMock::reset({{404,"","not found"}});
+  assert(!fetchVerifiedOta<OtaMock>(start,sink,available)&&body.empty());
+  OtaMock::reset({{-1,"","",false}});
+  assert(!fetchVerifiedOta<OtaMock>(start,sink,available));
+  OtaMock::reset({{200,"","partial",false}});
+  assert(!fetchVerifiedOta<OtaMock>(start,sink,available));
+  OtaMock::reset({{200,"","firmware"}});
+  assert(!fetchVerifiedOta<OtaMock>(start,[](const uint8_t*,size_t){return false;},available));
+  OtaMock::reset({{200,"","firmware"}});
+  assert(!fetchVerifiedOta<OtaMock>(start,sink,[](){return false;})&&OtaMock::calls==0);
+  OtaMock::reset(std::vector<OtaMock::Reply>(6,{302,start,""}));
+  assert(!fetchVerifiedOta<OtaMock>(start,sink,available)&&OtaMock::calls==6);
+}
 int main() {
+  testVerifiedOta();
   testTrianglesAndParity();
   testRegions();
   testCellLoops();

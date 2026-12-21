@@ -1,0 +1,61 @@
+{
+  "source": "Mozilla NSS roots, Debian ca-certificates distribution",
+  "roots": [
+    {
+      "name": "ISRG_Root_X1",
+      "sha256": "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6"
+    },
+    {
+      "name": "ISRG_Root_X2",
+      "sha256": "69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470"
+    },
+    {
+      "name": "USERTrust_RSA_Certification_Authority",
+      "sha256": "e793c9b02fd8aa13e21c31228accb08119643b749c898964b1746d46c3d4cbd2"
+    },
+    {
+      "name": "USERTrust_ECC_Certification_Authority",
+      "sha256": "4ff460d54b9c86dabfbcfc5712e0400d2bed3fbc4d4fbdaa86e06adcd2a9ad7a"
+    },
+    {
+      "name": "Sectigo_Public_Server_Authentication_Root_R46",
+      "sha256": "7bb647a62aeeac88bf257aa522d01ffea395e0ab45c73f93f65654ec38f25a06"
+    },
+    {
+      "name": "Sectigo_Public_Server_Authentication_Root_E46",
+      "sha256": "c90f26f0fb1b4018b22227519b5ca2b53e2ca5b3be5cf18efe1bef47380c5383"
+    },
+    {
+      "name": "DigiCert_Global_Root_CA",
+      "sha256": "4348a0e9444c78cb265e058d5e8944b4d84f9662bd26db257f8934a443c70161"
+    },
+    {
+      "name": "DigiCert_Global_Root_G2",
+      "sha256": "cb3ccbb76031e5e0138f8dd39a23f9de47ffc35e43c1144cea27d46a5ab1cb5f"
+    },
+    {
+      "name": "DigiCert_Global_Root_G3",
+      "sha256": "31ad6648f8104138c738f39ea4320133393e3a18cc02296ef97c2ac9ef6731d0"
+    },
+    {
+      "name": "DigiCert_High_Assurance_EV_Root_CA",
+      "sha256": "7431e5f4c3c1ce4690774f0b61e05440883ba9a01ed00ba6abd7806ed3b118cf"
+    },
+    {
+      "name": "DigiCert_TLS_RSA4096_Root_G5",
+      "sha256": "371a00dc0533b3721a7eeb40e8419e70799d2b0a0f2c1d80693165f7cec4ad75"
+    },
+    {
+      "name": "DigiCert_TLS_ECC_P384_Root_G5",
+      "sha256": "018e13f0772532cf809bd1b17281867283fc48c6e13be9c69812854a490c1b05"
+    },
+    {
+      "name": "Microsoft_RSA_Root_Certificate_Authority_2017",
+      "sha256": "c741f70f4b2a8d88bf2e71c14122ef53ef10eba0cfa5e64cfa20f418853073e0"
+    },
+    {
+      "name": "Microsoft_ECC_Root_Certificate_Authority_2017",
+      "sha256": "358df39d764af9e1b766e9c972df352ee15cfac227af6ad1d70e8e4a6edcba02"
+    }
+  ]
+}
