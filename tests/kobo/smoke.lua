@@ -5166,6 +5166,84 @@ do
     G_reader_settings:saveSetting("color_rendering",false)
 end
 
+-- Regression for Android LCD color Galaxies edge edits. Exercise the same
+-- small classic grid shape as the reported crash, using real RGB32 buffers.
+do
+    local BB = require("ffi/blitbuffer")
+    local GalaxiesGame = require("kobologicpuzzles/galaxiesgame")
+    local store = assert(Store.open(home .. "/galaxies-lcd-edges"))
+    local puzzle = { id = "galaxies-" .. string.rep("7", 64), game = "galaxies",
+        schemaVersion = 1, title = "Classic 6x6", width = 6, height = 6,
+        metadata = { picture = false, source = "galaxies-pictures", sourceName = "Fixture" },
+        centers = {} }
+    for _, point in ipairs({ {2,2}, {8,2}, {11,3}, {2,5}, {8,6}, {4,7}, {3,9}, {8,10}, {2,11} }) do
+        puzzle.centers[#puzzle.centers+1] = { x = point[1], y = point[2], black = false }
+    end
+    assert(Puzzle.fromWire(puzzle))
+    assert(store:download(puzzle))
+    G_reader_settings:saveSetting("color_rendering", true)
+    assert(store:updateSettings({ displayProfile = "color-lcd" }))
+    local oldEink = device.hasEinkScreen
+    device.hasEinkScreen = function() return false end
+    local board = Galaxies:new(puzzle)
+    local g = GalaxiesGame:new{ board = board, record = store.records[puzzle.id],
+        store = store, onExit = function() end }
+    local buf = BB.new(g.layout.width, g.layout.height, BB.TYPE_BBRGB32)
+    g:paintTo(buf)
+    assert(g.display.name == "color-lcd" and not g.display.eink)
+    assert(g.graphBuffer:getType() == BB.TYPE_BBRGB32)
+    local graph = g.graphBuffer
+    local function redraw()
+        assert(g.graphDirty and not g.graphClip and not g.frame, "LCD edit must request an unclipped redraw")
+        g:paintTo(buf)
+        assert(g.graphBuffer == graph and not g.graphClip, "LCD edit must reuse its graph buffer")
+    end
+    local function tapEdge(col, row, edge, expected)
+        local ox, oy, scale = g:graphOrigin(false)
+        g:onTap(nil, { pos = Geom:new{ x = g.grid.x + ox + col * scale,
+            y = g.grid.y + oy + row * scale } })
+        assert(board.state[edge] == expected, "Galaxies tap failed to change the expected edge")
+        redraw()
+    end
+    for _, inverse in ipairs({0, 1}) do
+        buf:setInverse(inverse)
+        g:paintTo(buf)
+        for _, mode in ipairs({"draw", "cross"}) do
+            g:onButton(mode)
+            g:paintTo(buf)
+            local mark = mode == "draw" and "#" or "x"
+            for _ = 1, 4 do
+                tapEdge(2.5, 1, board:horizontal(1, 2), mark)
+                tapEdge(5, 0.5, board:vertical(0, 5), mark)
+                tapEdge(2.5, 1, board:horizontal(1, 2), ".")
+                tapEdge(5, 0.5, board:vertical(0, 5), ".")
+            end
+            g:onButton("undo"); redraw()
+            assert(board.state[board:vertical(0, 5)] == mark)
+            g:onButton("redo"); redraw()
+            assert(board.state[board:vertical(0, 5)] == ".")
+            local pixels = BB.tostring(buf)
+            g.frame = nil; g:paintTo(buf)
+            assert(BB.tostring(buf) == pixels, "LCD Galaxies redraw differs from fresh frame")
+        end
+    end
+    -- Selecting LCD colors on real e-ink must preserve clipped updates.
+    device.hasEinkScreen = function() return true end
+    buf:setInverse(0)
+    g:onButton("draw"); g:paintTo(buf)
+    local ox, oy, scale = g:graphOrigin(false)
+    g:onTap(nil, { pos = Geom:new{ x = g.grid.x + ox + 2.5 * scale, y = g.grid.y + oy + scale } })
+    assert(g.display.eink and g.display.color and g.graphClip, "E-ink color must keep clipped updates")
+    g:paintTo(buf)
+    local pixels = BB.tostring(buf)
+    g.frame = nil; g:paintTo(buf)
+    assert(BB.tostring(buf) == pixels, "Color e-ink Galaxies clip differs from fresh frame")
+    g:cancelAutosave(); g:freeBuffers(); buf:free()
+    device.hasEinkScreen = oldEink
+    G_reader_settings:saveSetting("color_rendering", false)
+    print("Galaxies LCD edge redraw passed")
+end
+
 -- Large placement boards: real pan events, changed-cell caching, memory and
 -- sync round trip with the display preference deliberately excluded from progress.
 do
