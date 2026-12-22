@@ -78,6 +78,7 @@ void button(const GfxRenderer& g,Rect r,const std::string& value,bool enabled=tr
 std::string status(const LibrarySummary& p) {
   if(!p.readable) return "Unreadable - retained on SD";
   if(p.conflict) return "Sync conflict";
+  if(!p.akariProgress.empty()) return p.akariProgress+(p.dirty?" - sync pending":"");
   if(p.dirty) return p.completed?"Solved - sync pending":"Sync pending";
   return p.completed?"Solved":p.started?"Started":"Unstarted";
 }
@@ -696,6 +697,8 @@ void LibraryActivity::render(RenderLock&&) {
     auto item=std::find_if(library.begin(),library.end(),[&](const auto& p){return p.id==selected;});
     if(item!=library.end()) LOG_INF("KLP","KLP_SIM_DETAIL %u %u %u",
         static_cast<unsigned>(item->dirty),static_cast<unsigned>(item->conflict),static_cast<unsigned>(item->completed));
+    if(item!=library.end()&&item->game=="akari")
+      LOG_INF("KLP","KLP_SIM_AKARI_LIBRARY %s",status(*item).c_str());
   }
   LOG_INF("KLP","KLP_SIM_LIBRARY %u %u %u %u",static_cast<unsigned>(screen),
     static_cast<unsigned>(library.size()),static_cast<unsigned>(catalog.puzzles.size()),static_cast<unsigned>(busy));

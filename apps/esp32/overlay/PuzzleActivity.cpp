@@ -1000,11 +1000,14 @@ void PuzzleActivity::render(RenderLock&&) {
     if(n)std::snprintf(status,sizeof(status),"Group: %d cells | Choose a mode to edit",n);
     else std::snprintf(status,sizeof(status),"Groups: tap a marked cell to inspect");
   }
+  else if(puzzle.definition.objects()&&puzzle.definition.object.kind==ObjectKind::Akari) {
+    auto a=puzzle.definition.object.analyze(FillAPix::apiMarks(puzzle.marks));
+    std::snprintf(status,sizeof(status),"%d unlit | %d clues left | %d conflicts",a.unlit,a.numbered-a.satisfied,a.conflicts);
+  }
   else if (check.conflicts) std::snprintf(status,sizeof(status),puzzle.definition.basicGrid()?"%d conflicting clues - Check":"%d conflicts - Check",check.conflicts);
   else if(puzzle.definition.objects()) {
     const auto& g=puzzle.definition.object;auto a=g.analyze(FillAPix::apiMarks(puzzle.marks));
-    if(g.kind==ObjectKind::Akari)std::snprintf(status,sizeof(status),"%d unlit cells | %d lamps",a.unlit,a.placed);
-    else if(g.kind==ObjectKind::Tents)std::snprintf(status,sizeof(status),"%d / %d tents",a.placed,a.target);
+    if(g.kind==ObjectKind::Tents)std::snprintf(status,sizeof(status),"%d / %d tents",a.placed,a.target);
     else {
       std::string fleet="Fleet left:";int shown=0;for(size_t i=0;i<g.fleet.size();++i)if(g.fleet[i]>0) {
         if(++shown>4){fleet+=" ...";break;}fleet+=" "+std::to_string(i+1)+":"+std::to_string(a.fleetRemaining[i])+"/"+std::to_string(g.fleet[i]);
@@ -1032,6 +1035,8 @@ void PuzzleActivity::render(RenderLock&&) {
   LOG_INF("KLP","KLP_SIM_UI %u %u %u %d",static_cast<unsigned>(mode),static_cast<unsigned>(overview),
           static_cast<unsigned>(dialog),checkTarget);
   if(puzzle.definition.objects()) LOG_INF("KLP","KLP_SIM_OBJECT %s %s %u",puzzle.definition.game.c_str(),FillAPix::apiMarks(puzzle.marks).c_str(),static_cast<unsigned>(puzzle.solved()));
+  if(puzzle.definition.objects()&&puzzle.definition.object.kind==ObjectKind::Akari)
+    LOG_INF("KLP","KLP_SIM_AKARI_STATUS %s",status);
   if(groupInspect)LOG_INF("KLP","KLP_SIM_INSPECT %d",inspected);
   if(puzzle.definition.shading()) LOG_INF("KLP","KLP_SIM_SHADE %s %s %u",puzzle.definition.game.c_str(),FillAPix::apiMarks(puzzle.marks).c_str(),static_cast<unsigned>(puzzle.solved()));
   if(puzzle.definition.nonogram()) {

@@ -124,6 +124,10 @@ Open **Region partitioning → Galaxies**. Tap an internal edge or drag along gr
 
 Closed white regions appear without outlines in **Overview**. Library progress shows the percentage of cells in valid closed regions, including regions with either color of center.
 
+## Akari progress
+
+Akari (Light Up) measures satisfied rules, not manual marks. The library percentage counts white cells illuminated by at least one lamp that sees no other lamp, plus numbered walls with exactly the required number of adjacent lamps, divided by all white cells and numbered walls. Unnumbered walls and optional No lamp marks add no credit. Zero clues can already be satisfied; a blank board still appears as Not started. Only a valid solution earns full progress. The status line shows unlit cells, unfulfilled numbered clues and conflicts (conflicting lamps and numbered walls). Undo and redo recalculate progress without consulting the solution.
+
 ## Play Shikaku or Shakashaka
 
 The home server can import both games from Puzzle Team. Download a board from the server catalog or through **Sync now**. [Source settings](../server/ImportedGrids/README.md)

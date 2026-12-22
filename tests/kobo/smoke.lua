@@ -4494,20 +4494,33 @@ do
     plugin:showGame(akari.id)
     game = assert(plugin.game)
     UI:forceRePaint()
+    assert(plugin:libraryItems("akari")[3].mandatory == "5×1  Not started")
+    assert(game:statusText() == "4 unlit · 0 clues left · 0 conflicts")
     tap(1, 3)
     assert(game.board:marks() == ".....")
     game:onButton("cross")
     tap(1, 2)
     tap(1, 4)
+    assert(game:save())
+    -- Crosses alone earn no credit beyond the already-satisfied zero clue.
+    assert(plugin:libraryItems("akari")[3].mandatory == "5×1  20%")
+    assert(game:statusText() == "4 unlit · 0 clues left · 0 conflicts")
     game:onButton("fill")
     tap(1, 1)
     assert(game.board.clueStates[2] == "lit")
+    assert(game:save())
+    assert(plugin:libraryItems("akari")[3].mandatory == "5×1  60%")
+    assert(game:statusText() == "2 unlit · 0 clues left · 0 conflicts")
     compareRedraw()
     tap(1, 5)
     assert(game.board:isComplete() and game.board:marks() == akari.solution)
+    assert(game:save())
+    assert(plugin:libraryItems("akari")[3].mandatory == "5×1  Solved")
     UI:close(UI:getTopmostVisibleWidget())
     game:onButton("undo")
     assert(not game.board:isComplete())
+    assert(game:save())
+    assert(plugin:libraryItems("akari")[3].mandatory == "5×1  60%")
     compareRedraw()
     game:onButton("redo")
     assert(game.board:isComplete())
@@ -4533,6 +4546,8 @@ do
     assert(fresh.records[shikaku.id].completed and fresh.records[shakashaka.id].completed
         and fresh.records[akari.id].completed)
 end
+
+dofile(arg[0]:match("^(.*[/\\])") .. "akari-progress.lua")
 
 do
     local Akari = require("kobologicpuzzles/akariboard")

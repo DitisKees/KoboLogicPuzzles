@@ -1285,8 +1285,9 @@ def phase_ten(binary, out, sd):
             hx,hy=map(int,re.search(HOME,log).groups()[1:3])
             start=[f"0:WAIT:KLP_SIM_HOME list;500:TAP:{hx},{hy}"]
             def sequence(name,actions):
-                run(binary,device,target,";".join(start+actions+["600:QUIT"]),name)
+                output=run(binary,device,target,";".join(start+actions+["600:QUIT"]),name)
                 assert not errors,errors
+                return output
             def wait(m,done=0,delay=500):
                 return f"{delay}:WAIT:KLP_SIM_OBJECT {game} {re.escape(m)} {done}"
             actions=["500:WAIT:KLP_SIM_LIBRARY 0 0 0 0","500:TAP:276,50","750:WAIT:KLP_SIM_LIBRARY 1 0 0 0"]
@@ -1303,7 +1304,11 @@ def phase_ten(binary, out, sd):
                       "500:TAP:400,30","500:WAIT:KLP_SIM_UI 0 1 0 -1","350:SHOT:overview.bmp",
                       "500:TAP:400,30","500:WAIT:KLP_SIM_UI 0 0 0 -1",
                       "500:TAP:52,30","500:WAIT:KLP_SIM_LIBRARY 0 1 1 0"]
-            sequence("play",actions)
+            log=sequence("play",actions)
+            if game=="akari":
+                assert "KLP_SIM_AKARI_LIBRARY 42%" in log, log[-5000:]
+                assert "KLP_SIM_AKARI_STATUS 4 unlit | 0 clues left | 0 conflicts" in log, log[-5000:]
+                assert "KLP_SIM_AKARI_STATUS Solved!" in log, log[-5000:]
             saved=root/(ids[0]+".json")
             record=json.loads(saved.read_text())
             assert record["marks"]==completed and record["completed"] and record["source"]=="Test source"

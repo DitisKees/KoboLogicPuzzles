@@ -245,6 +245,8 @@ bool listBoards(std::vector<LibrarySummary>& out,std::string_view language) {
     const auto& d=b.definition;
     out.push_back({id,d.key,d.titleFor(language),d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
         b.marks!=blankMarks(b.definition),true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.namedDifficulty,d.namedSolvability,d.loopTiling,d.loopDifficulty,d.galaxy.picture});
+    if(d.game=="akari"&&out.back().started&&!b.completed)
+      out.back().akariProgress=d.object.analyze(b.marks).akariProgressLabel();
   }
   return true;
 }

@@ -50,6 +50,7 @@ end
 
 local function evaluate(puzzle, cells, rows, cols, numbered, states)
     local counts, complete = {}, true
+    local stats = { white = 0, safeLit = 0, unlit = 0, numbered = 0, satisfied = 0, conflicts = 0 }
     local function count(segment)
         if counts[segment] ~= nil then return counts[segment] end
         local n = 0
@@ -57,12 +58,24 @@ local function evaluate(puzzle, cells, rows, cols, numbered, states)
         counts[segment] = n
         return n
     end
+    -- Only lamps which see no other lamp contribute to progress. A valid
+    -- lamp illuminates both of its segments, even if a different ray conflicts.
+    local safeSegments = {}
+    for i, clue in ipairs(puzzle.clues) do
+        if clue == white and cells[i] == "#" and count(rows[i]) == 1 and count(cols[i]) == 1 then
+            safeSegments[rows[i]], safeSegments[cols[i]] = true, true
+        end
+    end
     for i, clue in ipairs(puzzle.clues) do
         if clue == white then
             local horizontal, vertical = count(rows[i]), count(cols[i])
             local lit = horizontal + vertical > 0
             local conflict = cells[i] == "#" and (horizontal > 1 or vertical > 1)
             states[i] = conflict and "conflict" or lit and "lit" or "open"
+            stats.white = stats.white + 1
+            if safeSegments[rows[i]] or safeSegments[cols[i]] then stats.safeLit = stats.safeLit + 1 end
+            if not lit then stats.unlit = stats.unlit + 1 end
+            if conflict then stats.conflicts = stats.conflicts + 1 end
             complete = complete and lit and not conflict
         elseif clue >= 0 then
             local lamps, unknown = 0, 0
@@ -72,10 +85,13 @@ local function evaluate(puzzle, cells, rows, cols, numbered, states)
             end
             states[i] = (lamps > clue or lamps + unknown < clue) and "conflict"
                 or lamps == clue and "satisfied" or "open"
+            stats.numbered = stats.numbered + 1
+            if states[i] == "satisfied" then stats.satisfied = stats.satisfied + 1 end
+            if states[i] == "conflict" then stats.conflicts = stats.conflicts + 1 end
             complete = complete and lamps == clue
         end
     end
-    return complete
+    return complete, stats
 end
 
 function Akari.validMarks(puzzle, marks, completed)
@@ -87,7 +103,8 @@ function Akari.validMarks(puzzle, marks, completed)
     end
     if not completed then return true end
     local rows, cols, numbered = geometry(puzzle)
-    return evaluate(puzzle, cells, rows, cols, numbered, {})
+    local complete = evaluate(puzzle, cells, rows, cols, numbered, {})
+    return complete
 end
 
 function Akari.validSolution(puzzle, solution)
@@ -107,7 +124,7 @@ function Akari:new(puzzle, marks)
 end
 
 function Akari:refreshClues()
-    self.completed = evaluate(self.puzzle, self.cells, self.horizontal, self.vertical, self.numbered, self.clueStates)
+    self.completed, self.stats = evaluate(self.puzzle, self.cells, self.horizontal, self.vertical, self.numbered, self.clueStates)
 end
 
 function Akari:isComplete() return self.completed end
@@ -129,13 +146,13 @@ function Akari:getOverviewMark(row, col)
 end
 
 function Akari.progress(puzzle, marks)
-    local done, total = 0, 0
-    for i, clue in ipairs(puzzle.clues) do
-        if clue == white then
-            total = total + 1
-            if marks and marks:sub(i, i) ~= "." then done = done + 1 end
-        end
+    local cells = {}
+    for i = 1, #puzzle.clues do
+        local mark = marks and marks:sub(i, i)
+        cells[i] = mark and mark ~= "" and mark or "."
     end
-    return done, total
+    local rows, cols, numbered = geometry(puzzle)
+    local _, stats = evaluate(puzzle, cells, rows, cols, numbered, {})
+    return stats.safeLit + stats.satisfied, stats.white + stats.numbered
 end
 return Akari

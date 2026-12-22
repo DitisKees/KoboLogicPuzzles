@@ -271,7 +271,8 @@ function LogicPuzzles:libraryItems(game)
         if self:showPuzzle(record) then
             local puzzle = record.puzzle
             local progressLabel
-            if game ~= "nonogram" and not record.marks then
+            if (game ~= "nonogram" and not record.marks)
+                or (game == "akari" and not record.marks:find("[#x]")) then
                 progressLabel = "Not started"
             elseif game ~= "nonogram" and record.completed then
                 progressLabel = "Solved"

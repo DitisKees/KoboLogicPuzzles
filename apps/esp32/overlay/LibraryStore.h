@@ -13,6 +13,7 @@ struct LibrarySummary {
   int difficultyQuarter=0,solvability=0;
   std::string namedDifficulty{},namedSolvability{},loopTiling{},loopDifficulty{};
   bool galaxyPicture=false;
+  std::string akariProgress{}; // derived from saved marks, never persisted
 };
 
 bool atomicWrite(const std::string& path,const std::string& data);

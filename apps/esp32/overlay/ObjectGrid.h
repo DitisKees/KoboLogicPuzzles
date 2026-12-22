@@ -17,6 +17,15 @@ struct ObjectAnalysis {
   std::vector<int> fleetRemaining;
   int conflicts=0,unlit=0,placed=0,target=0;
   bool solved=false;
+  // Akari progress counts rule satisfaction, not manually marked cells.
+  int white=0,safeLit=0,numbered=0,satisfied=0;
+  int akariDone() const {return safeLit+satisfied;}
+  int akariTotal() const {return white+numbered;}
+  std::string akariProgressLabel() const {
+    const int total=akariTotal(),done=akariDone();
+    const int percent=total?std::min(solved?100:99,100*done/total):0;
+    return done>0&&percent==0?"<1%":std::to_string(percent)+"%";
+  }
 };
 struct ObjectGrid {
   int width=0,height=0;
@@ -109,29 +118,44 @@ struct ObjectGrid {
     auto black=[&](int i){return marks[i]=='#';};
     if(kind==ObjectKind::Akari) {
       a.lit.assign(size(),0);bool solved=true;
-      auto segments=[&](int lineCount,int length,int stride,int startStride) {
+      std::vector<uint8_t> safeLit(size(),0);
+      auto segments=[&](int lineCount,int length,int stride,int startStride,bool safeOnly) {
         for(int line=0;line<lineCount;++line) {
           int start=line*startStride;
           for(int offset=0;offset<length;) {
             if(locked(start+offset*stride)){++offset;continue;}
             int begin=offset,lamps=0;
-            while(offset<length&&!locked(start+offset*stride)){lamps+=black(start+offset*stride);++offset;}
+            while(offset<length&&!locked(start+offset*stride)){
+              int i=start+offset*stride;
+              lamps+=black(i)&&(!safeOnly||a.cells[i]!=ObjectState::Conflict);
+              ++offset;
+            }
             if(lamps)for(int k=begin;k<offset;++k) {
-              int i=start+k*stride;a.lit[i]=1;
-              if(lamps>1&&black(i)){conflict(i);solved=false;}
+              int i=start+k*stride;
+              if(safeOnly)safeLit[i]=1;
+              else {
+                a.lit[i]=1;
+                if(lamps>1&&black(i)){conflict(i);solved=false;}
+              }
             }
           }
         }
       };
-      segments(height,width,1,width);segments(width,height,width,1);
+      // Resolve all conflicting lamps before counting illumination from valid lamps.
+      segments(height,width,1,width,false);segments(width,height,width,1,false);
+      segments(height,width,1,width,true);segments(width,height,width,1,true);
       for(int i=0;i<size();++i) {
-        if(!locked(i)){if(!a.lit[i]){++a.unlit;solved=false;}a.placed+=black(i);continue;}
+        if(!locked(i)){
+          ++a.white;a.safeLit+=safeLit[i]!=0;
+          if(!a.lit[i]){++a.unlit;solved=false;}a.placed+=black(i);continue;
+        }
         if(givens[i]=='#')continue;
+        ++a.numbered;
         int targetValue=givens[i]-'0',lamps=0,unknown=0;
         for(int d=0;d<4;++d){int j=next(i,d);if(j>=0&&!locked(j)){lamps+=black(j);unknown+=marks[j]=='.';}}
         if(lamps!=targetValue)solved=false;
         if(lamps>targetValue||lamps+unknown<targetValue)conflict(i);
-        else if(lamps==targetValue)a.cells[i]=ObjectState::Matched;
+        else if(lamps==targetValue){a.cells[i]=ObjectState::Matched;++a.satisfied;}
       }
       a.solved=solved;
     } else {
