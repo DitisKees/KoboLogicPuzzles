@@ -382,7 +382,7 @@ class FillAPix : public GridMarks {
     Check result;
     if(definition.objects()) {
       auto a=definition.object.analyze(apiMarks(marks));result.conflicts=a.conflicts;
-      if(definition.object.kind==ObjectKind::Akari)result.unfinished=a.unlit;
+      if(definition.object.kind==ObjectKind::Akari)result.unfinished=a.white-a.safeLit+a.numbered-a.satisfied;
       else {
         for(auto state:a.rows)result.unfinished+=state!=ObjectState::Matched;
         for(auto state:a.columns)result.unfinished+=state!=ObjectState::Matched;

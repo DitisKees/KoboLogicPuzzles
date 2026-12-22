@@ -63,6 +63,18 @@ function AkariGame:refreshStroke()
     self:preview(nil, nil, nil, nil, "ui")
 end
 
+function AkariGame:statusText()
+    if self.overview then return Game.statusText(self) end
+    if self.checkTarget and self.checkTarget.index then
+        local index = self.checkTarget.index
+        return string.format("Error at row %d · column %d", math.floor((index - 1) / self.board.width) + 1,
+            (index - 1) % self.board.width + 1)
+    end
+    local stats = self.board.stats
+    return string.format("%d unlit · %d clues left · %d conflicts",
+        stats.unlit, stats.numbered - stats.satisfied, stats.conflicts)
+end
+
 function AkariGame:paintOverview(bb)
     if not self.display.color then return Game.paintOverview(self,bb) end
     local x,y,scale = self.layout:overview()

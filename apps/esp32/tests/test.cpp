@@ -659,9 +659,43 @@ void testObjects() {
   assert(!akari.validMarks("##.....#")&&!akari.validMarks("#...#..#",true));
   auto aa=akari.analyze("#.......");assert(aa.unlit==4&&aa.lit[0]&&aa.lit[4]&&!aa.lit[3]&&aa.cells[1]==ObjectState::Matched);
   assert(akari.analyze("#...#..#").conflicts>0);
+  auto progress=[](const ObjectGrid& g,const std::string& marks,int done,int total,int unlit,int satisfied,int conflicts,bool solved) {
+    auto a=g.analyze(marks);
+    assert(a.akariDone()==done&&a.akariTotal()==total&&a.unlit==unlit&&a.satisfied==satisfied&&a.conflicts==conflicts&&a.solved==solved);
+    assert((done==total)==solved);
+    assert(a.akariProgressLabel()==std::to_string(100*done/total)+"%");
+  };
+  progress(akari,"........",0,7,6,0,0,false);
+  progress(akari,"x..xxxxx",0,7,6,0,1,false);
+  progress(akari,"#.......",3,7,4,1,0,false);
+  progress(akari,"#......#",7,7,0,1,0,true);
+  progress(akari,"#..xxxx#",7,7,0,1,0,true);
+  progress(akari,"#...#..#",1,7,0,1,3,false);
+  ObjectGrid noClues{3,3,ObjectKind::Akari,".........",{},{},{}};
+  progress(noClues,"#...#.#..",5,9,0,0,2,false);
+  progress(noClues,"xxxxxxxxx",0,9,9,0,0,false);
+  ObjectGrid zero{3,1,ObjectKind::Akari,"0..",{},{},{}};
+  progress(zero,"...",1,3,2,1,0,false);
+  progress(zero,".x.",1,3,2,1,0,false);
+  progress(zero,".#.",2,3,0,0,1,false);
+  progress(zero,"..#",3,3,0,1,0,true);
+  ObjectGrid positive{3,1,ObjectKind::Akari,"1..",{},{},{}};
+  progress(positive,"..#",2,3,0,0,0,false);
+  // Exhaustively check 3^6 mark combinations: full progress iff a valid solution.
+  for(int n=0;n<729;++n) {
+    std::string marks=akari.blank();int code=n;
+    for(int i=0;i<akari.size();++i)if(!akari.locked(i)){marks[i]=".#x"[code%3];code/=3;}
+    auto a=akari.analyze(marks);
+    assert(a.akariDone()<=a.akariTotal()&&((a.akariDone()==a.akariTotal())==akari.validMarks(marks,true)));
+  }
   ObjectGrid one{1,1,ObjectKind::Akari,".",{},{},{}};assert(one.valid()&&one.validMarks("#",true));
   ObjectGrid large{50,50,ObjectKind::Akari,std::string(2500,'.'),{},{},{}};
   std::string lamps(2500,'.');for(int i=0;i<50;++i)lamps[i*50+i]='#';assert(large.valid()&&large.validMarks(lamps,true));
+  assert(large.analyze(lamps).akariProgressLabel()=="100%");
+  ObjectGrid isolated{50,50,ObjectKind::Akari,std::string(2500,'#'),{},{},{}};
+  for(int y=0;y<50;y+=2)for(int x=0;x<50;x+=2)isolated.givens[y*50+x]='.';
+  auto partial=isolated.blank();partial[0]='#';
+  assert(isolated.analyze(partial).akariProgressLabel()=="<1%");
   for(const auto& item:std::array<std::pair<std::string,ObjectGrid>,3>{{{"tents",tents},{"battleships",ships},{"akari",akari}}}) {
     FillDefinition d;d.game=item.first;d.width=4;d.height=2;d.object=item.second;
     d.id=d.key=d.game+"-"+std::string(64,'a');

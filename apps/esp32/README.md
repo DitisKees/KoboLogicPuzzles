@@ -6,7 +6,7 @@ SDK submodules and desktop simulator.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.16.0 adds built-in HTTPS trust, verified OTA downloads and an upstream upgrade monitor to the existing monochrome UI/feature parity pass. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.16.1 adds rule-based Akari progress, following 0.16.0's built-in HTTPS trust, verified OTA downloads and upstream upgrade monitor. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
 
@@ -228,7 +228,12 @@ shows remaining closed ships by length, and Tools → Fleet shows the full
 fleet in pages. Unspecified row/column totals remain blank, whereas printed
 zero totals are displayed and checked. Akari shows black walls, numbered
 clues and lamps; lit cells use light dithering and conflicting lamps or walls
-are framed. Lamp light stops at walls. The shared controls, undo/redo,
+are framed. Lamp light stops at walls. Akari's library percentage counts white
+cells lit by non-conflicting lamps and satisfied numbered walls, divided by
+all white cells and numbered walls; unnumbered walls and no-lamp marks
+do not count. The status line shows unlit cells, clues left and conflicts.
+The score is derived locally from saved marks, without checking the solution.
+The shared controls, undo/redo,
 checkpoints, zoom/pan, overview, catalog filters and sync are unchanged.
 All three use the existing server marks ('#' for objects, 'x' for water,
 grass or no-lamp, '.' for unknown), with fixed cells protected.
