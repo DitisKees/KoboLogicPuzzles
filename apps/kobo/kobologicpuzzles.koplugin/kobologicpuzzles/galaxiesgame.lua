@@ -37,12 +37,20 @@ function GalaxiesGame:paintGraph(graph, x, y, scale, _, full)
     local picturePreview = self.overview and self.board:isComplete() and self.board.puzzle.metadata.picture
     local mode = self.overview and (picturePreview and "picture" or "overview")
     local fills=Render.fills(self.board,self.palette)
-    Render.paint(graph,self.board,x,y,scale,shade,mode,not full and self.graphClip,self.palette,fills)
+    local clip = not full and (self.display.eink or not self.display.color) and self.graphClip
+    Render.paint(graph,self.board,x,y,scale,shade,mode,clip,self.palette,fills)
     self.graphClip,self.drawnShade,self.drawnFills=nil,shade,fills
     return picturePreview or self.overview and self.edgeScale <= self.fit
 end
 
 function GalaxiesGame:refreshStroke(changes)
+    -- LCD color displays do not need the e-ink clip optimization. Avoid
+    -- allocating, drawing into and freeing a temporary RGB32 patch on every
+    -- edit; redraw the existing graph buffer using the normal loop-game path.
+    if self.display.color and not self.display.eink then
+        self.graphClip = nil
+        return LoopGame.refreshStroke(self)
+    end
     if not self.frame or not self.drawnShade or self.frame.complete ~= self.board:isComplete() then
         self.frame = nil
         self:requestRefresh("ui")
