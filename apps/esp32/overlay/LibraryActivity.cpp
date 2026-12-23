@@ -176,15 +176,11 @@ void LibraryActivity::onEnter() {
   reload();requestUpdate();
 }
 void LibraryActivity::onExit() {
-#ifndef SIMULATOR
   if(ownsWifi) {WiFi.disconnect(true);WiFi.mode(WIFI_OFF);}
-#endif
   Activity::onExit();
 }
 void LibraryActivity::play(bool demo) {
-#ifndef SIMULATOR
   if(ownsWifi) {WiFi.disconnect(true);WiFi.mode(WIFI_OFF);ownsWifi=false;}
-#endif
   std::unique_ptr<Activity> activity;
   if(demo) activity=std::make_unique<PuzzleActivity>(renderer,mappedInput);
   else {
@@ -234,7 +230,6 @@ void LibraryActivity::settings(bool token) {
 }
 void LibraryActivity::openNetwork(Task next) {
   if(!config.valid()) {RenderLock lock(*this);screen=Screen::Settings;message="Enter server URL first.";requestUpdate();return;}
-#ifndef SIMULATOR
   if(WiFi.status()!=WL_CONNECTED) {
     ownsWifi=true;WiFi.mode(WIFI_STA);
     startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer,mappedInput),
@@ -245,7 +240,6 @@ void LibraryActivity::openNetwork(Task next) {
       });
     return;
   }
-#endif
   task=next;
 }
 void LibraryActivity::syncAll(PuzzleServer& server) {
@@ -428,9 +422,6 @@ void LibraryActivity::runNetwork() {
     RenderLock lock(*this);
     busy=false;
     message=server.message;
-#ifdef SIMULATOR
-    LOG_INF("KLP","KLP_SIM_NET %s",message.c_str());
-#endif
     if(current==Task::Catalog || current==Task::Next) {
       if(ok) {catalog=std::move(next);screen=Screen::Catalog;}
     } else if(current==Task::Download) {
@@ -692,16 +683,5 @@ void LibraryActivity::render(RenderLock&&) {
     }
   }
   renderer.displayBuffer(HalDisplay::FULL_REFRESH);
-#ifdef SIMULATOR
-  if(screen==Screen::Detail) {
-    auto item=std::find_if(library.begin(),library.end(),[&](const auto& p){return p.id==selected;});
-    if(item!=library.end()) LOG_INF("KLP","KLP_SIM_DETAIL %u %u %u",
-        static_cast<unsigned>(item->dirty),static_cast<unsigned>(item->conflict),static_cast<unsigned>(item->completed));
-    if(item!=library.end()&&item->game=="akari")
-      LOG_INF("KLP","KLP_SIM_AKARI_LIBRARY %s",status(*item).c_str());
-  }
-  LOG_INF("KLP","KLP_SIM_LIBRARY %u %u %u %u",static_cast<unsigned>(screen),
-    static_cast<unsigned>(library.size()),static_cast<unsigned>(catalog.puzzles.size()),static_cast<unsigned>(busy));
-#endif
 }
 }

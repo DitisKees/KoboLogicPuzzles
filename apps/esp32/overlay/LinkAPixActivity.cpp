@@ -365,11 +365,6 @@ void LinkAPixActivity::render(RenderLock&&) {
   }
   if(dialog!=Dialog::None)renderModal();
   renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-#ifdef SIMULATOR
-  LOG_INF("KLP","KLP_SIM_LINK %s %d %d",board.marks.substr(0,20).c_str(),board.state.confirmed,static_cast<int>(board.state.complete));
-  LOG_INF("KLP","KLP_SIM_LINK_UI %d %d %d %d",static_cast<int>(mode),selected,viewport.zoom,static_cast<int>(overview));
-  LOG_INF("KLP","KLP_SIM_LINK_VIEW %d %d %d %d %d",v.bounds.x,v.bounds.y,v.cell,v.firstX,v.firstY);
-#endif
   fullRefresh=false;
 }
 }

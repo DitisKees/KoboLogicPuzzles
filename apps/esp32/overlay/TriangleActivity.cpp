@@ -366,13 +366,6 @@ void TriangleActivity::render(RenderLock&&) {
   }
   if(dialog!=Dialog::None)renderModal();
   renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-#ifdef SIMULATOR
-  LOG_INF("KLP","KLP_SIM_TRIANGLE %s %s %d",saved.definition.game.c_str(),board.marks.c_str(),static_cast<int>(board.state.complete));
-  LOG_INF("KLP","KLP_SIM_TRIANGLE_UI %d %d %d %d %d",static_cast<int>(mode),selected,number,viewport.zoom,static_cast<int>(overview));
-  LOG_INF("KLP","KLP_SIM_TRIANGLE_VIEW %d %d %d %d %d",v.bounds.x,v.bounds.y,v.cell,v.firstX,v.firstY);
-  if(dialog==Dialog::Direction)LOG_INF("KLP","KLP_SIM_DIRECTION");
-  if(dialog==Dialog::Tools)LOG_INF("KLP","KLP_SIM_TOOLS");
-#endif
   fullRefresh=false;
 }
 }

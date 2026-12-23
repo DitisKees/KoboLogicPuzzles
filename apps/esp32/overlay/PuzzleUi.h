@@ -226,4 +226,24 @@ struct TouchMotion {
   }
   void reset() { *this={}; }
 };
+// Track a grid stroke without drawing while the finger is down. The SDK's
+// release tap classifier tolerates finger-roll drift up to 60px; when no
+// drag was observed, require a deliberate 28px movement across cells.
+inline bool trackGridStroke(GridMarks& marks, TouchMotion& motion, const GridView& view,
+                            InputMode mode, Point point, bool releasedTap=false) {
+  if (!motion.active) return false;
+  Cell target;
+  view.hit(point,target,true);
+  if (!motion.dragging) {
+    if (mode!=InputMode::Pan && target==motion.cell) return false;
+    if (releasedTap && (std::abs(point.x-motion.start.x)<28 &&
+                        std::abs(point.y-motion.start.y)<28)) return false;
+  }
+  const bool started=motion.move(point);
+  if (motion.dragging && mode!=InputMode::Pan) {
+    if (started) marks.beginStroke(motion.cell,mode);
+    marks.extendStroke(target);
+  }
+  return started;
+}
 }  // namespace klp

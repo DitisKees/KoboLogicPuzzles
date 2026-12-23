@@ -1,4 +1,4 @@
-"""Single source of truth for pinned upstream firmware and simulator revisions."""
+"""Single source of truth for pinned upstream firmware revision."""
 import json
 import re
 from pathlib import Path
@@ -8,9 +8,9 @@ LOCK = HERE / "upstream.json"
 
 def load_pins(path=LOCK):
     pins = json.loads(path.read_text(encoding="utf-8"))
-    if set(pins) != {"crosspoint", "simulator"}:
+    if set(pins) != {"crosspoint"}:
         raise ValueError("Invalid upstream lock keys")
-    if set(pins["crosspoint"]) != {"release", "commit"} or set(pins["simulator"]) != {"commit"}:
+    if set(pins["crosspoint"]) != {"release", "commit"}:
         raise ValueError("Invalid upstream lock fields")
     if not re.fullmatch(r"[a-zA-Z0-9._+-]{1,80}", pins["crosspoint"]["release"]):
         raise ValueError("Invalid release tag")
@@ -21,5 +21,4 @@ def load_pins(path=LOCK):
 
 if __name__ == "__main__":
     pins = load_pins()
-    for name in ("crosspoint", "simulator"):
-        print(f"{name}={pins[name]['commit']}")
+    print(f"crosspoint={pins['crosspoint']['commit']}")

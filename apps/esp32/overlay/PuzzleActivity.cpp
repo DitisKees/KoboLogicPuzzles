@@ -238,7 +238,6 @@ void PuzzleActivity::finishMotion(const PuzzleLayout& layout) {
     }
   }
   motion.reset();
-  previewPending=false;
 }
 void PuzzleActivity::followChange(const PuzzleLayout& layout,const FillAPix::Board& before) {
   const auto view=viewport.view(boardArea(layout),puzzle.width,puzzle.height);
@@ -439,76 +438,77 @@ void PuzzleActivity::onDialogTap(Point p) {
 }
 void PuzzleActivity::loop() {
   const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
-  // Raw press/held/release events support drags; taps keep CrossPoint's
-  // classifier and stationary long-press suppression.
-  if (!motion.active && (mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasBackGesture())) {
-    bool close=false;
-    {
-      RenderLock lock(*this);
-      if (dialog!=Dialog::None) dialog=Dialog::None;
-      else { flush(); close=!progressDirty; }
-    }
-    if (close) finish();
-    else requestUpdate();
-    return;
-  }
-  int pressX=0,pressY=0,heldX=0,heldY=0,tapX=0,tapY=0;
+  int pressX=0,pressY=0,heldX=0,heldY=0,tapX=0,tapY=0,sx=0,sy=0,ex=0,ey=0;
   const bool pressed=mappedInput.wasScreenTouchPressed(pressX,pressY);
   const bool held=mappedInput.isScreenTouchHeld(heldX,heldY);
   const bool tap=mappedInput.wasScreenTapped(tapX,tapY);
   const bool released=mappedInput.wasScreenTouchReleased();
-  if (!pressed && !tap && !motion.active) return;
-  if (!pressed && !tap && !held && !released) return;
+  const bool singleRelease=mappedInput.wasScreenTouchReleasedAt(sx,sy,ex,ey);
+  const bool back=mappedInput.wasReleased(MappedInputManager::Button::Back);
+  const bool backGesture=mappedInput.wasBackGesture();
+  if (!pressed && !tap && !released && !singleRelease && !back && !backGesture &&
+      !(motion.active && held)) return;
   bool redraw=false, close=false;
   {
     RenderLock lock(*this);
     const auto view=viewport.view(boardArea(layout,overview),puzzle.width,puzzle.height,overview);
-    if (pressed && dialog==Dialog::None && !overview) {
-      Cell cell;
-      if (view.hit({pressX,pressY},cell)) {
-        // Start a new contact only on the playable grid.
-        if (motion.active) finishMotion(layout);
-        motion.begin({pressX,pressY},cell,view);
-      }
-    }
-    if (motion.active && held) {
-      int longX=0,longY=0;
-      if (!groupInspect && !motion.dragging && mode!=InputMode::Pan && mappedInput.wasScreenLongPress(longX,longY)) {
-        selected=motion.cell;
-        motion.reset();
-        fleetPage=0;dialog=Dialog::Clue;
-        redraw=true;
-      } else {
-        const bool start=motion.move({heldX,heldY});
-        if (!groupInspect && motion.dragging && mode!=InputMode::Pan) {
-          if (start) {
-            selected=motion.cell;
-            previewPending=puzzle.beginStroke(motion.cell,mode);
-          }
-          Cell target;
-          view.hit({heldX,heldY},target,true);
-          previewPending=puzzle.extendStroke(target) || previewPending;
-          // Keep the in-flight stroke visible without driving a refresh for
-          // every input poll; its final commit always requests a redraw.
-          const auto now=millis();
-          if (previewPending && (start || now-lastPreview>=180)) {
-            lastPreview=now;
-            previewPending=false;
-            redraw=true;
-          }
-        }
-      }
+    Cell releaseCell;
+    const bool boardRelease=singleRelease && dialog==Dialog::None && !overview &&
+                            view.hit({sx,sy},releaseCell);
+    if (!motion.active && (back || (backGesture && !boardRelease))) {
+      if (dialog!=Dialog::None) dialog=Dialog::None;
+      else { flush(); close=!progressDirty; }
+      redraw=true;
     } else {
-      if (motion.active && (released || tap)) {
-        const bool dragged=motion.dragging;
-        finishMotion(layout);
-        if (!dragged && tap) onTap({tapX,tapY},layout);
-        redraw=true;
-      } else if (tap) {
-        if (dialog!=Dialog::None) onDialogTap({tapX,tapY});
-        else if (layout.hit({tapX,tapY})==Action::Home) { flush(); close=!progressDirty; }
-        else onTap({tapX,tapY},layout);
-        redraw=true;
+      if (pressed) {
+        // A new contact must not commit an abandoned or suppressed stroke.
+        puzzle.cancelStroke();
+        motion.reset();
+        Cell cell;
+        if (dialog==Dialog::None && !overview && view.hit({pressX,pressY},cell))
+          motion.begin({pressX,pressY},cell,view);
+      }
+      if (motion.active && held) {
+        int longX=0,longY=0;
+        if (!groupInspect && !motion.dragging && mode!=InputMode::Pan &&
+            mappedInput.wasScreenLongPress(longX,longY)) {
+          selected=motion.cell;
+          motion.reset();
+          fleetPage=0;dialog=Dialog::Clue;
+          redraw=true;
+        } else if (groupInspect) {
+          motion.move({heldX,heldY});
+        } else if (trackGridStroke(puzzle,motion,view,mode,{heldX,heldY})) {
+          selected=motion.cell;
+        }
+        // Physical e-ink refreshes can block touch polling for much of a
+        // swipe. Do not request a preview refresh while a stroke is held.
+      } else {
+        // Recover a fast gesture from the SDK's first and final samples if
+        // the activity missed the press or intermediate held events.
+        if (!motion.active && boardRelease) motion.begin({sx,sy},releaseCell,view);
+        if (motion.active && (released || tap || singleRelease)) {
+          if (!singleRelease && !tap) {
+            // A suppressed/multi-touch release is not a valid single stroke.
+            puzzle.cancelStroke();
+            motion.reset();
+          } else {
+            if (singleRelease) {
+              if (groupInspect) motion.move({ex,ey});
+              else if (trackGridStroke(puzzle,motion,view,mode,{ex,ey},tap))
+                selected=motion.cell;
+            }
+            const bool dragged=motion.dragging;
+            finishMotion(layout);
+            if (!dragged && tap) onTap({tapX,tapY},layout);
+          }
+          redraw=true;
+        } else if (tap) {
+          if (dialog!=Dialog::None) onDialogTap({tapX,tapY});
+          else if (layout.hit({tapX,tapY})==Action::Home) { flush(); close=!progressDirty; }
+          else onTap({tapX,tapY},layout);
+          redraw=true;
+        }
       }
     }
   }
@@ -809,9 +809,6 @@ void PuzzleActivity::renderDialog() {
     for (const auto& b:m.buttons) button(renderer,b.box,label(b.action,overview,&puzzle.definition),false,buttonEnabled(b.action));
     if(puzzle.definition.basicGrid())button(renderer,m.settings,"Game settings");
     button(renderer,m.close,"Close");
-#ifdef SIMULATOR
-    LOG_INF("KLP","KLP_SIM_TOOLS");
-#endif
     return;
   }
   if(dialog==Dialog::Settings) {
@@ -1025,27 +1022,6 @@ void PuzzleActivity::render(RenderLock&&) {
   }
   if (dialog!=Dialog::None) renderDialog();
   renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-#ifdef SIMULATOR
-  unsigned marked=0;
-  for (const auto mark:puzzle.marks) if (mark!=Mark::Unknown) ++marked;
-  LOG_INF("KLP","KLP_SIM_BOARD %u%u %u %u",static_cast<unsigned>(puzzle.marks[0]),
-          static_cast<unsigned>(puzzle.cells>1?puzzle.marks[1]:Mark::Unknown),marked,static_cast<unsigned>(puzzle.strokeActive()));
-  LOG_INF("KLP","KLP_SIM_VIEW %d %d %d %d %d %d %d %d",viewport.zoom,detail.firstX,detail.firstY,
-          detail.columns,detail.rows,detail.cell,detail.bounds.x,detail.bounds.y);
-  LOG_INF("KLP","KLP_SIM_UI %u %u %u %d",static_cast<unsigned>(mode),static_cast<unsigned>(overview),
-          static_cast<unsigned>(dialog),checkTarget);
-  if(puzzle.definition.objects()) LOG_INF("KLP","KLP_SIM_OBJECT %s %s %u",puzzle.definition.game.c_str(),FillAPix::apiMarks(puzzle.marks).c_str(),static_cast<unsigned>(puzzle.solved()));
-  if(puzzle.definition.objects()&&puzzle.definition.object.kind==ObjectKind::Akari)
-    LOG_INF("KLP","KLP_SIM_AKARI_STATUS %s",status);
-  if(groupInspect)LOG_INF("KLP","KLP_SIM_INSPECT %d",inspected);
-  if(puzzle.definition.shading()) LOG_INF("KLP","KLP_SIM_SHADE %s %s %u",puzzle.definition.game.c_str(),FillAPix::apiMarks(puzzle.marks).c_str(),static_cast<unsigned>(puzzle.solved()));
-  if(puzzle.definition.nonogram()) {
-    const auto r=puzzle.lineClues(true,selected.y),c=puzzle.lineClues(false,selected.x);
-    LOG_INF("KLP","KLP_SIM_CLUES %d %u %u %u %d %u %u %u",selected.y,
-      static_cast<unsigned>(r.fulfilled),static_cast<unsigned>(r.complete),static_cast<unsigned>(r.impossible),
-      selected.x,static_cast<unsigned>(c.fulfilled),static_cast<unsigned>(c.complete),static_cast<unsigned>(c.impossible));
-  }
-#endif
   fullRefresh=false;
 }
 }

@@ -407,13 +407,6 @@ void RegionActivity::render(RenderLock&&) {
   }
   if(dialog!=Dialog::None)renderModal();
   renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-#ifdef SIMULATOR
-  LOG_INF("KLP","KLP_SIM_REGION %s %s %d",saved.definition.game.c_str(),board.marks.c_str(),static_cast<int>(board.state.complete));
-  LOG_INF("KLP","KLP_SIM_REGION_UI %d %d %d %d %d",static_cast<int>(mode),selected,number,viewport.zoom,static_cast<int>(overview));
-  LOG_INF("KLP","KLP_SIM_REGION_VIEW %d %d %d %d %d",v.bounds.x,v.bounds.y,v.cell,v.firstX,v.firstY);
-  if(dialog==Dialog::Number)LOG_INF("KLP","KLP_SIM_NUMBER");
-  if(dialog==Dialog::Tools)LOG_INF("KLP","KLP_SIM_TOOLS");
-#endif
   fullRefresh=false;
 }
 }

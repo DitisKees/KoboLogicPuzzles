@@ -10,6 +10,53 @@
 #include "../overlay/LoopView.h"
 #include "../overlay/GalaxiesView.h"
 
+void testPhysicalSwipe() {
+  using namespace klp;
+  FillAPix board;
+  GridViewport viewport;
+  const auto view=viewport.view(PuzzleLayout::make(552,768).board,board.width,board.height);
+  const auto point=[&](Cell c) { return view.cellRect(c).center(); };
+  TouchMotion motion;
+  // No intermediate held samples: the release endpoint must fill the row.
+  motion.begin(point({0,0}),{0,0},view);
+  assert(trackGridStroke(board,motion,view,InputMode::Fill,point({5,0})));
+  assert(board.finishStroke());
+  for(int x=0;x<=5;++x) assert(board.at({x,0})==Mark::Black);
+  assert(board.at({6,0})==Mark::Unknown);
+  assert(board.undo() && board.marks==board.blank());
+  assert(board.redo() && board.at({5,0})==Mark::Black);
+  // A held sample begins the stroke; the final sample extends it and preserves
+  // the original axis. A single undo restores all affected cells.
+  motion.begin(point({1,1}),{1,1},view);
+  assert(trackGridStroke(board,motion,view,InputMode::Cross,point({1,2})));
+  assert(!trackGridStroke(board,motion,view,InputMode::Cross,point({2,5}),true));
+  assert(board.finishStroke());
+  for(int y=1;y<=5;++y) assert(board.at({1,y})==Mark::White);
+  assert(board.at({2,5})==Mark::Unknown);
+  assert(board.undo() && board.at({1,5})==Mark::Unknown);
+  // Short, deliberate release classified as a reader tap still draws between
+  // cells, whereas a small lift/drift inside the starting cell stays a tap.
+  motion.begin(point({2,2}),{2,2},view);
+  assert(!trackGridStroke(board,motion,view,InputMode::Fill,
+                          {motion.start.x+3,motion.start.y+4},true));
+  assert(!board.strokeActive());
+  assert(trackGridStroke(board,motion,view,InputMode::Fill,point({3,2}),true));
+  assert(board.finishStroke() && board.at({3,2})==Mark::Black);
+  // A release off-grid is clamped, never writes beyond the visible board.
+  motion.begin(point({0,3}),{0,3},view);
+  assert(trackGridStroke(board,motion,view,InputMode::Fill,{view.bounds.x+view.bounds.w+50,point({0,3}).y}));
+  assert(board.finishStroke() && board.at({view.columns-1,3})==Mark::Black);
+  // A multi-contact/suppressed release cancels rather than commits.
+  const auto before=board.marks;
+  motion.begin(point({0,4}),{0,4},view);
+  assert(trackGridStroke(board,motion,view,InputMode::Fill,point({2,4})));
+  board.cancelStroke(); motion.reset();
+  assert(board.marks==before && !board.strokeActive());
+  motion.begin(point({0,4}),{0,4},view);
+  assert(trackGridStroke(board,motion,view,InputMode::Pan,point({3,4})));
+  assert(!board.strokeActive() && board.marks==before && motion.last.x==point({3,4}).x);
+}
+
 void testGrid() {
   using namespace klp;
   FillAPix p;
@@ -905,6 +952,7 @@ int main() {
   testNonogram();
   testFilters();
   testGrid();
+  testPhysicalSwipe();
   testGridAssists();
   testView();
   std::string digest(64,'a');

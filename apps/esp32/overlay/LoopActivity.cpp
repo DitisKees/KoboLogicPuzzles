@@ -339,11 +339,6 @@ void LoopActivity::render(RenderLock&&) {
   for(auto b:l.buttons) {bool activeMode=(b.action==Action::Fill&&mode==Mode::Draw)||(b.action==Action::Cross&&mode==Mode::Cross)||(b.action==Action::Clear&&mode==Mode::Clear)||(b.action==Action::Cycle&&mode==Mode::Trace)||(b.action==Action::Pan&&mode==Mode::Pan);button(renderer,b.box,label(b.action,overview),activeMode||(b.action==Action::Overview&&overview),enabled(b.action));}
   if(dialog!=Dialog::None)renderModal();
   renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-#ifdef SIMULATOR
-  LOG_INF("KLP","KLP_SIM_LOOP %s %d %d",board.marks.substr(0,16).c_str(),static_cast<int>(board.state.groups.size()),static_cast<int>(board.state.complete));
-  LOG_INF("KLP","KLP_SIM_LOOP_UI %d %d %d %d",static_cast<int>(mode),trace,viewport.zoom,static_cast<int>(overview));
-  LOG_INF("KLP","KLP_SIM_LOOP_VIEW %d %d %d",static_cast<int>(std::lround(v.x)),static_cast<int>(std::lround(v.y)),static_cast<int>(std::lround(v.scale*1000)));
-#endif
   fullRefresh=false;
 }
 }
