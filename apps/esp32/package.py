@@ -4,10 +4,10 @@ import argparse
 import hashlib
 import shutil
 import zipfile
+from release_verify import BOARD_TAG, CAPACITY, verify_candidate
 
 HERE = Path(__file__).resolve().parent
 ENV = "eego_a4-gh_release"
-CAPACITY = 0x640000
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -23,7 +23,7 @@ def main():
     data = firmware.read_bytes()
     if not 0 < len(data) <= CAPACITY:
         raise SystemExit(f"Firmware is {len(data)} bytes; maximum {CAPACITY}")
-    if b"CROSSPOINT-BOARD-V1:eego_a4;" not in data:
+    if BOARD_TAG not in data:
         raise SystemExit("Missing EEGOREAD A4 board tag")
     name = f"kobologicpuzzles-{version}-eego_a4.bin"
     shutil.copyfile(firmware, out / name)
@@ -31,7 +31,8 @@ def main():
         f"KLP-ESP32-1\n{version}\neego_a4\n{len(data)}\n{hashlib.sha256(data).hexdigest()}\n")
     license_file = args.checkout / "dist/LICENSE"
     (out / "LICENSE").write_text(license_file.read_text() + "\n\nKoboLogicPuzzles extension\n" + (HERE.parent.parent / "LICENSE").read_text())
-    with zipfile.ZipFile(out / f"kobologicpuzzles-{version}-eego_a4-usb.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    usb_name = f"kobologicpuzzles-{version}-eego_a4-usb.zip"
+    with zipfile.ZipFile(out / usb_name, "w", zipfile.ZIP_DEFLATED) as z:
         for path, target in [(build/"bootloader.bin","bootloader.bin"),
                              (build/"partitions.bin","partitions.bin"),
                              (args.boot_app,"boot_app0.bin"),
@@ -41,7 +42,12 @@ def main():
             "With device in ESP32-S3 serial bootloader mode, run (esptool v5):\n"
             "esptool --chip esp32s3 --port PORT write-flash 0x0 bootloader.bin "
             "0x8000 partitions.bin 0xe000 boot_app0.bin 0x10000 firmware.bin\n"
-            "Do not use this package on other devices. Subsequent updates: Settings > Update.\n")
+            "Do not use this package on other devices.\n"
+            "Already running our firmware? Copy the standalone eego_a4.bin release asset to SD and use Settings > General > SD firmware update instead.\n")
+    verify_candidate(out, version)
+    (out / "SHA256SUMS").write_text("".join(
+        f"{hashlib.sha256((out / item).read_bytes()).hexdigest()}  {item}\n"
+        for item in (name, usb_name)), encoding="ascii")
     print(f"Firmware: {len(data)} / {CAPACITY} bytes")
 
 if __name__ == "__main__":

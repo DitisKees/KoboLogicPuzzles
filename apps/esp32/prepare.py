@@ -69,11 +69,24 @@ def apply_overlay(root):
     p = "src/activities/settings/AboutActivity.cpp"
     replace(root,p,'#include "MappedInputManager.h"','#include "MappedInputManager.h"\n#include "klp/Version.h"')
     replace(root,p,"rowValues_[ITEM_FIRMWARE] = CROSSPOINT_VERSION;","rowValues_[ITEM_FIRMWARE] = std::string(CROSSPOINT_VERSION) + \" / KLP \" + klp::firmwareVersion;")
+    # SHA-384/SHA-512 are opt-in in Arduino-wolfSSL 5.7.2. The public
+    # certificate chains used by Let's Encrypt and GitHub can use them even
+    # if TLS negotiates a SHA-256 cipher suite (HASH_TYPE_E = -232).
+    # Set flags globally so the application and every wolfCrypt translation
+    # unit agree. This is separate from changing the trusted CA set.
+    replace(root,"platformio.ini","  -DWOLFSSL_TLS13\n", """  -DWOLFSSL_TLS13
+  -DWOLFSSL_SHA384
+  -DWOLFSSL_SHA512
+""")
     # The SDK's verified path must fail on a rejected root bundle or hostname
     # setup failure, not merely rely on its default verification settings.
     # Do not change unrelated upstream clients that explicitly opt out.
     p = "freeink-sdk/libs/network/SecureNet/src/SecureClient.cpp"
     replace(root,p,"#include <wolfssl/ssl.h>", """#include <wolfssl/ssl.h>
+#include <wolfssl/wolfcrypt/hash.h>
+#if !defined(WOLFSSL_SHA384) || !defined(WOLFSSL_SHA512)
+#error "KLP requires SHA-384 and SHA-512 for certificate verification"
+#endif
 #if defined(NO_ASN_TIME) || defined(NO_ASN_TIME_CHECK)
 #error "KLP requires certificate validity-period verification"
 #endif""")
@@ -81,17 +94,40 @@ def apply_overlay(root):
     wolfSSL_CTX_load_verify_buffer(ctx, reinterpret_cast<const unsigned char*>(_rootCA),
                                    strlen(_rootCA), WOLFSSL_FILETYPE_PEM);
   }""", """  } else {
+    // Check the linked wolfCrypt implementation, not just this TU's macros.
+    // Log only algorithm support and errors, never credentials or HTTP URLs.
+    static const bool certificateHashesAvailable = [] {
+      const int sha384 = wc_HashGetDigestSize(WC_HASH_TYPE_SHA384);
+      const int sha512 = wc_HashGetDigestSize(WC_HASH_TYPE_SHA512);
+      if (Serial) Serial.printf("[KLP TLS] certificate hashes SHA-384=%d SHA-512=%d\\n", sha384, sha512);
+      return sha384 == 48 && sha512 == 64;
+    }();
+    if (!certificateHashesAvailable) {
+      if (Serial) Serial.println("[KLP TLS] required certificate hash algorithm unavailable");
+      stop();
+      return 0;
+    }
     wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, nullptr);
-    if (!_rootCA || wolfSSL_CTX_load_verify_buffer(ctx, reinterpret_cast<const unsigned char*>(_rootCA),
-                                                   strlen(_rootCA), WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS) {
+    const int caResult = _rootCA ? wolfSSL_CTX_load_verify_buffer(ctx, reinterpret_cast<const unsigned char*>(_rootCA),
+                                                                 strlen(_rootCA), WOLFSSL_FILETYPE_PEM) : 0;
+    if (caResult != WOLFSSL_SUCCESS) {
+      if (Serial) Serial.printf("[KLP TLS] CA bundle load failed: %d\\n", caResult);
       stop();
       return 0;
     }
   }""")
     replace(root,p,"  if (!_insecure) wolfSSL_check_domain_name(ssl, host);","""  if (!_insecure && wolfSSL_check_domain_name(ssl, host) != WOLFSSL_SUCCESS) {
+    if (Serial) Serial.println("[KLP TLS] hostname verification setup failed");
     stop();
     return 0;
   }""")
+    replace(root,p,'      if (Serial) Serial.printf("[SecureClient] wolfSSL_connect failed (%s): %d\\n", label, err);',"""      if (Serial) {
+        char errorText[128] = {};
+        wolfSSL_ERR_error_string_n(static_cast<unsigned long>(err), errorText, sizeof(errorText));
+        Serial.printf("[SecureClient] wolfSSL_connect failed (%s): %d (%s), verify=%s, free heap=%u, max block=%u\\n",
+                      label, err, errorText, _insecure ? "disabled" : "required",
+                      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+      }""")
     p = "src/network/OtaUpdater.h"
     replace(root,p,"#include <string>","#include <string>\n#include <array>\n#include <cstdint>")
     replace(root,p,"  size_t otaSize = 0;","  size_t otaSize = 0;\n  std::array<uint8_t,32> expectedDigest{};")
