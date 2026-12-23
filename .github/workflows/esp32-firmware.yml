@@ -6,10 +6,18 @@ on:
       - '.github/workflows/esp32-firmware.yml'
   workflow_dispatch:
     inputs:
-      publish:
-        description: 'Publish firmware to the dedicated ESP32 OTA channel (main only)'
-        type: boolean
-        default: false
+      mode:
+        description: 'Build only, publish a public experimental release, or activate a tested release for OTA (main only)'
+        type: choice
+        options:
+          - build
+          - publish
+          - activate
+        default: build
+      ota_version:
+        description: 'For activate only: existing tested release version (blank = VERSION on main)'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -20,6 +28,7 @@ concurrency:
 
 jobs:
   pins:
+    if: github.event_name != 'workflow_dispatch' || inputs.mode != 'activate'
     runs-on: ubuntu-latest
     outputs:
       crosspoint: ${{ steps.pins.outputs.crosspoint }}
@@ -191,8 +200,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   publish:
-    needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: [build, simulator]
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'publish' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -204,28 +213,65 @@ jobs:
         with:
           name: esp32-eego-a4
           path: esp32-dist
-      - name: Publish versioned firmware, then advance OTA feed
+      - name: Publish public experimental firmware (leave OTA unchanged)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(cat apps/esp32/VERSION)"
           tag="esp32-v$version"
-          # Refuse to overwrite immutable firmware releases or move the feed backwards.
+          python3 apps/esp32/release_verify.py --version "$version" --candidate esp32-dist
+          (cd esp32-dist && sha256sum -c SHA256SUMS)
+          # Never replace an already published version's firmware.
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Version already released; increment VERSION first"
             exit 1
           fi
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false --prerelease \
+            --title "EEGOREAD A4 experimental firmware $version" \
+            --notes "Experimental KoboLogicPuzzles extension of CrossPoint for EEGOREAD A4. Install the standalone .bin with Settings > General > SD firmware update on an existing installation, or use the USB zip for the initial installation. Publishing does not activate the OTA channel." \
+            esp32-dist/kobologicpuzzles-*-eego_a4.bin esp32-dist/kobologicpuzzles-*-eego_a4-usb.zip \
+            esp32-dist/manifest-eego_a4.txt esp32-dist/SHA256SUMS esp32-dist/LICENSE
+
+  activate:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'activate' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the already published bytes and advance OTA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTA_VERSION: ${{ inputs.ota_version }}
+        run: |
+          set -euo pipefail
+          version="${OTA_VERSION:-$(cat apps/esp32/VERSION)}"
+          # Validate before constructing filenames or using the version in gh.
+          python3 apps/esp32/release_verify.py --version "$version"
+          tag="esp32-v$version"
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false
+          mkdir -p candidate
+          gh release download "$tag" -p "kobologicpuzzles-$version-eego_a4.bin" -p manifest-eego_a4.txt -D candidate
+          # Never rebuild on activation: promote the exact bytes that were SD-tested.
+          args=(--version "$version" --candidate candidate)
+          exists=false
           if gh release view esp32-ota > /dev/null 2>&1; then
+            exists=true
             mkdir -p current-feed
             gh release download esp32-ota -p manifest-eego_a4.txt -D current-feed
-            python -c 'from pathlib import Path; import sys; v=lambda s: tuple(map(int,s.split("."))); assert v(sys.argv[1]) > v(Path("current-feed/manifest-eego_a4.txt").read_text().splitlines()[1]), "Version must increase"' "$version"
+            args+=(--current current-feed/manifest-eego_a4.txt)
           fi
-          gh release create "$tag" --target "$GITHUB_SHA" --latest=false \
-            --title "EEGOREAD A4 firmware $version" --notes "Experimental KoboLogicPuzzles extension of CrossPoint for EEGOREAD A4." \
-            esp32-dist/kobologicpuzzles-*-eego_a4.bin esp32-dist/kobologicpuzzles-*-eego_a4-usb.zip esp32-dist/LICENSE
-          if ! gh release view esp32-ota > /dev/null 2>&1; then
+          status=$(python3 apps/esp32/release_verify.py "${args[@]}")
+          if [ "$status" = unchanged ]; then echo "Release already active"; exit 0; fi
+          test "$status" = advance
+          if [ "$exists" = true ]; then
+            gh release upload esp32-ota candidate/manifest-eego_a4.txt --clobber
+          else
             gh release create esp32-ota --target "$GITHUB_SHA" --latest=false \
-              --title "EEGOREAD A4 OTA channel" --notes "Machine-readable update manifest. Firmware is in the versioned ESP32 releases."
+              --title "EEGOREAD A4 OTA channel" \
+              --notes "Machine-readable update manifest. Firmware is in the versioned ESP32 releases." \
+              candidate/manifest-eego_a4.txt
           fi
-          gh release upload esp32-ota esp32-dist/manifest-eego_a4.txt --clobber

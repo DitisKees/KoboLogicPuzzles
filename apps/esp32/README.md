@@ -6,7 +6,7 @@ SDK submodules and desktop simulator.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.16.1 adds rule-based Akari progress, following 0.16.0's built-in HTTPS trust, verified OTA downloads and upstream upgrade monitor. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
 
@@ -448,7 +448,7 @@ python apps/esp32/simulator/smoke.py crosspoint-upstream/.pio/build/simulator_ee
 ```
 
 Use `program.exe` on Windows. The desktop builds are Actions artifacts,
-independent of the manual hardware firmware publishing gate.
+independent of the manual OTA activation gate.
 
 ## Installation and updates
 
@@ -458,8 +458,26 @@ and confirm recovery access first. Flashing replaces the device firmware, not
 just the puzzle application. This is a self-build, so CrossPoint's official-only
 LCP DRM service is not available. Do not rely on it for LCP-protected books.
 
-Subsequent updates use CrossPoint's Settings > Update UI, Wi-Fi, and the inactive
-OTA partition. The dedicated GitHub release `esp32-ota` holds a small strict
+### Offline SD-card updates (existing custom firmware)
+
+CrossPoint's native **Settings → General → SD firmware update** already works
+with the A4. No Wi-Fi, esptool, or USB bootloader mode is required. Download the
+standalone `kobologicpuzzles-X.Y.Z-eego_a4.bin` from the hardware workflow
+artifact or public versioned Release, not the USB installation archive.
+Before copying, compare the SHA-256 with the provided `SHA256SUMS`
+(`sha256sum --ignore-missing -c SHA256SUMS` from the download directory).
+Back up the SD card, charge the battery (at least 40%, preferably fully),
+copy the .bin to the SD card root, safely unmount/eject and open the device's
+SD firmware update menu. Select the .bin and confirm; do not power off during
+the update. The upstream updater checks the image, board, integrity and
+partition size, and reboots into the new firmware. Your books and puzzle data
+remain on SD. The firmware does not independently sign the image; obtain it
+from the official project release. Keep USB/esptool available for recovery.
+
+### Wi-Fi OTA updates
+
+Subsequent online updates use CrossPoint's Settings > Check for updates UI,
+Wi-Fi, and the inactive OTA partition. The dedicated GitHub release `esp32-ota` holds a small strict
 manifest (format, version, board, byte length, SHA-256). Its version identifies a
 separate `esp32-vX.Y.Z` release. The updater rejects malformed versions,
 downgrades, wrong board/MCU, oversized/truncated downloads, hash mismatches,
@@ -474,15 +492,33 @@ existing CrossPoint ESP image validation still runs before selecting the boot
 partition. HTTPS and the repository's release permissions are the trust
 boundary; this is not independently signed firmware. Automatic recovery from
 a boot-time crash is not guaranteed. Hardware validation and USB recovery are
-required before production publication.
+required before activating a release for OTA.
 
-For maintainers, dispatch **ESP32 A4 firmware** from main with publish enabled
-only after reviewing and testing the build. Increase VERSION for each new
-release. This publishes versioned assets first and advances the manifest last.
+For maintainers, dispatch **ESP32 A4 firmware** from main with one of three
+modes. Increase VERSION for each new firmware release:
+
+- **build** (default): build the firmware and simulators; retain Actions
+  artifacts without creating a GitHub Release.
+- **publish**: require successful firmware and simulator checks, then publish
+  a public experimental prerelease `esp32-vX.Y.Z` containing the standalone
+  SD/OTA .bin, USB zip, versioned manifest, SHA256SUMS and licenses. This
+  does not alter the OTA channel. Test the release on physical hardware.
+- **activate**: after verifying that exact published .bin on a real device,
+  select the version (`ota_version`, defaults to the current VERSION).
+  No firmware rebuild is performed. The job downloads and verifies the
+  published manifest and binary, rejects wrong board/version/length/digest
+  and rollbacks, then advances the public `esp32-ota` manifest. Repeating
+  activation for the same unchanged manifest is a no-op.
+
 No ESP32 release is marked latest, and PR builds never publish firmware.
 CI checks firmware size against the A4 0x640000 OTA partition and packages the
 upstream license. The pinned upstream and extension sources correspond to the
 versioned release tag.
+
+On the real A4, serial logging can help diagnose TLS. Firmware 0.16.2 and
+later logs the linked hash support (expected SHA-384=48 and SHA-512=64) and
+the handshake error code/description with heap information. Certificate and
+hostname checks remain enabled for puzzle server and OTA requests.
 
 ### Upstream updates
 
@@ -496,7 +532,7 @@ manual compatibility fixes or recreate deliberately closed candidates.
 The firmware workflow is dispatched with publishing disabled, building the
 A4 and both desktop simulators and exercising their smoke tests.
 Review the PR and fix any changed overlay contexts before merging. Physical
-testing and a separate explicit publishing dispatch remain required.
+testing and a separate explicit OTA activation dispatch remain required.
 
 If GitHub blocks automated PR creation, enable **Settings → Actions →
 General → Allow GitHub Actions to create and approve pull requests** in the
@@ -528,7 +564,7 @@ than a complete browser trust store.
 | 15 | Physical A4 optimization and OTA validation | Planned |
 
 Physical validation can run in parallel as soon as the device arrives;
-firmware publishing remains gated by hardware verification.
+OTA activation remains gated by hardware verification.
 
 ## Milestones after the hardware proof of concept
 
