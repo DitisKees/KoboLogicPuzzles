@@ -187,38 +187,54 @@ void HashiActivity::modalTap(Point p,const PuzzleLayout& l) {
 }
 void HashiActivity::loop() {
   const auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
-  if(!motion.active && (mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasBackGesture())) {
-    bool close=false;{RenderLock lock(*this);if(dialog!=Dialog::None) dialog=Dialog::None;else close=flush();}
-    if(close) finish();else requestUpdate();return;
-  }
-  int px=0,py=0,hx=0,hy=0,tx=0,ty=0;
+  int px=0,py=0,hx=0,hy=0,tx=0,ty=0,sx=0,sy=0,ex=0,ey=0;
   const bool pressed=mappedInput.wasScreenTouchPressed(px,py),held=mappedInput.isScreenTouchHeld(hx,hy),
-    tapped=mappedInput.wasScreenTapped(tx,ty),released=mappedInput.wasScreenTouchReleased();
-  if(!pressed && !tapped && !motion.active) return;
-  if(!pressed && !tapped && !held && !released) return;
+    tapped=mappedInput.wasScreenTapped(tx,ty),released=mappedInput.wasScreenTouchReleased(),
+    singleRelease=mappedInput.wasScreenTouchReleasedAt(sx,sy,ex,ey),
+    back=mappedInput.wasReleased(MappedInputManager::Button::Back),backGesture=mappedInput.wasBackGesture();
+  if(!pressed&&!tapped&&!released&&!singleRelease&&!back&&!backGesture&&!(motion.active&&held))return;
   bool redraw=false,close=false;
   {
     RenderLock lock(*this);
     auto v=viewport.view(l.board,board.graph.width,board.graph.height);
-    if(pressed && dialog==Dialog::None && !overview) {
-      Cell c;if(v.hit({px,py},c)) motion.begin({px,py},c,v);
-    }
-    if(motion.active && held) motion.move({hx,hy});
-    else if(motion.active && (released || tapped)) {
-      if(motion.dragging) {
-        if(mode==HashiMode::Pan) {
-          viewDirty=viewport.panTo(motion.originX,motion.originY,motion.start,motion.last,l.board,board.graph.width,board.graph.height)||viewDirty;flush();
-        } else if(mode!=HashiMode::Groups) edit(board.graph.edgeBetween(islandAt(v,motion.start),islandAt(v,motion.last)));
-      } else if(tapped) tap({tx,ty},l);
-      motion.reset();redraw=true;
-    } else if(tapped) {
-      if(dialog!=Dialog::None) modalTap({tx,ty},l);
-      else if(l.hit({tx,ty})==Action::Home) close=flush();
-      else tap({tx,ty},l);
+    Cell releaseCell;
+    const bool boardRelease=singleRelease&&dialog==Dialog::None&&!overview&&v.hit({sx,sy},releaseCell);
+    if(!motion.active&&(back||(backGesture&&!boardRelease))) {
+      if(dialog!=Dialog::None)dialog=Dialog::None;else close=flush();
       redraw=true;
+    } else {
+      if(pressed) {
+        motion.reset();
+        Cell c;if(dialog==Dialog::None&&!overview&&v.hit({px,py},c))motion.begin({px,py},c,v);
+      }
+      if(motion.active&&held) {
+        if(mode==HashiMode::Pan||islandAt(v,{hx,hy})!=islandAt(v,motion.start))motion.move({hx,hy});
+      } else {
+        if(!motion.active&&boardRelease)motion.begin({sx,sy},releaseCell,v);
+        if(motion.active&&(released||tapped||singleRelease)) {
+          if(singleRelease) {
+            // Recover fast swipes and the final endpoint; for a small roll
+            // inside an island retain the SDK's tap classification.
+            const int start=islandAt(v,motion.start),end=islandAt(v,{ex,ey});
+            const bool adjacent=start>=0&&end>=0&&board.graph.edgeBetween(start,end)>=0;
+            if(hashiReleaseMoves(motion,{ex,ey},tapped,adjacent,mode==HashiMode::Pan))motion.move({ex,ey});
+          }
+          if(singleRelease&&motion.dragging) {
+            if(mode==HashiMode::Pan) {
+              viewDirty=viewport.panTo(motion.originX,motion.originY,motion.start,motion.last,l.board,board.graph.width,board.graph.height)||viewDirty;flush();
+            } else if(mode!=HashiMode::Groups) edit(board.graph.edgeBetween(islandAt(v,motion.start),islandAt(v,motion.last)));
+          } else if(tapped&&!motion.dragging)tap({tx,ty},l);
+          motion.reset();redraw=true;
+        } else if(tapped) {
+          if(dialog!=Dialog::None)modalTap({tx,ty},l);
+          else if(l.hit({tx,ty})==Action::Home)close=flush();
+          else tap({tx,ty},l);
+          redraw=true;
+        }
+      }
     }
   }
-  if(close) finish();else if(redraw) requestUpdate();
+  if(close)finish();else if(redraw)requestUpdate();
 }
 void HashiActivity::renderBoard(const GridView& v,bool miniature) {
   const int radius=std::max(2,std::min(17,v.cell/2-2));
@@ -270,30 +286,40 @@ void HashiActivity::renderBoard(const GridView& v,bool miniature) {
     auto p=v.cellRect(island.cell()).center();
     const bool done=board.state.degree[i]==island.clue,over=board.state.degree[i]>island.clue;
     const int border=(!miniature && (static_cast<int>(i)==selected || over))?2:1;
-    // Draw the circle using bounded horizontal spans. This also erases
-    // bridge ends behind the clue. Satisfied islands have a dashed ring.
+    // A solid black island with a white clue is immediately distinguishable
+    // on a monochrome panel, even after fast refreshes. Keep the clue readable.
     for(int y=-radius;y<=radius;++y) {
       int x=radius;while(x*x+y*y>radius*radius) --x;
       renderer.fillRect(p.x-x,p.y+y,2*x+1,1);
       const int inner=radius-border;
-      if(inner>0 && std::abs(y)<=inner) {
+      if(!done && inner>0 && std::abs(y)<=inner) {
         int ix=inner;while(ix*ix+y*y>inner*inner) --ix;
         renderer.fillRect(p.x-ix,p.y+y,2*ix+1,1,false);
       }
     }
-    if(done && border==1 && !miniature) {
-      for(int y=-radius;y<=radius;++y) {
-        int x=radius;while(x*x+y*y>radius*radius) --x;
-        if((y&1)==0) {renderer.drawPixel(p.x-x,p.y+y,false);renderer.drawPixel(p.x+x,p.y+y,false);}
+    if(radius>=4) {
+      char digit[2]={static_cast<char>('0'+island.clue),0};
+      if(done) {
+        // Use the reader font wherever it fits. Dense zoom levels use a
+        // small high-contrast numeral rather than shrinking white text away.
+        const int font=SMALL_FONT_ID;
+        if(renderer.getLineHeight(font)<=radius*2-2 && renderer.getTextWidth(font,digit,EpdFontFamily::BOLD)<=radius*2-4)
+          text(renderer,{p.x-radius,p.y-radius,radius*2+1,radius*2+1},digit,false,font,true);
+        else {
+          static constexpr uint16_t masks[]={0x0,0x2c97,0x73e7,0x73cf,0x5bc9,0x79cf,0x79ef,0x7292,0x7bef};
+          const int scale=std::max(1,radius/4),left=p.x-(3*scale)/2,top=p.y-(5*scale)/2;
+          for(int y=0;y<5;++y)for(int x=0;x<3;++x)
+            if(masks[island.clue]&(uint16_t(1)<<(14-3*y-x)))renderer.fillRect(left+x*scale,top+y*scale,scale,scale,false);
+        }
+      } else {
+        int32_t advance=150;int top=12;
+        renderer.getCodepointMetrics(SMALL_FONT_ID,'0'+island.clue,EpdFontFamily::REGULAR,advance,top);
+        auto type=ClueTypography::fit(std::max<int32_t>(1,advance),std::max(1,top),2*radius-1,2*radius-1,1);
+        renderer.drawScaledCodepoint(SMALL_FONT_ID,'0'+island.clue,EpdFontFamily::REGULAR,p.x-type.advance/2,p.y+(type.height+1)/2,type.scale);
       }
     }
-    if(radius>=4) {
-      int32_t advance=150;int top=12;
-      renderer.getCodepointMetrics(SMALL_FONT_ID,'0'+island.clue,EpdFontFamily::REGULAR,advance,top);
-      auto type=ClueTypography::fit(std::max<int32_t>(1,advance),std::max(1,top),2*radius-1,2*radius-1,1);
-      renderer.drawScaledCodepoint(SMALL_FONT_ID,'0'+island.clue,EpdFontFamily::REGULAR,p.x-type.advance/2,p.y+(type.height+1)/2,type.scale);
-      if(done && !miniature) renderer.fillRect(p.x-type.advance/2,p.y,std::max(1,type.advance),1);
-    }
+    if(done&&!miniature&&static_cast<int>(i)==selected)
+      renderer.drawRect(p.x-radius-1,p.y-radius-1,2*radius+3,2*radius+3);
     if(over && !miniature) renderer.drawRect(p.x-radius-1,p.y-radius-1,2*radius+3,2*radius+3);
   }
 }

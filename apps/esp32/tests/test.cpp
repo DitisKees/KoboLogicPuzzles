@@ -7,9 +7,30 @@
 #include <iostream>
 
 #include "../overlay/PuzzleUi.h"
+#include "../overlay/FtpPaths.h"
 #include "../overlay/LoopView.h"
 #include "../overlay/GalaxiesView.h"
 
+void testHashiSwipeAndFtpPaths() {
+  using namespace klp;
+  GridViewport viewport;
+  const auto view=viewport.view(PuzzleLayout::make(552,768).board,10,10);
+  TouchMotion motion;
+  motion.begin({100,100},{1,1},view);
+  assert(!hashiReleaseMoves(motion,{103,104},true,false,false));
+  assert(hashiReleaseMoves(motion,{112,100},true,true,false));
+  assert(hashiReleaseMoves(motion,{130,100},true,false,true));
+  assert(hashiReleaseMoves(motion,{180,100},false,false,false));
+  motion.move({120,100});
+  assert(hashiReleaseMoves(motion,{101,100},true,false,false));
+  assert(ftpName("Book title.epub"));
+  assert(!ftpName("../Book.epub"));
+  assert(!ftpName("CROSSP~1"));
+  assert(!ftpName("file. "));
+  assert(!ftpName("a\\b"));
+  assert(!ftpName("a/b"));
+  assert(!ftpName("a\r\nRETR other"));
+}
 void testPhysicalSwipe() {
   using namespace klp;
   FillAPix board;
@@ -953,6 +974,7 @@ int main() {
   testFilters();
   testGrid();
   testPhysicalSwipe();
+  testHashiSwipeAndFtpPaths();
   testGridAssists();
   testView();
   std::string digest(64,'a');

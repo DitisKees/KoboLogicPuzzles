@@ -48,6 +48,10 @@ struct Layout {
   Rect headerHalf(int i) const {auto r=headline();r.w=(r.w-5)/2;r.x+=i*(r.w+5);r.h=40;return r;}
   Rect gameButton(int i)const {int width=(w-61)/2;return {28+(i%2)*(width+5),126+(i/2)*55,width,48};}
   Rect row(int i) const {return {28,169+i*((h-290)/perPage),w-56,(h-290)/perPage-6};}
+  Rect libraryRow(int i,bool configured) const {
+    if(!configured)return row(i);
+    return {28,126+i*((h-247)/perPage),w-56,(h-247)/perPage-6};
+  }
   Rect wide(int i) const {return {28,169+i*65,w-56,55};}
   Rect footer(int i) const {int width=(w-56-10)/3;return {28+i*(width+5),h-72,width,44};}
   Rect status() const {return {28,h-122,w-56,44};}
@@ -247,9 +251,15 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
   const auto& snapshot=library;
   size_t synced=0,conflicts=0,failed=0,skipped=0,added=0,deferred=0;
   unsigned consecutiveFailures=0;
+  unsigned long lastPaint=millis();
   auto progress=[&](std::string msg) {
+    // Preserve all per-board receipts and retries; only throttle the panel.
+    // The start and final screens are always painted, long jobs at most once
+    // every 12 seconds instead of blocking on a full refresh per API call.
+    if(millis()-lastPaint<12000 || msg==message)return;
     {RenderLock lock(*this);message=std::move(msg);}
     requestUpdateAndWait();
+    lastPaint=millis();
   };
   progress("Checking server progress index...");
   std::vector<std::string> revisions(snapshot.size());
@@ -351,13 +361,14 @@ void LibraryActivity::restoreStarted(PuzzleServer& server) {
   })) return;
   size_t restored=0,failed=0,checked=0;
   std::vector<std::string> restoredKeys;
+  unsigned long lastPaint=millis();
   for(const auto& entry:candidates) {
     if(library.size()+restored>=maxLibrary) break;
-    {
-      RenderLock lock(*this);
-      message="Checking remote puzzle "+std::to_string(++checked)+"/"+std::to_string(candidates.size());
+    ++checked;
+    if(millis()-lastPaint>=12000) {
+      {RenderLock lock(*this);message="Checking remote puzzle "+std::to_string(checked)+"/"+std::to_string(candidates.size());}
+      requestUpdateAndWait();lastPaint=millis();
     }
-    requestUpdateAndWait();
     if(std::find(restoredKeys.begin(),restoredKeys.end(),entry.key)!=restoredKeys.end()) continue;
     bool started=false;
     if(!server.hasStartedProgress(entry,started)) {++failed;continue;}
@@ -376,7 +387,7 @@ void LibraryActivity::restoreStarted(PuzzleServer& server) {
 void LibraryActivity::runNetwork() {
   const Task current=task;task=Task::None;
   {
-    RenderLock lock(*this);busy=true;message=current==Task::Download?"Downloading puzzle...":
+    RenderLock lock(*this);busy=true;message=current==Task::Download?"Downloading puzzle...":current==Task::Restore?"Restoring started puzzles...":
         current==Task::Sync||current==Task::SyncAll||current==Task::KeepLocal||current==Task::UseServer?"Syncing progress...":"Loading catalog...";
   }
   requestUpdateAndWait();
@@ -455,12 +466,12 @@ void LibraryActivity::loop() {
       if(l.top(2).contains(p)) {RenderLock lock(*this);screen=Screen::Settings;message.clear();break;}
       if(l.headerHalf(0).contains(p)) {RenderLock lock(*this);chooseCatalog=false;screen=Screen::Games;message.clear();break;}
       if(l.headerHalf(1).contains(p)) {auto id=continueId();if(!id.empty()){selected=std::move(id);play(false);return;}}
-      if(l.demo().contains(p)) {play(true);return;}
+      if(!config.valid() && l.demo().contains(p)) {play(true);return;}
       if(l.footer(0).contains(p) && page>0) {RenderLock lock(*this);--page;break;}
       if(l.footer(1).contains(p)) {openNetwork(Task::SyncAll);return;}
       if(l.footer(2).contains(p) && (page+1)*perPage<visible.size()) {RenderLock lock(*this);++page;break;}
       for(int i=0;i<perPage;++i)
-        if(page*perPage+i<visible.size() && l.row(i).contains(p)) {
+        if(page*perPage+i<visible.size() && l.libraryRow(i,config.valid()).contains(p)) {
           RenderLock lock(*this);selected=library[visible[page*perPage+i]].id;screen=Screen::Detail;message.clear();break;
         }
       break;
@@ -572,9 +583,9 @@ void LibraryActivity::render(RenderLock&&) {
     button(renderer,l.top(1),"Browse",!busy);button(renderer,l.top(2),"Settings",!busy);
     button(renderer,l.headerHalf(0),(libraryGame.empty()?std::string("All games"):gameName(libraryGame))+" ("+std::to_string(visible.size())+")");
     button(renderer,l.headerHalf(1),"Continue",!continueId().empty()&&!busy);
-    button(renderer,l.demo(),"Play demo: Heart");
-    for(int i=0;i<perPage;++i) if(page*perPage+i<visible.size()) entry(renderer,l.row(i),library[visible[page*perPage+i]]);
-    if(visible.empty()) line(renderer,l.row(0),library.empty()?"Download puzzles with Browse.":"No visible puzzles.");
+    if(!config.valid())button(renderer,l.demo(),"Play demo: Heart");
+    for(int i=0;i<perPage;++i) if(page*perPage+i<visible.size()) entry(renderer,l.libraryRow(i,config.valid()),library[visible[page*perPage+i]]);
+    if(visible.empty()) line(renderer,l.libraryRow(0,config.valid()),library.empty()?"Download puzzles with Browse.":"No visible puzzles.");
     button(renderer,l.footer(0),"Previous",page>0);
     button(renderer,l.footer(1),"Sync all",!busy);
     button(renderer,l.footer(2),"Next",(page+1)*perPage<visible.size());
@@ -624,7 +635,10 @@ void LibraryActivity::render(RenderLock&&) {
     button(renderer,l.wide(2),preferences.hideSolved?"Show solved puzzles: Off":"Show solved puzzles: On");
     button(renderer,l.wide(3),"Restore started",!busy);
     button(renderer,l.wide(4),"Puzzle title language: "+preferences.titleLanguage);
-    line(renderer,l.wide(4),"HTTPS needs SD root CA; HTTP trusted LAN only.");
+    auto help=l.wide(5);help.h/=2;
+    line(renderer,help,"HTTPS: built-in public CA roots (optional SD CA).",SMALL_FONT_ID);
+    help.y+=help.h;
+    line(renderer,help,"HTTP: trusted LAN only; tokens require HTTPS.",SMALL_FONT_ID);
   } else if(screen==Screen::Filters) {
     const auto& f=preferences.forGame(game);
     button(renderer,l.top(1),"Source IDs",!busy);
@@ -682,6 +696,6 @@ void LibraryActivity::render(RenderLock&&) {
       r.y+=r.h;line(renderer,r,message.substr(split+1),SMALL_FONT_ID);
     }
   }
-  renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+  renderer.displayBuffer(busy?HalDisplay::FAST_REFRESH:HalDisplay::FULL_REFRESH);
 }
 }
