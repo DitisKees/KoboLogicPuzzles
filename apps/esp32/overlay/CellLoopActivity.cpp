@@ -423,12 +423,6 @@ void CellLoopActivity::render(RenderLock&&) {
   }
   if(dialog!=Dialog::None)renderModal();
   renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-#ifdef SIMULATOR
-  LOG_INF("KLP","KLP_SIM_CELL_LOOP %s %s %d",saved.definition.game.c_str(),board.marks.c_str(),static_cast<int>(board.state.complete));
-  LOG_INF("KLP","KLP_SIM_CELL_LOOP_UI %d %d %d %d %d",static_cast<int>(mode),selected,trace,viewport.zoom,static_cast<int>(overview));
-  LOG_INF("KLP","KLP_SIM_CELL_LOOP_VIEW %d %d %d %d %d",v.bounds.x,v.bounds.y,v.cell,v.firstX,v.firstY);
-  if(dialog==Dialog::Tools)LOG_INF("KLP","KLP_SIM_TOOLS");
-#endif
   fullRefresh=false;
 }
 }

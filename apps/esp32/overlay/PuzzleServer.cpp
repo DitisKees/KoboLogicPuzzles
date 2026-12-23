@@ -2,9 +2,7 @@
 #include "PuzzleJson.h"
 #include "TrustRoots.h"
 #include "TlsPolicy.h"
-#ifndef SIMULATOR
 #include <TrustedTime.h>
-#endif
 #include <Arduino.h>
 #include <cmath>
 #include <ArduinoJson.h>
@@ -268,7 +266,6 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
   const char* roots=nullptr;
   if(config.origin.substr(0,8)=="https://") {
     roots=publicRoots;
-#ifndef SIMULATOR
     const auto caPath=std::string(libraryDir)+"/server-ca.pem";
     if(Storage.exists(caPath.c_str())) {
       if(!Storage.readFileToString("KLP",caPath,8192,ca) || !validCustomCa(ca)) {
@@ -285,12 +282,11 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
     if(ESP.getFreeHeap()<40000 || ESP.getMaxAllocHeap()<20000) {
       message="Not enough memory for HTTPS.";return false;
     }
-#endif
   }
   WifiPowerSaveGuard guard;
   freeink::SecureHttpClient http;
   if(roots) http.setCACert(roots);
-  // Native curl uses the host trust store. Hardware uses public roots or
+  // TLS uses public roots or
   // an explicit SD override. Never fall back to insecure HTTPS or redirects.
   http.setTimeout(12000);
   http.setReuse(false);
@@ -306,13 +302,11 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
         [&](const uint8_t* bytes,size_t len) {
           if(http.getStatus()<200 || http.getStatus()>=300) return false;
           if(len>cap-received) {oversized=true;return false;}
-#ifndef SIMULATOR
           // Hashi arrays require more decoder space than compact grid strings.
           // Refuse the large response before growing the buffer if the free
           // heap cannot accommodate its parser and the reader's reserve.
           if(cap>=hashiProgressCap && !consume &&
              ESP.getFreeHeap()<40000+3*(received+len)) {lowMemory=true;return false;}
-#endif
           received+=len;
           if(consume) {if(!consume(bytes,len)) {invalidStream=true;return false;}return true;}
           response.append(reinterpret_cast<const char*>(bytes),len);return true;
@@ -636,12 +630,10 @@ bool PuzzleServer::download(const std::string& id,SavedBoard& result) {
 }
 
 bool PuzzleServer::upload(SavedBoard& b,const std::string& baseRevision) {
-#ifndef SIMULATOR
   if(b.definition.hashi()) {
     size_t decided=0;for(char m:b.marks) decided+=m!='.';
     if(ESP.getFreeHeap()<40000+120*decided) {message="Not enough memory for progress upload. Local copy kept.";return false;}
   }
-#endif
   JsonDocument req;req["schemaVersion"]=1;
   auto row=req["boards"].to<JsonArray>().add<JsonObject>();
   row["puzzleId"]=b.definition.id;row["completed"]=b.completed;

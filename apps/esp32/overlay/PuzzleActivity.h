@@ -25,9 +25,8 @@ class PuzzleActivity final : public Activity {
   FillAPix::Board checkpoint{};
   bool hasCheckpoint = false;
   bool progressDirty = false, viewDirty = false, saveFailed = false;
-  bool fullRefresh = true, previewPending = false;
+  bool fullRefresh = true;
   unsigned edits = 0;
-  unsigned long lastPreview = 0;
   bool saveProgress();
   bool saveView();
   void flush();

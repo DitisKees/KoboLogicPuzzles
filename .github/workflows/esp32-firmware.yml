@@ -1,5 +1,9 @@
 name: ESP32 A4 firmware
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/esp32/VERSION'
   pull_request:
     paths:
       - 'apps/esp32/**'
@@ -32,7 +36,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       crosspoint: ${{ steps.pins.outputs.crosspoint }}
-      simulator: ${{ steps.pins.outputs.simulator }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -93,115 +96,9 @@ jobs:
           path: esp32-dist/
           if-no-files-found: error
           retention-days: 14
-  simulator:
-    needs: pins
-    name: Simulator (${{ matrix.host }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - host: linux
-            os: ubuntu-24.04
-          - host: windows
-            os: windows-latest
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    env:
-      PYTHONUTF8: '1'
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: crosspoint-reader/crosspoint-reader
-          ref: ${{ needs.pins.outputs.crosspoint }}
-          path: crosspoint-upstream
-          submodules: recursive
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: crosspoint-reader/crosspoint-simulator
-          ref: ${{ needs.pins.outputs.simulator }}
-          path: simulator-upstream
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-      - name: Install Linux simulator dependencies
-        if: matrix.host == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsdl2-dev libssl-dev curl xvfb xauth
-      - uses: msys2/setup-msys2@v2
-        if: matrix.host == 'windows'
-        id: msys2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-sdl2-compat
-            mingw-w64-ucrt-x86_64-sdl3
-            mingw-w64-ucrt-x86_64-openssl
-            mingw-w64-ucrt-x86_64-pkgconf
-      - name: Add UCRT64 tools to PATH
-        if: matrix.host == 'windows'
-        shell: pwsh
-        env:
-          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
-        run: Join-Path $env:MSYS2_LOCATION 'ucrt64/bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Apply same extension as physical firmware
-        run: python apps/esp32/prepare.py crosspoint-upstream
-      - name: Configure pinned native simulator
-        env:
-          HOST: ${{ matrix.host }}
-          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
-        run: |
-          args=(--host "$HOST")
-          if [ "$HOST" = windows ]; then args+=(--msys2 "$MSYS2_LOCATION"); fi
-          python apps/esp32/simulator/prepare.py crosspoint-upstream simulator-upstream "${args[@]}"
-      - name: Install PlatformIO
-        run: python -m pip install https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
-      - name: Build native A4 firmware
-        working-directory: crosspoint-upstream
-        run: pio run -e simulator_eego_a4 -j2
-      - name: Exercise A4 touch and saved progress on Linux
-        if: matrix.host == 'linux'
-        run: |
-          xvfb-run -a python apps/esp32/simulator/smoke.py crosspoint-upstream/.pio/build/simulator_eego_a4/program simulator-qa
-      - name: Test Windows runtime dependency collection
-        run: python apps/esp32/simulator/test_package.py
-      - name: Package native executable
-        env:
-          HOST: ${{ matrix.host }}
-          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
-        run: |
-          args=(--host "$HOST")
-          if [ "$HOST" = windows ]; then args+=(--msys2 "$MSYS2_LOCATION"); fi
-          python apps/esp32/simulator/package.py crosspoint-upstream simulator-upstream simulator-dist "${args[@]}"
-      - name: Verify the shipped Windows ZIP without MSYS2 on PATH
-        if: matrix.host == 'windows'
-        run: python apps/esp32/simulator/verify_windows_package.py simulator-dist simulator-qa
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: a4-simulator-${{ matrix.host }}-x64
-          path: simulator-dist/
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: a4-simulator-qa-${{ matrix.host }}
-          path: simulator-qa/
-          if-no-files-found: warn
-          retention-days: 14
   publish:
-    needs: [build, simulator]
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    needs: build
+    if: github.repository == 'DitisKees/KoboLogicPuzzles' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'publish'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -213,7 +110,7 @@ jobs:
         with:
           name: esp32-eego-a4
           path: esp32-dist
-      - name: Publish public experimental firmware (leave OTA unchanged)
+      - name: Publish verified firmware if this version is new
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -222,19 +119,33 @@ jobs:
           tag="esp32-v$version"
           python3 apps/esp32/release_verify.py --version "$version" --candidate esp32-dist
           (cd esp32-dist && sha256sum -c SHA256SUMS)
-          # Never replace an already published version's firmware.
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "Version already released; increment VERSION first"
-            exit 1
+          # As with the KOReader release workflow, distinguish missing releases
+          # from API failures and never overwrite versioned release assets.
+          release="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else \"published\" end")"
+          existing_tag="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")"
+          if [[ -n "$existing_tag" ]]; then
+            tagged_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha')"
+            if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::$tag already points to a different commit."
+              exit 1
+            fi
           fi
+          case "$release" in
+            published) echo "$tag is already published."; exit 0 ;;
+            "") ;;
+            *) echo "::error::A draft or conflicting release already uses $tag."; exit 1 ;;
+          esac
           gh release create "$tag" --target "$GITHUB_SHA" --latest=false --prerelease \
             --title "EEGOREAD A4 experimental firmware $version" \
-            --notes "Experimental KoboLogicPuzzles extension of CrossPoint for EEGOREAD A4. Install the standalone .bin with Settings > General > SD firmware update on an existing installation, or use the USB zip for the initial installation. Publishing does not activate the OTA channel." \
+            --notes "Experimental KoboLogicPuzzles extension of CrossPoint for EEGOREAD A4. Install the standalone .bin with Settings > General > SD firmware update on an existing installation, or use the USB zip for the initial installation. For a VERSION bump on main, the verified published binary is automatically offered through OTA." \
             esp32-dist/kobologicpuzzles-*-eego_a4.bin esp32-dist/kobologicpuzzles-*-eego_a4-usb.zip \
             esp32-dist/manifest-eego_a4.txt esp32-dist/SHA256SUMS esp32-dist/LICENSE
 
   activate:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'activate' && github.ref == 'refs/heads/main'
+    needs: publish
+    if: ${{ always() && !cancelled() && github.repository == 'DitisKees/KoboLogicPuzzles' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' && needs.publish.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'activate')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -255,10 +166,13 @@ jobs:
           test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false
           mkdir -p candidate
           gh release download "$tag" -p "kobologicpuzzles-$version-eego_a4.bin" -p manifest-eego_a4.txt -D candidate
-          # Never rebuild on activation: promote the exact bytes that were SD-tested.
+          # Never rebuild on activation: promote the exact published bytes.
           args=(--version "$version" --candidate candidate)
           exists=false
-          if gh release view esp32-ota > /dev/null 2>&1; then
+          feed="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == "esp32-ota") | if .draft then "draft" else "published" end')"
+          if [ "$feed" = draft ]; then echo "::error::The OTA channel is a draft"; exit 1; fi
+          if [ "$feed" = published ]; then
             exists=true
             mkdir -p current-feed
             gh release download esp32-ota -p manifest-eego_a4.txt -D current-feed

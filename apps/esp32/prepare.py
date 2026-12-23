@@ -35,33 +35,70 @@ def apply_overlay(root):
     replace(root,p,"      case HomeMenuItem::SETTINGS_MENU:","      case HomeMenuItem::LOGIC_PUZZLES:\n        activityManager.replaceActivity(std::make_unique<klp::LibraryActivity>(renderer, mappedInput));\n        break;\n      case HomeMenuItem::SETTINGS_MENU:")
     replace(root,p,'tr(STR_SETTINGS_TITLE)};','"Logic Puzzles", tr(STR_SETTINGS_TITLE)};')
     replace(root,p,"{Folder, Library, Transfer, Settings}","{Folder, Library, Transfer, Plugins, Settings}")
-    # The native QA harness discovers the actual menu hit target; no change to hardware input.
-    replace(root,p,"  GUI.drawButtonMenu(\n",'''#ifdef SIMULATOR
-  const int puzzleRow = static_cast<int>(menuItems.size()) - 2;
-  LOG_INF("KLP", "KLP_SIM_HOME list %d %d %d %d", pageWidth / 2,
-          metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset +
-              puzzleRow * (GUI.getMenuRowHeight(renderer) + metrics.menuSpacing) + GUI.getMenuRowHeight(renderer) / 2,
-          pageWidth, pageHeight);
-#endif
-  GUI.drawButtonMenu(\n''')
     p = "src/components/CoverGridHomeUi.h"
     replace(root,p,"std::array<freeink::ui::TabItem, 5>","std::array<freeink::ui::TabItem, 6>")
     p = "src/components/CoverGridHomeUi.cpp"
-    replace(root,p,"#include <I18n.h>","#include <I18n.h>\n#include <Logging.h>")
     replace(root,p,"TransferIcon, Settings2Icon","TransferIcon, nullptr, Settings2Icon")
     replace(root,p,"for (int i = 0; i < 5; ++i)","for (int i = 0; i < 6; ++i)")
     replace(root,p,"    const uint8_t* bitmap = icon == 2",'''    if (icon == 4) {
       const auto x = iconRect.x, y = iconRect.y, w = iconRect.width;
-#ifdef SIMULATOR
-      LOG_INF("KLP", "KLP_SIM_HOME grid %d %d %d %d", x+w/2, y+w/2,
-              self.renderer.getScreenWidth(), self.renderer.getScreenHeight());
-#endif
       self.renderer.drawRect(x+3,y+3,w-6,w-6);
       self.renderer.drawLine(x+w/2,y+3,x+w/2,y+w-4);
       self.renderer.drawLine(x+3,y+w/2,x+w-4,y+w/2);
       return true;
     }
     const uint8_t* bitmap = icon == 2''')
+    # The reader's flick/tap classifier deliberately filters small movements.
+    # Grid drawing needs the last physical contact sample even for short drags.
+    p = "freeink-sdk/libs/hardware/InputManager/include/InputManager.h"
+    replace(root,p,"  bool wasTouchReleased() const;",
+            "  bool wasTouchReleased() const;\n  bool wasTouchReleasedAt(float& sx, float& sy, float& ex, float& ey) const;")
+    p = "freeink-sdk/libs/hardware/InputManager/src/InputManager.cpp"
+    replace(root,p,"void InputManager::normalizeTouchPoint(", """bool InputManager::wasTouchReleasedAt(float& sx, float& sy, float& ex, float& ey) const {
+#if FREEINK_CAP_TOUCH
+  if (!touchReleasedEvent || touchSuppressed || touchMultiContactSequence ||
+      !touchDownPoint.valid || !touchUpPoint.valid) return false;
+  normalizeTouchPoint(touchDownPoint.x, touchDownPoint.y, sx, sy);
+  normalizeTouchPoint(touchUpPoint.x, touchUpPoint.y, ex, ey);
+  return true;
+#else
+  (void)sx; (void)sy; (void)ex; (void)ey;
+  return false;
+#endif
+}
+
+void InputManager::normalizeTouchPoint(""")
+    p = "lib/hal/HalGPIO.h"
+    replace(root,p,"  bool wasTouchReleased() const;",
+            "  bool wasTouchReleased() const;\n  bool wasTouchReleasedAt(float& sx, float& sy, float& ex, float& ey) const;")
+    p = "lib/hal/HalGPIO.cpp"
+    replace(root,p,"bool HalGPIO::isTouchTapCandidate(", """bool HalGPIO::wasTouchReleasedAt(float& sx, float& sy, float& ex, float& ey) const {
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
+  if (tapPhase != 0) {
+    if (tapPhase != 2) return false;
+    sx = ex = tapNx;
+    sy = ey = tapNy;
+    return true;
+  }
+#endif
+  return inputMgr.wasTouchReleasedAt(sx, sy, ex, ey);
+}
+
+bool HalGPIO::isTouchTapCandidate(""")
+    p = "src/MappedInputManager.h"
+    replace(root,p,"  bool wasScreenTouchReleased() const;",
+            "  bool wasScreenTouchReleased() const;\n  bool wasScreenTouchReleasedAt(int& sx, int& sy, int& ex, int& ey) const;")
+    p = "src/MappedInputManager.cpp"
+    replace(root,p,"bool MappedInputManager::wasScreenTouchReleased() const { return gpio.wasTouchReleased(); }",
+            """bool MappedInputManager::wasScreenTouchReleased() const { return gpio.wasTouchReleased(); }
+
+bool MappedInputManager::wasScreenTouchReleasedAt(int& sx, int& sy, int& ex, int& ey) const {
+  float nxs, nys, nxe, nye;
+  if (!gpio.wasTouchReleasedAt(nxs, nys, nxe, nye)) return false;
+  renderer.tapToLogical(nxs, nys, sx, sy);
+  renderer.tapToLogical(nxe, nye, ex, ey);
+  return true;
+}""")
     p = "src/activities/settings/OtaUpdateActivity.cpp"
     replace(root,p,'#include "fontIds.h"','#include "fontIds.h"\n#include "klp/Version.h"')
     replace(root,p,"+ CROSSPOINT_VERSION).c_str()","+ klp::firmwareVersion).c_str()")

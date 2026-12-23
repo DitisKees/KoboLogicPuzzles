@@ -2,11 +2,11 @@
 
 KoboLogicPuzzles for the ESP32-S3 EEGOREAD A4 is a reading-first extension of
 CrossPoint Reader, pinned in [upstream.json](upstream.json) together with its
-SDK submodules and desktop simulator.
+SDK submodules.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 still available through **Play demo: Heart**, without a server or Wi-Fi.
 
@@ -27,8 +27,7 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    roots; remove the file to restore the defaults. Invalid or unreadable
    overrides fail closed. HTTPS requires a reliable clock (Wi-Fi time sync
    is attempted if needed), validates the certificate chain and hostname,
-   and refuses redirects. The native simulator uses host curl and its
-   trust store instead. Never configure a public HTTP server.
+   and refuses redirects. Never configure a public HTTP server.
 3. **Browse** lists five catalog puzzles at a time. Switch between Fill-a-Pix,
    Nonogram, Hashi, Slitherlink, Galaxies, Link-a-Pix, Nurikabe, Tapa, Heyawake, Tents, Battleships, Akari, Masyu, Yajilin, Shikaku, Fillomino and Shakashaka. Tap the catalog heading to select a game directly. Tapa, Heyawake, Masyu, Yajilin and Fillomino follow the server’s 2–12 dimension range; Fillomino is additionally limited to 61 cells by the server’s numeric encoding; the other games support catalog dimensions up to 50×50
    on the A4. Tap the order control for newest first, oldest first, random,
@@ -93,9 +92,7 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
 
 The settings are stored on the SD card (`server.json`, including the
 optional token in plaintext). Treat the SD card and its backups as
-credentials. The simulator can also be preconfigured by writing
-`fs_/.crosspoint/klp/server.json` with
-`{"version":1,"origin":"http://192.168.1.4:8080","token":""}`.
+credentials.
 A current API v2 server is required; no server or KOReader update is
 needed for this firmware release. Filters and queue targets are in
 `preferences.json` beside `server.json`. Earlier records and preferences are readable without migration; the new game filters default to Any and a disabled queue. For older translated titles whose original title was
@@ -115,7 +112,9 @@ is removed. All toolbar buttons remain at least 44 pixels high.
 
 - **Fill / Cross / Clear / Cycle**: identical mark modes to the KOReader
   board; tap a cell or drag along a row or column. Repeating a fill/cross
-  clears the starting mark; the whole drag is one undoable move.
+  clears the starting mark; the whole drag is one undoable move. The grid
+  refreshes when the finger is released so touch polling is not interrupted
+  by an in-flight e-ink repaint.
 - **Tools → Game settings → Auto fill trivial lines** (Nonogram)
   offers **Off** (default), **At puzzle start** (new or restarted puzzle),
   and **After every move** (also at the start and after each committed
@@ -366,89 +365,13 @@ The preparation script is intentionally fail-closed when the upstream revision
 or patch contexts differ. Upgrades to CrossPoint require a reviewed pin/overlay
 update, not an automatic merge of upstream source.
 
-## Test without an EEGOREAD A4
+## Test and validate
 
-The **ESP32 A4 firmware** workflow also builds the same reader and puzzle
-overlay as a native desktop application using the CrossPoint Simulator
-pinned in the same upstream lock. No physical device or
-firmware flashing is involved.
-
-From PR or manually dispatched workflow runs, download one of these artifacts:
-
-| Artifact | Target | Launch |
-| --- | --- | --- |
-| `a4-simulator-linux-x64` | Ubuntu 24.04-compatible 64-bit Linux | Extract the tar.gz, install `libsdl2-2.0-0 libssl3t64 curl`, run `./start-a4.sh` |
-| `a4-simulator-windows-x64` | Windows 10/11 x64 | Extract the zip and open `Start-A4.cmd` (includes SDL2/SDL3 and other runtime DLLs) |
-| `a4-simulator-qa-linux` / `a4-simulator-qa-windows` | QA evidence | BMP screenshots and logs from automated gameplay |
-
-Extract the complete archive to a writable folder; on Windows, do not run the
-EXE from inside the ZIP or copy it without the accompanying DLLs. No MSYS2
-installation is needed to run the Windows package. Place unprotected EPUBs
-in the included `fs_/books/` directory. That folder and the rest of `fs_`
-act as the virtual SD card, including puzzle progress and reading settings.
-Keep a backup, and copy the folder to a new simulator build to retain your
-progress. Click Logic Puzzles in the list home, or the grid-shaped icon in
-the cover-grid home. Use mouse clicks and drags as touch input; Up/Down,
-P, H and S model the page buttons, power, screen key, and sleep.
-
-The simulator runs on the desktop's network through CrossPoint's host HTTP
-shims (host `curl`); both native and device clients use the same API.
-The demo remains local; downloaded puzzles use the existing server API.
-The host simulator cannot validate
-ESP32 memory use, panel ghosting/waveforms, battery consumption or actual OTA
-partition writes. OTA is stubbed by upstream and never flashes the host.
-The native build deliberately omits the physical VCOM panel calibration
-setting; the real A4 retains it. Partial refresh uses the simulator's full
-framebuffer redraw, rather than a physical panel-power transition.
-The native preparation also aligns the simulator's A4 display insets, tab bar
-and scale with the pinned hardware SDK; the original host profile's positional
-initializer placed the grid home tabs outside the display. On Windows, reading
-session timestamps use the CRT's thread-safe time conversion functions.
-
-### Build the simulator from source
-
-Prepare the pinned firmware checkout as above, and then from the repository root:
-
-```sh
-git clone https://github.com/crosspoint-reader/crosspoint-simulator.git simulator-upstream
-SIM_PIN=$(python3 -c 'import json; print(json.load(open("apps/esp32/upstream.json"))["simulator"]["commit"])')
-git -C simulator-upstream checkout "$SIM_PIN"
-# Linux/WSL:
-sudo apt install libsdl2-dev libssl-dev curl
-python apps/esp32/simulator/prepare.py crosspoint-upstream simulator-upstream --host linux
-cd crosspoint-upstream
-pio run -e simulator_eego_a4 -t run_simulator
-```
-
-On Windows use UCRT64 MSYS2 GCC, sdl2-compat, SDL3, OpenSSL and pkgconf as configured in
-CI, put the UCRT64 bin directory first in PATH, set PYTHONUTF8=1 and run the
-preparation command with `--host windows --msys2 C:/msys64` (adjust for the
-actual MSYS2 installation). Use the same pinned PlatformIO core as the
-firmware. A second target `simulator_eego_a4_no_frontlight` models the
-lightless A4 variant. The simulator config is generated from the pinned host
-sample; preparation refuses to replace an unrelated platformio.local.ini.
-
-On Windows, CI extracts the final distributable ZIP into a fresh directory,
-launches Start-A4.cmd and runs the same gameplay smoke tests against the
-packaged executable with PATH restricted to Windows system directories. This
-prevents build-machine SDL3 or other MSYS2 dependencies from masking missing
-DLLs in the actual artifact.
-
-CI drives the native app through real scripted taps, long presses and swipes
-rather than replacing the UI with a mock. It tests both Lyra list and cover-grid
-homes, marking, clearing, undo/redo and saved progress. The extended list-mode
-sequence also checks cycle, drag-as-one-move, error location, clue inspection,
-checkpoint restore, confirmed restart, zoom, panning, overview navigation, and
-restored viewport. A loopback API fixture also exercises actual catalog requests, rectangular board downloads, offline saves, failed uploads, revision conflicts and explicit server-copy resolution. Phase 4 also exercises persisted filters, source selection, Nonogram gameplay, a streamed mixed-game progress index, conditional metadata refresh, queue refill, unchanged sync, and restore of missing started progress. A dense 30 × 30 offline Nonogram additionally tests automatic fitting, individual fulfilled clues and undo, clue inspection, zoom/pan, the Tools menu and saved progress. A mixed 35 × 50 Nonogram captures one- and two-digit clues at three zoom levels, including a fulfilled run and its clue dialog. A Hashi loopback scenario checks filters, bridge pulls and uploads, tap/drag, undo, exclusions, group highlighting, zoom, queue refill and restoration. A Slitherlink loopback scenario checks irregular-grid edge selection, fulfilled clues, trace, overview, filters, sync, metadata refresh, queue and restoration. A Galaxies loopback scenario covers the persisted picture variant, blocked center walls, region completion, open edges, swipe/undo, picture overview, metadata, progress upload, offline queue and restore. A Link-a-Pix loopback scenario covers two partial paths, joining and backtracking, white marking, swipe, picture overview, metadata, sync, queue and restoration. Nurikabe, Tapa and Heyawake scenarios check locked clues, completion, filters, undo/redo, progress uploads, queue refill and restoration (excluding blank progress). Tents, Battleships and Akari scenarios include fixed objects, missing totals, completion, filters, overview, undo/redo, progress uploads, queue refill and restoration. Masyu and Yajilin scenarios check cell-edge drawing, trace, locked arrows, shading, completion, filters, overview, undo/redo, native-mask uploads, queue refill and restoration. Shikaku and Fillomino scenarios verify rectangle overlap protection, drawing, locked givens, number selection, pick, completion, filters, overview, undo/redo, native progress, queue refill and restoration (including blank rectangles or given-only marks). Shakashaka tests cover direct game selection, fixed clues, triangle orientation, completion, undo/redo, translated title caching, overview, native-mark sync, queue, restoration and filtered Continue. Each test has its own virtual SD card; logs and screenshots
-are retained even on failure. Run locally after building (under Xvfb on
-headless Linux):
-
-```sh
-python apps/esp32/simulator/smoke.py crosspoint-upstream/.pio/build/simulator_eego_a4/program simulator-qa
-```
-
-Use `program.exe` on Windows. The desktop builds are Actions artifacts,
-independent of the manual OTA activation gate.
+The firmware workflow runs host-side C++ and Python tests, builds the physical
+A4 firmware and verifies its size against the OTA partition. Desktop simulator
+builds are no longer maintained. Test touch handling, screen refreshes, SD
+persistence, networking, battery behavior and OTA on a real EEGOREAD A4.
+PR builds supply USB and SD installation artifacts for hardware testing.
 
 ## Installation and updates
 
@@ -491,24 +414,28 @@ features retain their upstream behavior. The
 existing CrossPoint ESP image validation still runs before selecting the boot
 partition. HTTPS and the repository's release permissions are the trust
 boundary; this is not independently signed firmware. Automatic recovery from
-a boot-time crash is not guaranteed. Hardware validation and USB recovery are
-required before activating a release for OTA.
+a boot-time crash is not guaranteed. Validate PR builds on physical hardware before merging a version bump; keep USB recovery available.
 
-For maintainers, dispatch **ESP32 A4 firmware** from main with one of three
-modes. Increase VERSION for each new firmware release:
+For maintainers, increase `apps/esp32/VERSION` for each firmware release.
+Merging that change into main automatically runs the tests, builds and
+packages the A4 firmware, publishes `esp32-vX.Y.Z` as a public experimental
+prerelease, verifies the exact published binary and advances the `esp32-ota`
+channel. A failed build or verification never advances OTA. The published
+versioned assets are not overwritten; previously active versions cannot be
+replaced or activated as downgrades. The user still confirms installation
+on the device.
 
-- **build** (default): build the firmware and simulators; retain Actions
-  artifacts without creating a GitHub Release.
-- **publish**: require successful firmware and simulator checks, then publish
-  a public experimental prerelease `esp32-vX.Y.Z` containing the standalone
-  SD/OTA .bin, USB zip, versioned manifest, SHA256SUMS and licenses. This
-  does not alter the OTA channel. Test the release on physical hardware.
-- **activate**: after verifying that exact published .bin on a real device,
-  select the version (`ota_version`, defaults to the current VERSION).
-  No firmware rebuild is performed. The job downloads and verifies the
-  published manifest and binary, rejects wrong board/version/length/digest
-  and rollbacks, then advances the public `esp32-ota` manifest. Repeating
-  activation for the same unchanged manifest is a no-op.
+The **ESP32 A4 firmware** workflow also retains three manual modes:
+
+- **build** (default): test and build the firmware; retain Actions artifacts
+  without creating a GitHub Release.
+- **publish** (main only): publish the verified versioned release with the
+  standalone SD/OTA .bin, USB zip, manifest, SHA256SUMS and licenses, leaving
+  the OTA channel unchanged.
+- **activate** (main only): select a previously published version
+  (`ota_version`, defaults to the current VERSION). Verify and advance its
+  published manifest without rebuilding. Repeating activation for the
+  same unchanged manifest is a no-op.
 
 No ESP32 release is marked latest, and PR builds never publish firmware.
 CI checks firmware size against the A4 0x640000 OTA partition and packages the
@@ -525,14 +452,14 @@ hostname checks remain enabled for puzzle server and OTA requests.
 The **ESP32 CrossPoint upstream monitor** checks for newer stable CrossPoint
 releases daily. It can also be dispatched manually with an explicit published
 release tag (for example an A4 beta). It proposes forward-only changes to
-the CrossPoint and simulator revisions in `upstream.json` and bumps the
+the CrossPoint revision in `upstream.json` and bumps the
 firmware patch version. SDK revisions follow CrossPoint's pinned submodules.
 Only one automated upgrade PR is open at a time; it does not overwrite
 manual compatibility fixes or recreate deliberately closed candidates.
 The firmware workflow is dispatched with publishing disabled, building the
-A4 and both desktop simulators and exercising their smoke tests.
-Review the PR and fix any changed overlay contexts before merging. Physical
-testing and a separate explicit OTA activation dispatch remain required.
+A4 and running host tests. Review the PR, fix any changed overlay contexts
+and test on real hardware before merging. The reviewed version bump on main
+triggers automatic publication and OTA availability.
 
 If GitHub blocks automated PR creation, enable **Settings → Actions →
 General → Allow GitHub Actions to create and approve pull requests** in the

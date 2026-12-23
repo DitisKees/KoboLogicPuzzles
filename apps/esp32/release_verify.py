@@ -1,4 +1,4 @@
-"""Validate the exact published A4 binary before explicitly advancing OTA."""
+"""Validate the exact published A4 binary before advancing OTA."""
 import argparse
 import hashlib
 from pathlib import Path

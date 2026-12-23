@@ -9,7 +9,6 @@ from pathlib import Path
 from upstream_pins import HERE, LOCK, load_pins
 
 CROSSPOINT = "crosspoint-reader/crosspoint-reader"
-SIMULATOR = "crosspoint-reader/crosspoint-simulator"
 
 def api(path):
     req = urllib.request.Request("https://api.github.com/" + path, headers={
@@ -56,15 +55,8 @@ def propose(pins, get=api, tag=None):
     candidate = tag_commit(CROSSPOINT, tag, get)
     if direction(CROSSPOINT, pins["crosspoint"]["commit"], candidate, get) != "ahead":
         return None
-    # Update the simulator candidate only when proposing an upstream release.
-    # Real hardware SDK is inherited via CrossPoint's pinned recursive submodules.
-    branch = get(f"repos/{SIMULATOR}")["default_branch"]
-    sim = get(f"repos/{SIMULATOR}/commits/{urllib.parse.quote(branch, safe='')}")["sha"]
-    if not re.fullmatch(r"[a-f0-9]{40}", sim):
-        raise ValueError("Unexpected simulator commit")
-    if direction(SIMULATOR, pins["simulator"]["commit"], sim, get) != "ahead":
-        sim = pins["simulator"]["commit"]
-    return {"crosspoint": {"release": tag, "commit": candidate}, "simulator": {"commit": sim}}
+    # The hardware SDK comes from CrossPoint's pinned recursive submodules.
+    return {"crosspoint": {"release": tag, "commit": candidate}}
 
 def next_version(current):
     if not re.fullmatch(r"(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}", current):
