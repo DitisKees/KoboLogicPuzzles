@@ -7,6 +7,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "fontIds.h"
+#include "util/TaskWatchdog.h"
 #include <Util.h>
 #include <charconv>
 
