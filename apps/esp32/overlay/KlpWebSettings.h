@@ -3,6 +3,6 @@
 #include "WebSession.h"
 
 namespace klp {
-void webSettingsPage(WebServer& server);
+void webSettingsPage(WebServer& server,const WebSession& session);
 void webSettingsApi(WebServer& server,const WebSession& session,bool save);
 }

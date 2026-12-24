@@ -39,7 +39,7 @@ function Sync.findBackup(request, id, extraCollections)
 end
 
 function Sync.restore(store, request, extraCollections, retry)
-    local supportedGames = table.concat(Puzzle.games, ",") .. (extraCollections and ":collections" or "")
+    local supportedGames = table.concat(Puzzle.visibleGames(store.settings), ",") .. (extraCollections and ":collections" or "")
     if not retry and store.settings.restoredV2Server == store.settings.server
         and store.settings.restoredV2Games == supportedGames then return 0 end
     local saved, err = requestBackups(request, extraCollections)
@@ -63,7 +63,7 @@ function Sync.restore(store, request, extraCollections, retry)
     local restored, latest = 0, store.settings.lastBackup
     for _, entry in ipairs(records) do
         local previous = store.records[entry.puzzle.id]
-        if previous or not store:removedOutsideFilter(entry.puzzle, entry.puzzle.progressKey) then
+        if previous or (not Puzzle.gameHidden(store.settings, Puzzle.game(entry.puzzle.id)) and not store:removedOutsideFilter(entry.puzzle, entry.puzzle.progressKey)) then
             local ok, restoreError = store:restore(entry.puzzle, entry.progress)
             if not ok then return nil, restoreError end
             if not previous or not previous.marks then restored = restored + 1 end
@@ -204,7 +204,7 @@ local function pullProgress(store, request, result)
     local missing = {}
     for _, entry in ipairs(reply.boards) do
         local id = Puzzle.localId(entry.puzzleId)
-        if id and not store.records[id] and not present[entry.progressKey] then
+        if id and not Puzzle.gameHidden(store.settings, Puzzle.game(id)) and not store.records[id] and not present[entry.progressKey] then
             missing[#missing + 1] = id
         end
     end
@@ -406,7 +406,7 @@ function Sync.run(store, request, games, metadataSession)
 
     local queueError
     for _, game in ipairs(Puzzle.games) do
-        if games[game] then
+        if games[game] and not Puzzle.gameHidden(store.settings, game) then
             local _, err = topUp(store, request, game, result, games, metadataSession)
             if err and not queueError then queueError = err end
         end
@@ -496,7 +496,7 @@ function Sync.refreshMetadata(store, request, records, session)
     local ids, seen = {}, {}
     for _, record in ipairs(records) do
         local id = record.puzzle.id
-        if not session.checked[id] and not seen[id] then
+        if not record.completed and not session.checked[id] and not seen[id] then
             ids[#ids + 1], seen[id] = id, true
         end
     end

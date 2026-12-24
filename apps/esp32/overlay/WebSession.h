@@ -4,10 +4,13 @@ namespace klp {
 class WebSession {
  public:
   void begin();
-  void stop(){secret.clear();}
-  const std::string& password()const{return secret;}
-  bool authorize(const std::string& supplied)const;
+  void stop(){active=false;}
+  bool enabled()const;
+  bool allowsHost(const std::string& host)const;
+  bool authorize(const std::string& host,const std::string& request)const {
+    return allowsHost(host) && request=="1";
+  }
  private:
-  std::string secret;
+  bool active=false;
 };
 }

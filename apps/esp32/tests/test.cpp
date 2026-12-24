@@ -8,6 +8,7 @@
 
 #include "../overlay/PuzzleUi.h"
 #include "../overlay/FtpPaths.h"
+#include "../overlay/HashiSwipe.h"
 #include "../overlay/LoopView.h"
 #include "../overlay/GalaxiesView.h"
 
@@ -23,6 +24,27 @@ void testHashiSwipeAndFtpPaths() {
   assert(hashiReleaseMoves(motion,{180,100},false,false,false));
   motion.move({120,100});
   assert(hashiReleaseMoves(motion,{101,100},true,false,false));
+  HashiGraph graph;
+  assert(graph.build(7,3,"2..2..1.............."));
+  GridView swipeView{{0,0,140,60},20,7,3,0,0};
+  const auto point=[&](Cell c){return swipeView.cellRect(c).center();};
+  const auto a=point({0,0}),b=point({3,0}),c=point({6,0});
+  assert(hashiSwipeEdge(graph,swipeView,a,b)==graph.edgeBetween(0,1));
+  assert(hashiSwipeEdge(graph,swipeView,b,a)==graph.edgeBetween(0,1));
+  assert(hashiSwipeEdge(graph,swipeView,a,{b.x-14,b.y+2})==graph.edgeBetween(0,1));
+  assert(hashiSwipeEdge(graph,swipeView,a,{a.x+16,a.y})==graph.edgeBetween(0,1));
+  assert(hashiSwipeEdge(graph,swipeView,a,a)==-1);
+  assert(hashiSwipeEdge(graph,swipeView,a,c)==-1);
+  assert(hashiSwipeEdge(graph,swipeView,a,{b.x,b.y+30})==-1);
+  Preferences prefs;
+  assert(prefs.setHidden("hashi",true)&&prefs.hidden("hashi")&&prefs.hiddenId("hashi-local-example"));
+  assert(!prefs.hidden("nonogram")&&!prefs.hiddenId("nonogram-webpbn-1"));
+  for(auto type:games)if(std::string(type)!="nonogram")assert(prefs.setHidden(type,true));
+  assert(!prefs.setHidden("nonogram",true)&&prefs.firstVisible()=="nonogram");
+  assert(ratingOptions("slitherlink",false).size()==loopTilings.size());
+  for(const auto& option:ratingOptions("slitherlink",false))assert(validLoopTiling(option.first));
+  assert(namedSelection("square,honeycomb",ratingOptions("slitherlink",false))=="Squares, Honeycomb");
+  assert(namedSelection("unknown-id",ratingOptions("slitherlink",false))=="1 selected");
   assert(ftpName("Book title.epub"));
   assert(!ftpName("../Book.epub"));
   assert(!ftpName("CROSSP~1"));

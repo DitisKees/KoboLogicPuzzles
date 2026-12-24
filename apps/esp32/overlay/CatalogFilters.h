@@ -95,6 +95,39 @@ inline bool normalizeGameFilter(const std::string& game,FilterField field,std::s
   }
   return true;
 }
+inline const std::vector<std::pair<std::string,std::string>>& ratingOptions(std::string_view game,bool difficulty) {
+  static const std::vector<std::pair<std::string,std::string>> difficulties={{"easy","Easy"},{"medium","Medium"},{"hard","Hard"},{"expert","Expert"}};
+  static const std::vector<std::pair<std::string,std::string>> hashi={{"basic_logic","Basic logic"},{"advanced_logic","Advanced logic"},{"bounded_lookahead","Bounded lookahead"},{"requires_search","Requires search"},{"unknown","Unknown"}};
+  static const std::vector<std::pair<std::string,std::string>> nonogram={{"1","Trivial"},{"2","Line logic"},{"3","Moderate lookahead"},{"4","Deep lookahead"},{"5","Some guessing"},{"6","Much guessing"}};
+  static const std::vector<std::pair<std::string,std::string>> loopDifficulty={{"easy","Easy"},{"normal","Normal"},{"tricky","Tricky"},{"hard","Hard"}};
+  static const std::vector<std::pair<std::string,std::string>> tilings={
+    {"square","Squares"},{"triangular","Triangles"},{"honeycomb","Honeycomb"},{"snub-square","Snub-Square"},
+    {"cairo","Cairo pentagons"},{"great-hexagonal","Great-Hexagonal"},{"octagonal","Octagons and squares"},
+    {"kites","Kites"},{"floret","Floret"},{"dodecagonal","Dodecagonal"},{"great-dodecagonal","Great-Dodecagonal"},
+    {"penrose-kite-dart","Penrose kites and darts"},{"penrose-rhombs","Penrose rhombs"},
+    {"great-great-dodecagonal","Great-Great-Dodecagonal"},{"kagome","Kagome (triangles and hexagons)"},
+    {"compass-dodecagonal","Compass-Dodecagonal"},{"hats","Hats"},{"spectres","Spectres"},{"altair","Altair"},
+    {"snowflake","Snowflake"},{"laves","Laves"},{"rhombille","Rhombille"},{"septistar","Septistar"}
+  };
+  if(game=="fill-a-pix" || (game=="nonogram"&&difficulty)) {static const std::vector<std::pair<std::string,std::string>> none;return none;}
+  if(game=="slitherlink") return difficulty?loopDifficulty:tilings;
+  if(game=="nurikabe"&&!difficulty) {static const std::vector<std::pair<std::string,std::string>> logic(hashi.begin(),hashi.end()-1);return logic;}
+  return difficulty?difficulties:(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game))?hashi:nonogram;
+}
+inline bool selectedOption(const std::string& list,const std::string& id) {
+  return (","+list+",").find(","+id+",")!=std::string::npos;
+}
+inline std::string namedSelection(const std::string& list,const std::vector<std::pair<std::string,std::string>>& options) {
+  if(list.empty())return "Any";
+  std::string result;size_t matched=0;
+  for(const auto& option:options)if(selectedOption(list,option.first)){
+    if(!result.empty())result+=", ";
+    result+=option.second;++matched;
+  }
+  const size_t count=1+std::count(list.begin(),list.end(),',');
+  if(matched!=count)return std::to_string(count)+" selected";
+  return result;
+}
 struct CatalogFilters {
   std::array<std::string,5> values{};
   std::string order="newest";
@@ -125,6 +158,24 @@ inline bool validTitleLanguage(std::string_view code) {
 struct Preferences {
   CatalogFilters fill,nonogram,hashi,slitherlink,galaxies,linkapix,nurikabe,tapa,heyawake,tents,battleships,akari,masyu,yajilin,shikaku,fillomino,shakashaka;
   bool hideSolved=false;
+  std::array<bool,games.size()> hiddenGames{};
+  bool hidden(std::string_view game)const {
+    for(size_t i=0;i<games.size();++i)if(game==games[i])return hiddenGames[i];
+    return false;
+  }
+  bool hiddenId(std::string_view id)const {
+    for(size_t i=0;i<games.size();++i)if(hiddenGames[i]&&id.substr(0,std::char_traits<char>::length(games[i])+1)==std::string(games[i])+"-")return true;
+    return false;
+  }
+  bool visibilityValid()const {return std::find(hiddenGames.begin(),hiddenGames.end(),false)!=hiddenGames.end();}
+  bool setHidden(std::string_view game,bool value){
+    for(size_t i=0;i<games.size();++i)if(game==games[i]){
+      const bool previous=hiddenGames[i];hiddenGames[i]=value;
+      if(!visibilityValid()){hiddenGames[i]=previous;return false;}return true;
+    }
+    return false;
+  }
+  std::string firstVisible()const {for(auto game:games)if(!hidden(game))return game;return games[0];}
   std::string titleLanguage="en";
   std::string lastPlayed;
   CatalogFilters& forGame(const std::string& game) {return game=="shakashaka"?shakashaka:game=="shikaku"?shikaku:game=="fillomino"?fillomino:game=="masyu"?masyu:game=="yajilin"?yajilin:game=="tents"?tents:game=="battleships"?battleships:game=="akari"?akari:game=="nurikabe"?nurikabe:game=="tapa"?tapa:game=="heyawake"?heyawake:game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}

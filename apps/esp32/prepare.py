@@ -99,6 +99,19 @@ bool MappedInputManager::wasScreenTouchReleasedAt(int& sx, int& sy, int& ex, int
   renderer.tapToLogical(nxe, nye, ex, ey);
   return true;
 }""")
+    # Native reading sync must validate the server, just like KLP and OTA.
+    p = "lib/KOReaderSync/KOReaderSyncClient.cpp"
+    replace(root,p,'#include <SecureHttpClient.h>','#include <SecureHttpClient.h>\n#include "../../src/klp/ReadingSyncTls.h"')
+    file = root / p
+    source = file.read_text()
+    old = "  http.setInsecure();"
+    if source.count(old) != 4:
+        raise RuntimeError("Unexpected native reading sync TLS call sites")
+    file.write_text(source.replace(old, "  if (!klp::secureReadingSync(http, url)) return NETWORK_ERROR;"))
+    p = "src/sync/SyncRequest.cpp"
+    replace(root,p,'#include "SyncRequest.h"','#include "SyncRequest.h"\n#include "../klp/ReadingSyncTls.h"')
+    replace(root,p,"  if (http) http->setInsecure();","")
+    replace(root,p,"  if (!http->begin(url)) {","  if (!klp::secureReadingSync(*http, url) || !http->begin(url)) {")
     # Extend the activity-owned CrossPoint web server, rather than starting
     # another persistent background service. Protect the entire KLP store
     # from generic web, WebDAV and plugin file access (including FAT aliases).
@@ -107,17 +120,17 @@ bool MappedInputManager::wasScreenTouchReleasedAt(int& sx, int& sy, int& ex, int
     p = "src/network/CrossPointWebServer.h"
     replace(root,p,"#include <WebSocketsServer.h>",'#include <WebSocketsServer.h>\n#include "klp/WebSession.h"')
     replace(root,p,"  bool isRunning() const { return running; }","""  bool isRunning() const { return running; }
-  const std::string& transferPassword() const { return klpTransfer.password(); }
+  bool puzzleSettingsEnabled() const { return klpTransfer.enabled(); }
 """)
     replace(root,p,"  bool running = false;","  klp::WebSession klpTransfer;\n  bool running = false;")
     p = "src/network/CrossPointWebServer.cpp"
     replace(root,p,'#include "ProtectedPaths.h"','#include "ProtectedPaths.h"\n#include "klp/KlpWebSettings.h"')
-    replace(root,p,'        {"/settings", HTTP_GET,', '''        {"/klp", HTTP_GET, [](S& s) { klp::webSettingsPage(*s.server); }, nullptr},
+    replace(root,p,'        {"/settings", HTTP_GET,', '''        {"/klp", HTTP_GET, [](S& s) { klp::webSettingsPage(*s.server, s.klpTransfer); }, nullptr},
         {"/api/klp", HTTP_GET, [](S& s) { klp::webSettingsApi(*s.server, s.klpTransfer, false); }, nullptr},
         {"/api/klp", HTTP_POST, [](S& s) { klp::webSettingsApi(*s.server, s.klpTransfer, true); }, nullptr},
         {"/settings", HTTP_GET,''')
     replace(root,p,'                                    "Lock-Token", "Timeout",     "If-None-Match", "Host"};\n  server->collectHeaders(collectedHeaders, 8);',
-            '                                    "Lock-Token", "Timeout",     "If-None-Match", "Host", "X-KLP-Password"};\n  server->collectHeaders(collectedHeaders, 9);')
+            '                                    "Lock-Token", "Timeout",     "If-None-Match", "Host", "X-KLP-Request"};\n  server->collectHeaders(collectedHeaders, 9);')
     replace(root,p,"  server->begin();","  server->begin();\n  klpTransfer.begin();")
     replace(root,p,"  running = false;  // Set this FIRST to prevent handleClient from using server",
             "  running = false;  // Set this FIRST to prevent handleClient from using server\n  klpTransfer.stop();")
@@ -162,11 +175,10 @@ bool MappedInputManager::wasScreenTouchReleasedAt(int& sx, int& sy, int& ex, int
         std::move(transferActivity),""")
     replace(root,p,'  const auto labels = mappedInput.mapLabels(tr(STR_EXIT), "", "", "");','''  if (webServer) {
     const int bottom = renderer.getScreenHeight();
-    if (webServer->transferPassword().empty()) {
+    if (!webServer->puzzleSettingsEnabled()) {
       renderer.drawCenteredText(SMALL_FONT_ID, bottom - 78, "Puzzle settings require trusted Wi-Fi.", true);
     } else {
-      const std::string password = "Settings password: " + webServer->transferPassword();
-      renderer.drawCenteredText(SMALL_FONT_ID, bottom - 78, password.c_str(), true);
+      renderer.drawCenteredText(SMALL_FONT_ID, bottom - 78, "Puzzle settings: no password.", true);
       renderer.drawCenteredText(SMALL_FONT_ID, bottom - 56, "Trusted network only; HTTP is not encrypted.", true);
     }
   }

@@ -851,6 +851,42 @@ local function testSync()
     assert(not Sync.refreshMetadata(store, function() return nil, "Not found", 404 end))
 end
 
+local function testVisibilityAndFinishedMetadata()
+    local root = home .. "/hidden-types"
+    local store = assert(Store.open(root))
+    assert(store:download(smallPuzzle(1)))
+    assert(store:download(smallPuzzle(2)))
+    local solved = Board:new(store.records[1].puzzle, "#x#x##")
+    assert(store:saveGame(solved, { row = 1, column = 1, zoom = 0 }, true))
+    assert(store.records[1].completed)
+    assert(store:updateSettings({ hiddenGames = { nonogram = true }, target = 2 }))
+    store = assert(Store.open(root))
+    assert(Puzzle.gameHidden(store.settings, "nonogram") and store.records[1].completed)
+    local all = {}
+    for _, game in ipairs(Puzzle.games) do all[game] = true end
+    assert(not store:updateSettings({ hiddenGames = all }))
+    local dirtyUploaded = false
+    local result, err = Sync.run(store, function(method, path, payload)
+        if path:match("^/restore") then return {} end
+        assert(method == "POST" and path == "/progress", "Hidden queue must not be refilled")
+        dirtyUploaded = true
+        assert(#payload.boards == 1 and payload.boards[1].completed)
+        return { savedCount = 1, backedUpAt = "2026-12-24T12:00:00Z" }
+    end, { nonogram = true })
+    assert(not err and result.added == 0 and dirtyUploaded)
+    assert(store.records[1].completed and not store.records[1].dirty)
+    local calls = 0
+    assert(Sync.refreshMetadata(store, function(method, path)
+        calls = calls + 1
+        assert(method == "GET" and path == "/puzzles/metadata?id=nonogram-webpbn-2")
+        return {}
+    end))
+    assert(calls == 1)
+    assert(Sync.refreshMetadata(store, function() error("Finished puzzle metadata requested") end, {store.records[1]}))
+    assert(store:updateSettings({ hiddenGames = {} }))
+    assert(not Puzzle.gameHidden(store.settings, "nonogram") and store.records[1].completed)
+end
+
 local function testMetadataUriLimit()
     local records, expected, saved = {}, {}, {}
     for i = 1, 230 do
@@ -3905,6 +3941,7 @@ assert(loadfile(arg[0]:match("^(.*[/\\])") .. "settings-recovery.lua"))(home)
 testSync()
 testMetadataUriLimit()
 testConditionalMetadata()
+testVisibilityAndFinishedMetadata()
 testVersionedSync()
 testConflictDialog()
 testHashiRules()

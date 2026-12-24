@@ -9,6 +9,7 @@
 #include <HalStorage.h>
 #include <SecureHttpClient.h>
 #include "network/WifiPowerSaveGuard.h"
+#include "util/TaskWatchdog.h"
 
 namespace klp {
 namespace {
@@ -310,7 +311,7 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
           received+=len;
           if(consume) {if(!consume(bytes,len)) {invalidStream=true;return false;}return true;}
           response.append(reinterpret_cast<const char*>(bytes),len);return true;
-        },[&]{return millis()-start>30000;});
+        },[&]{resetTaskWatchdogIfSubscribed();return millis()-start>30000;});
   if(status==401 || status==403) message="Server rejected credentials.";
   else if(status==429) message="Rate limited. Retry later.";
   else if(status>=300 && status<400) message="Redirect refused. Use final URL.";

@@ -90,6 +90,11 @@ bool loadPreferences(Preferences& out) {
   Preferences next;next.hideSolved=doc["hideSolved"].as<bool>();
   if(!doc["titleLanguage"].isNull())next.titleLanguage=str(doc["titleLanguage"]);
   next.lastPlayed=str(doc["lastPlayed"]);
+  if(!doc["hiddenGames"].isNull()){
+    if(!doc["hiddenGames"].is<JsonArrayConst>())return false;
+    for(auto item:doc["hiddenGames"].as<JsonArrayConst>())
+      if(!item.is<const char*>()||!next.setHidden(str(item),true))return false;
+  }
   if(!validTitleLanguage(next.titleLanguage)||(!next.lastPlayed.empty()&&!safeId(next.lastPlayed)))return false;
   for(const std::string game:games) {
     auto entry=doc[game];auto& filters=next.forGame(game);
@@ -102,9 +107,11 @@ bool loadPreferences(Preferences& out) {
   out=std::move(next);return true;
 }
 bool savePreferences(const Preferences& prefs) {
-  if(!validTitleLanguage(prefs.titleLanguage)||(!prefs.lastPlayed.empty()&&!safeId(prefs.lastPlayed)))return false;
+  if(!prefs.visibilityValid()||!validTitleLanguage(prefs.titleLanguage)||(!prefs.lastPlayed.empty()&&!safeId(prefs.lastPlayed)))return false;
   JsonDocument doc;doc["version"]=1;doc["hideSolved"]=prefs.hideSolved;
   doc["titleLanguage"]=prefs.titleLanguage;doc["lastPlayed"]=prefs.lastPlayed;
+  auto hidden=doc["hiddenGames"].to<JsonArray>();
+  for(auto game:games)if(prefs.hidden(game))hidden.add(game);
   for(const std::string game:games) {
     const auto& f=prefs.forGame(game);
     if(!f.valid(game)) return false;

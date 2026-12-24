@@ -11,6 +11,8 @@ The home screen groups Nonogram, Fill-a-Pix, Nurikabe, and Shakashaka under **Ce
 
 Enable **Settings → Hide solved puzzles** to hide completed puzzles across all game libraries and server catalogs. Home counts reflect visible offline puzzles. The setting is off by default; toggling it off restores the solved entries. All puzzle data, progress and backups remain intact, and puzzles with unresolved sync conflicts remain accessible in the offline library.
 
+Use **Settings → Visible puzzle types** to show or hide individual games on this device. At least one game stays visible. Hidden games do not appear on the home screen or Continue and are skipped for automatic downloads and restoration of missing boards. Existing local puzzle files and pending progress remain intact and continue to sync. Re-enable the game to see its library or resolve a conflict. Metadata refresh skips completed puzzles while normal revision-aware progress sync continues.
+
 ## Display profiles
 
 **Settings → Display profile** controls the plugin's appearance on this device.

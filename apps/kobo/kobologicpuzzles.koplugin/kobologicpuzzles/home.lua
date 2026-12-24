@@ -120,7 +120,11 @@ function Home:rebuild(keepScroll)
     local content = VerticalGroup:new{ align = "left" }
     local families = {}
     for _, family in ipairs(Puzzle.families) do
-        if #family.games > 0 then families[#families + 1] = family end
+        local visible = {}
+        for _, game in ipairs(family.games) do
+            if not Puzzle.gameHidden(self, game) then visible[#visible + 1] = game end
+        end
+        if #visible > 0 then families[#families + 1] = { title = family.title, games = visible } end
     end
     for first = 1, #families, columns do
         local group = HorizontalGroup:new{ align = "top" }
