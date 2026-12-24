@@ -34,6 +34,18 @@ Puzzle.galaxiesVariantFilterMessage = "Update the home server to use the Galaxie
 Puzzle.galaxiesVariants = { "picture", "classic" }
 Puzzle.galaxiesVariantNames = { picture = "Picture (black and white)", classic = "Classic (single color)" }
 
+function Puzzle.gameHidden(settings, game)
+    return type(settings.hiddenGames) == "table" and settings.hiddenGames[game] == true
+end
+
+function Puzzle.visibleGames(settings)
+    local result = {}
+    for _, game in ipairs(Puzzle.games) do
+        if not Puzzle.gameHidden(settings, game) then result[#result + 1] = game end
+    end
+    return result
+end
+
 function Puzzle.localId(value)
     if type(value) ~= "string" then return end
     local number = value:match("^nonogram%-webpbn%-([1-9]%d*)$")

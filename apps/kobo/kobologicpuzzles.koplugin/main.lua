@@ -184,20 +184,23 @@ end
 function LogicPuzzles:homeStatus()
     local counts = {}
     for id, record in pairs(self.store.records) do
-        if self:showPuzzle(record) then
+        if self:showPuzzle(record) and not Puzzle.gameHidden(self.store.settings, Puzzle.game(id)) then
             local game = Puzzle.game(id)
             counts[game] = (counts[game] or 0) + 1
         end
     end
     local resume = self.store.records[self.store.settings.lastPlayedId]
-    if not resume or not resume.marks or resume.completed then
+    if not resume or not resume.marks or resume.completed or Puzzle.gameHidden(self.store.settings, Puzzle.game(resume.puzzle.id)) then
         resume = nil
         for _, record in ipairs(self.store:list()) do
             if not record.marks or record.completed then break end
-            resume = resume or record
-            if Puzzle.game(record.puzzle.id) == self.store.settings.lastGame then
-                resume = record
-                break
+            local game = Puzzle.game(record.puzzle.id)
+            if not Puzzle.gameHidden(self.store.settings, game) then
+                resume = resume or record
+                if game == self.store.settings.lastGame then
+                    resume = record
+                    break
+                end
             end
         end
     end
@@ -213,7 +216,7 @@ function LogicPuzzles:showHome()
     end
     local counts, resume = self:homeStatus()
     self.home = Home:new{
-        counts = counts, resume = resume, backup = backupLabel(self.store.settings.lastBackup),
+        counts = counts, resume = resume, hiddenGames = self.store.settings.hiddenGames, backup = backupLabel(self.store.settings.lastBackup),
         titleLanguage = self.store.settings.titleLanguage,
         displayProfile = self.store.settings.displayProfile,
         openGame = function(game) self:showLibrary(game) end,
@@ -257,6 +260,7 @@ function LogicPuzzles:updateHome()
     self.home.backup = backupLabel(self.store.settings.lastBackup)
     self.home.displayProfile = self.store.settings.displayProfile
     self.home.titleLanguage = self.store.settings.titleLanguage
+    self.home.hiddenGames = self.store.settings.hiddenGames
     self.home:rebuild(true)
     UIManager:setDirty(self.home, "ui")
 end
@@ -318,6 +322,7 @@ function LogicPuzzles:showLibrary(game)
     self:showHome()
     if not self.home or not self:checkBattery(true) then return end
     game = game or self.store.settings.lastGame
+    if Puzzle.gameHidden(self.store.settings, game) then game = Puzzle.visibleGames(self.store.settings)[1] end
     if self.library then return self.store.settings.lastGame == game end
     local ok, err = self.store:updateSettings({ lastGame = game })
     if not ok then
@@ -773,6 +778,41 @@ function LogicPuzzles:titleLanguageSettings()
     UIManager:show(dialog)
 end
 
+function LogicPuzzles:visibilityItems()
+    local items = {}
+    for _, game in ipairs(Puzzle.games) do
+        items[#items + 1] = {
+            text = (Puzzle.gameHidden(self.store.settings, game) and "[ ] " or "[x] ") .. Puzzle.gameNames[game],
+            callback = function()
+                local hidden = {}
+                for _, id in ipairs(Puzzle.games) do
+                    if Puzzle.gameHidden(self.store.settings, id) then hidden[id] = true end
+                end
+                hidden[game] = not hidden[game] or nil
+                local ok, err = self.store:updateSettings({ hiddenGames = hidden })
+                if not ok then return notice(err) end
+                self:updateHome()
+                self:updateVisibilityMenu()
+            end,
+        }
+    end
+    return items
+end
+
+function LogicPuzzles:updateVisibilityMenu()
+    if self.visibilityMenu then
+        self.visibilityMenu:switchItemTable(nil, self:visibilityItems(), self.visibilityMenu:getFirstVisibleItemIndex())
+    end
+end
+
+function LogicPuzzles:gameVisibilitySettings()
+    self.visibilityMenu = PuzzleMenu:new{
+        title = "Visible puzzle types", item_table = self:visibilityItems(), is_borderless = true, is_popout = false,
+        close_callback = function() self.visibilityMenu = nil end,
+    }
+    UIManager:show(self.visibilityMenu)
+end
+
 function LogicPuzzles:settings()
     local dialog
     dialog = ButtonDialog:new{
@@ -826,6 +866,10 @@ function LogicPuzzles:settings()
                     UIManager:close(dialog)
                     self:titleLanguageSettings()
                 end }},
+            {{ text = "Visible puzzle types", callback = function()
+                UIManager:close(dialog)
+                self:gameVisibilitySettings()
+            end }},
             {{ text = "Hide solved puzzles  ·  " .. (self.store.settings.hideSolved and "On" or "Off"),
                 callback = function()
                     UIManager:close(dialog)

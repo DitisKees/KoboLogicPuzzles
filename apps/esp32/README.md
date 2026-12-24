@@ -6,7 +6,7 @@ SDK submodules.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.18.0 fixes physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.19.0 requires verified HTTPS for native reading sync, removes the web settings password on joined Wi-Fi, adds named filters and hidden game types, improves directional Hashi swipes and skips metadata for completed puzzles. Version 0.18.0 improves physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 available through **Play demo: Heart** while no valid puzzle server is configured.
 
@@ -34,7 +34,7 @@ available through **Play demo: Heart** while no valid puzzle server is configure
    or balanced random; Next uses the matching server cursor. Settings → Title language
    accepts en (default), nl, original or another server-supported language code.
    Cached translations are only used when matched to the original; missing translations
-   fall back to the original title. Metadata sync refreshes the cached translations.
+   fall back to the original title. Metadata sync refreshes the cached translations for unfinished puzzles.
    Open **Filters** to set width, height and multiple sources. Nonograms
    additionally support difficulty (1–5, quarter-star increments) and
    solvability (the six KOReader levels). Hashi supports Easy, Medium, Hard
@@ -47,6 +47,7 @@ available through **Play demo: Heart** while no valid puzzle server is configure
    Nonogram includes WebPBN and additional collections; Hashi includes both
    generated and collection puzzles. Use matching width and height filters
    to request square sizes.
+   In Settings → Visible puzzle types, uncheck games to hide from the library, catalog and Continue. At least one stays visible. Existing hidden downloads are retained and their progress still syncs; automatic queue refill and Restore started skip hidden types. Re-enable a type to see its downloads or resolve its conflicts.
 4. Tap a puzzle to download its definition, optional solution, and
    newest saved progress. The server must answer both requests before
    adding a new board. Equivalent layouts using the same progress key
@@ -68,11 +69,11 @@ available through **Play demo: Heart** while no valid puzzle server is configure
    boards always use revision-aware uploads. Conflicts require an explicit
    choice; no other board is overwritten. Conditional metadata refresh updates
    known original titles and Nonogram/Hashi/Galaxies/Link-a-Pix/Nurikabe/Tapa/Heyawake/Tents/Battleships/Akari ratings and Slitherlink difficulty without changing
-   marks. Failed requests are retried on a later explicit sync.
+   marks on unfinished puzzles. Completed puzzles keep their cached metadata and still sync progress normally. Failed requests are retried on a later explicit sync.
 7. In each game's Filters screen set **Queue** to 0–20 matching unstarted
    puzzles (default 0, disabled). Sync all refills after syncing pending
    changes using the exact same server filters and ordering as Browse. It
-   excludes started, dirty, conflicting and other-server downloads, verifies
+   skips hidden game types and excludes started, dirty, conflicting and other-server downloads, verifies
    each new board's progress, deduplicates by layout, and respects the
    combined 40-download limit. It does not evict existing boards. A shortfall
    is reported when matching stock or free capacity runs out.
@@ -125,10 +126,9 @@ existing FTP server, rather than exposing an FTP service.
 To configure Logic Puzzles and FTP on a larger screen, use CrossPoint
 **File transfer → Join a network**, then open the displayed HTTP address
 in your browser and choose **Logic Puzzles** (also linked from Reader settings).
-Enter the temporary settings password shown on the A4. It changes each time
-the web service starts. The page edits server URL, write-only replacement/clear
+No temporary password is required. Open the numeric device IP address (not an arbitrary hostname). The page edits server URL, write-only replacement/clear
 token, FTP host/port/user/write-only password, hide-solved setting, title
-language, every game's catalog filters, order and queue, grid assists and
+language, visible puzzle types, every game's named catalog filters, order and queue, grid assists and
 Hashi candidate guides. Save each section independently. Changes use the
 same validation and SD files as the device UI. Changing a server address
 or FTP account clears the old credential unless a replacement is supplied.
@@ -137,8 +137,8 @@ The token and FTP password are never returned by the settings API. Generic
 CrossPoint file, WebDAV and plugin routes cannot access the private KLP store,
 including credential files and staged downloads. The web settings extensions
 are disabled in CrossPoint's open hotspot mode. Use only trusted Wi-Fi because
-the local web interface is HTTP; close File transfer when done. The separate
-HTTPS connection to the puzzle server and OTA TLS verification are unchanged.
+the local web interface is HTTP and anyone on that network with access can edit settings; close File transfer when done. The separate
+HTTPS connection to the puzzle server and OTA TLS verification are unchanged. Native CrossPoint reading sync (reading position, bookmarks, clippings and reading sessions) now requires HTTPS with a certificate from the bundled public CA roots and a valid clock. Self-hosted servers with Let’s Encrypt certificates are supported; unencrypted HTTP and unverifiable certificates are rejected.
 Existing USB, HTTP file transfer and WebDAV remain available.
 
 ### Playing a puzzle
@@ -200,7 +200,7 @@ is removed. All toolbar buttons remain at least 44 pixels high.
 
 **Hashi:** use the same compact layout, with dedicated Bridge, No br. (no
 bridge), Clear, Groups, Pan, Undo and zoom controls. Tap two neighboring
-islands, drag from one island to the other, or tap an unambiguous segment.
+islands, swipe from one island toward its visible neighbor (a short directional swipe works), or tap an unambiguous segment.
 Bridge cycles one, two, then no bridge; No br. toggles an explicit
 exclusion. Bridges cannot cross. Fulfilled islands have a struck-through
 clue and a lighter ring; overfilled islands are outlined. In Groups mode

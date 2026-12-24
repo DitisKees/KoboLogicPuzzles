@@ -167,6 +167,13 @@ function Store.open(root)
         settings[key] = settings[key] == true
     end
     settings.hideSolved = settings.hideSolved == true
+    local hidden = {}
+    for _, game in ipairs(Puzzle.games) do
+        if Puzzle.gameHidden(settings, game) then hidden[game] = true end
+    end
+    settings.hiddenGames = hidden
+    if #Puzzle.visibleGames(settings) == 0 then settings.hiddenGames = {} end
+    if Puzzle.gameHidden(settings, settings.lastGame) then settings.lastGame = Puzzle.visibleGames(settings)[1] end
     settings.batteryProtection = settings.batteryProtection ~= false
     if settings.titleLanguage ~= "original" and not Puzzle.validTitleLanguage(settings.titleLanguage) then
         settings.titleLanguage = "en"
@@ -268,6 +275,15 @@ function Store:updateSettings(patch)
             settings[key] = value
             changed = true
         end
+    end
+    if patch.hiddenGames ~= nil then
+        if type(patch.hiddenGames) ~= "table" or #Puzzle.visibleGames(settings) == 0 then
+            return nil, "Keep at least one puzzle type visible."
+        end
+        for game, hidden in pairs(patch.hiddenGames) do
+            if not Puzzle.gameNames[game] or type(hidden) ~= "boolean" then return nil, "Invalid puzzle type." end
+        end
+        if Puzzle.gameHidden(settings, settings.lastGame) then settings.lastGame = Puzzle.visibleGames(settings)[1] end
     end
     if not changed then return true end
     if self.settingsBlocked then return nil, "Recovered settings could not be repaired on disk. Restart KOReader after checking storage." end

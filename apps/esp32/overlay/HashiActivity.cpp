@@ -1,4 +1,5 @@
 #include "HashiActivity.h"
+#include "HashiSwipe.h"
 #include <Arduino.h>
 #include <HalStorage.h>
 #include <cstdio>
@@ -191,15 +192,15 @@ void HashiActivity::loop() {
   const bool pressed=mappedInput.wasScreenTouchPressed(px,py),held=mappedInput.isScreenTouchHeld(hx,hy),
     tapped=mappedInput.wasScreenTapped(tx,ty),released=mappedInput.wasScreenTouchReleased(),
     singleRelease=mappedInput.wasScreenTouchReleasedAt(sx,sy,ex,ey),
-    back=mappedInput.wasReleased(MappedInputManager::Button::Back),backGesture=mappedInput.wasBackGesture();
-  if(!pressed&&!tapped&&!released&&!singleRelease&&!back&&!backGesture&&!(motion.active&&held))return;
+    back=mappedInput.wasReleased(MappedInputManager::Button::Back);
+  if(!pressed&&!tapped&&!released&&!singleRelease&&!back&&!(motion.active&&held))return;
   bool redraw=false,close=false;
   {
     RenderLock lock(*this);
     auto v=viewport.view(l.board,board.graph.width,board.graph.height);
     Cell releaseCell;
     const bool boardRelease=singleRelease&&dialog==Dialog::None&&!overview&&v.hit({sx,sy},releaseCell);
-    if(!motion.active&&(back||(backGesture&&!boardRelease))) {
+    if(back && !boardRelease && !motion.active) {
       if(dialog!=Dialog::None)dialog=Dialog::None;else close=flush();
       redraw=true;
     } else {
@@ -207,30 +208,33 @@ void HashiActivity::loop() {
         motion.reset();
         Cell c;if(dialog==Dialog::None&&!overview&&v.hit({px,py},c))motion.begin({px,py},c,v);
       }
-      if(motion.active&&held) {
-        if(mode==HashiMode::Pan||islandAt(v,{hx,hy})!=islandAt(v,motion.start))motion.move({hx,hy});
-      } else {
-        if(!motion.active&&boardRelease)motion.begin({sx,sy},releaseCell,v);
-        if(motion.active&&(released||tapped||singleRelease)) {
-          if(singleRelease) {
-            // Recover fast swipes and the final endpoint; for a small roll
-            // inside an island retain the SDK's tap classification.
-            const int start=islandAt(v,motion.start),end=islandAt(v,{ex,ey});
-            const bool adjacent=start>=0&&end>=0&&board.graph.edgeBetween(start,end)>=0;
-            if(hashiReleaseMoves(motion,{ex,ey},tapped,adjacent,mode==HashiMode::Pan))motion.move({ex,ey});
-          }
-          if(singleRelease&&motion.dragging) {
-            if(mode==HashiMode::Pan) {
+      // Prioritize release over held state and SDK tap classification. The
+      // physical controller can classify short island-to-island swipes as taps.
+      if(boardRelease) {
+        if(mode==HashiMode::Pan) {
+          if(!motion.active)motion.begin({sx,sy},releaseCell,v);
+          if(hashiReleaseMoves(motion,{ex,ey},tapped,false,true)) {
+            motion.move({ex,ey});
+            if(motion.dragging) {
               viewDirty=viewport.panTo(motion.originX,motion.originY,motion.start,motion.last,l.board,board.graph.width,board.graph.height)||viewDirty;flush();
-            } else if(mode!=HashiMode::Groups) edit(board.graph.edgeBetween(islandAt(v,motion.start),islandAt(v,motion.last)));
-          } else if(tapped&&!motion.dragging)tap({tx,ty},l);
-          motion.reset();redraw=true;
-        } else if(tapped) {
+            }
+          }
+        } else {
+          const int edge=mode==HashiMode::Groups?-1:hashiSwipeEdge(board.graph,v,{sx,sy},{ex,ey});
+          if(edge>=0)edit(edge);
+          else if(tapped&&!motion.dragging)tap({tx,ty},l);
+          else if(mode!=HashiMode::Groups)status="Swipe between neighboring islands";
+        }
+        motion.reset();redraw=true;
+      } else if(released || tapped || singleRelease) {
+        if(tapped&&!motion.dragging) {
           if(dialog!=Dialog::None)modalTap({tx,ty},l);
           else if(l.hit({tx,ty})==Action::Home)close=flush();
           else tap({tx,ty},l);
-          redraw=true;
         }
+        motion.reset();redraw=true;
+      } else if(motion.active&&held) {
+        if(mode==HashiMode::Pan||islandAt(v,{hx,hy})!=islandAt(v,motion.start))motion.move({hx,hy});
       }
     }
   }

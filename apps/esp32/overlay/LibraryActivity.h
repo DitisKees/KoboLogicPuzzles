@@ -5,7 +5,7 @@
 
 namespace klp {
 class LibraryActivity final : public Activity {
-  enum class Screen { Library, Catalog, Detail, Settings, Confirm, Filters, Sources, Solvability, Difficulty, Games };
+  enum class Screen { Library, Catalog, Detail, Settings, Confirm, Filters, Sources, Solvability, Difficulty, Games, Visibility };
   enum class Task { None, Catalog, Next, Download, Sync, KeepLocal, UseServer, SyncAll, Sources, Restore };
   enum class Confirm { None, Remove, KeepLocal, UseServer };
   Screen screen=Screen::Library;
@@ -16,6 +16,7 @@ class LibraryActivity final : public Activity {
   CatalogPage catalog;
   Preferences preferences;
   std::vector<std::pair<std::string,std::string>> sources;
+  std::string sourcesGame;
   std::vector<size_t> visible;
   size_t sourcePage=0,restoreOffset=0;
   std::string game="fill-a-pix",libraryGame;
