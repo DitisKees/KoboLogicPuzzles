@@ -246,4 +246,10 @@ inline bool trackGridStroke(GridMarks& marks, TouchMotion& motion, const GridVie
   }
   return started;
 }
+// A short island-to-island movement is a valid Hashi stroke even when the
+// reader classifies it as a tap. Non-adjacent finger rolls remain taps.
+inline bool hashiReleaseMoves(const TouchMotion& motion,Point end,bool tapped,bool adjacent,bool pan) {
+  return motion.dragging||adjacent||!tapped||
+     (pan&&(std::abs(end.x-motion.start.x)>=28||std::abs(end.y-motion.start.y)>=28));
+}
 }  // namespace klp

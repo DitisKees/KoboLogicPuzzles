@@ -99,6 +99,78 @@ bool MappedInputManager::wasScreenTouchReleasedAt(int& sx, int& sy, int& ex, int
   renderer.tapToLogical(nxe, nye, ex, ey);
   return true;
 }""")
+    # Extend the activity-owned CrossPoint web server, rather than starting
+    # another persistent background service. Protect the entire KLP store
+    # from generic web, WebDAV and plugin file access (including FAT aliases).
+    p = "src/network/ProtectedPaths.h"
+    replace(root,p,'"/.crosspoint/koreader.json"};', '"/.crosspoint/koreader.json", "/.crosspoint/klp"};')
+    p = "src/network/CrossPointWebServer.h"
+    replace(root,p,"#include <WebSocketsServer.h>",'#include <WebSocketsServer.h>\n#include "klp/WebSession.h"')
+    replace(root,p,"  bool isRunning() const { return running; }","""  bool isRunning() const { return running; }
+  const std::string& transferPassword() const { return klpTransfer.password(); }
+""")
+    replace(root,p,"  bool running = false;","  klp::WebSession klpTransfer;\n  bool running = false;")
+    p = "src/network/CrossPointWebServer.cpp"
+    replace(root,p,'#include "ProtectedPaths.h"','#include "ProtectedPaths.h"\n#include "klp/KlpWebSettings.h"')
+    replace(root,p,'        {"/settings", HTTP_GET,', '''        {"/klp", HTTP_GET, [](S& s) { klp::webSettingsPage(*s.server); }, nullptr},
+        {"/api/klp", HTTP_GET, [](S& s) { klp::webSettingsApi(*s.server, s.klpTransfer, false); }, nullptr},
+        {"/api/klp", HTTP_POST, [](S& s) { klp::webSettingsApi(*s.server, s.klpTransfer, true); }, nullptr},
+        {"/settings", HTTP_GET,''')
+    replace(root,p,'                                    "Lock-Token", "Timeout",     "If-None-Match", "Host"};\n  server->collectHeaders(collectedHeaders, 8);',
+            '                                    "Lock-Token", "Timeout",     "If-None-Match", "Host", "X-KLP-Password"};\n  server->collectHeaders(collectedHeaders, 9);')
+    replace(root,p,"  server->begin();","  server->begin();\n  klpTransfer.begin();")
+    replace(root,p,"  running = false;  // Set this FIRST to prevent handleClient from using server",
+            "  running = false;  // Set this FIRST to prevent handleClient from using server\n  klpTransfer.stop();")
+    replace(root,p,"  HalFile root = Storage.open(path);",
+            "  if (protectedpaths::isSensitivePath(path)) return;\n  HalFile root = Storage.open(path);")
+    replace(root,p,'  LOG_DBG("WEB", "Creating folder: %s", folderPath.c_str());','''  if (protectedpaths::isSensitivePath(folderPath.c_str())) {
+    server->send(403, "text/plain", "Cannot access system files");
+    return;
+  }
+  LOG_DBG("WEB", "Creating folder: %s", folderPath.c_str());''')
+    p = "src/network/html/HomePage.html"
+    replace(root,p,'    <div class="card">\n      <h2>Device Status</h2>','''    <div class="card">
+      <h2>Logic Puzzles</h2>
+      <a href="/klp">Puzzle server, filters and game options</a>
+    </div>
+    <div class="card">
+      <h2>Device Status</h2>''')
+    p = "src/network/html/SettingsPage.html"
+    replace(root,p,'  <div id="settings-container">','  <div class="card"><a href="/klp">Logic Puzzles settings and filters</a></div>\n  <div id="settings-container">')
+    p = "src/activities/network/NetworkModeSelectionActivity.h"
+    replace(root,p,"USB_DRIVE, OPDS_BROWSER","USB_DRIVE, OPDS_BROWSER, FTP_BROWSER")
+    replace(root,p,"  static constexpr int MAX_ITEM_COUNT = 5;","  static constexpr int MAX_ITEM_COUNT = 6;")
+    replace(root,p,"  static constexpr int MAX_ITEM_COUNT = 4;","  static constexpr int MAX_ITEM_COUNT = 5;")
+    p = "src/activities/network/NetworkModeSelectionActivity.cpp"
+    replace(root,p,"    {NetworkMode::OPDS_BROWSER, StrId::STR_OPDS_BROWSER,", """    {NetworkMode::FTP_BROWSER, StrId::STR_OPDS_BROWSER, StrId::STR_OPDS_DESC, UIIcon::Book},
+    {NetworkMode::OPDS_BROWSER, StrId::STR_OPDS_BROWSER,""")
+    replace(root,p,"    item.label = I18N.get(row.label);\n    item.subtitle = I18N.get(row.desc);","""    if (row.mode == NetworkMode::FTP_BROWSER) {
+      item.label = "FTP browser";
+      item.subtitle = "Browse a remote FTP server and download books";
+    } else {
+      item.label = I18N.get(row.label);
+      item.subtitle = I18N.get(row.desc);
+    }""")
+    p = "src/activities/network/CrossPointWebServerActivity.cpp"
+    replace(root,p,'#include "CrossPointWebServerActivity.h"','#include "CrossPointWebServerActivity.h"\n#include "klp/FtpActivity.h"')
+    replace(root,p,"  } else if (mode == NetworkMode::OPDS_BROWSER) {\n    modeName", "  } else if (mode == NetworkMode::FTP_BROWSER) {\n    modeName = \"FTP Browser\";\n  } else if (mode == NetworkMode::OPDS_BROWSER) {\n    modeName")
+    replace(root,p,"  if (mode == NetworkMode::CONNECT_CALIBRE) {\n    startActivityForResult(\n        std::make_unique<CalibreConnectActivity>(renderer, mappedInput),", """  if (mode == NetworkMode::CONNECT_CALIBRE || mode == NetworkMode::FTP_BROWSER) {
+    std::unique_ptr<Activity> transferActivity;
+    if (mode == NetworkMode::FTP_BROWSER) transferActivity = std::make_unique<klp::FtpActivity>(renderer, mappedInput);
+    else transferActivity = std::make_unique<CalibreConnectActivity>(renderer, mappedInput);
+    startActivityForResult(
+        std::move(transferActivity),""")
+    replace(root,p,'  const auto labels = mappedInput.mapLabels(tr(STR_EXIT), "", "", "");','''  if (webServer) {
+    const int bottom = renderer.getScreenHeight();
+    if (webServer->transferPassword().empty()) {
+      renderer.drawCenteredText(SMALL_FONT_ID, bottom - 78, "Puzzle settings require trusted Wi-Fi.", true);
+    } else {
+      const std::string password = "Settings password: " + webServer->transferPassword();
+      renderer.drawCenteredText(SMALL_FONT_ID, bottom - 78, password.c_str(), true);
+      renderer.drawCenteredText(SMALL_FONT_ID, bottom - 56, "Trusted network only; HTTP is not encrypted.", true);
+    }
+  }
+  const auto labels = mappedInput.mapLabels(tr(STR_EXIT), "", "", "");''')
     p = "src/activities/settings/OtaUpdateActivity.cpp"
     replace(root,p,'#include "fontIds.h"','#include "fontIds.h"\n#include "klp/Version.h"')
     replace(root,p,"+ CROSSPOINT_VERSION).c_str()","+ klp::firmwareVersion).c_str()")

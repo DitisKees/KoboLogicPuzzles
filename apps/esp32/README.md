@@ -6,9 +6,9 @@ SDK submodules.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.18.0 fixes physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
-still available through **Play demo: Heart**, without a server or Wi-Fi.
+available through **Play demo: Heart** while no valid puzzle server is configured.
 
 ### Connect to a puzzle server
 
@@ -59,7 +59,7 @@ still available through **Play demo: Heart**, without a server or Wi-Fi.
    changed a board, both copies are retained, and the next detail
    screen offers **Keep local copy** or **Use server copy** with
    confirmation; if the server changes again before resolution, choose
-   again. No automatic overwrite or background sync. A source/layout
+   again. No automatic overwrite or background sync. Sync shows a start and final screen with occasional progress refreshes (at most once every 12 seconds), without changing per-board persistence or retries. A source/layout
    mismatch is reported instead of applying an incompatible response.
 6. **Sync all** in the library synchronizes all downloads belonging to the
    configured server, including hidden solved boards. It streams the progress
@@ -101,6 +101,45 @@ HTTP requests have bounded response sizes and timeouts; Wi-Fi is used
 only when requested, with the reader's existing Wi-Fi connection UI.
 Catalog and queue matching use current server metadata, not stale
 ratings cached on the device.
+
+### FTP browser and web settings
+
+**File transfer → FTP browser** is an FTP *client*: the A4 connects to an
+existing FTP server, rather than exposing an FTP service.
+
+1. Configure the hostname or IPv4 address, port (default 21), username and
+   password. Settings are saved on the SD card. Select **Connect and browse**
+   and join your trusted Wi-Fi network if needed.
+2. Tap folders to browse, **Parent** to go up and **Refresh** to reload.
+   Tap a file to download it into the SD card's `/books` directory. Downloads
+   stream to a private temporary file and are promoted only after a successful
+   FTP completion reply and SD close. Existing books are never overwritten.
+   Back cancels an active transfer. Folder listings show up to 256 entries;
+   split very large folders into smaller directories.
+3. Passive FTP (EPSV with PASV fallback), MLSD and standard UNIX LIST
+   listings are supported. Uploads, remote deletion, active-mode FTP and
+   FTPS/SFTP are not supported. Use only a trusted Wi-Fi network: plain FTP
+   does not encrypt credentials or book contents. Do not expose the FTP
+   server to the Internet just for this client.
+
+To configure Logic Puzzles and FTP on a larger screen, use CrossPoint
+**File transfer → Join a network**, then open the displayed HTTP address
+in your browser and choose **Logic Puzzles** (also linked from Reader settings).
+Enter the temporary settings password shown on the A4. It changes each time
+the web service starts. The page edits server URL, write-only replacement/clear
+token, FTP host/port/user/write-only password, hide-solved setting, title
+language, every game's catalog filters, order and queue, grid assists and
+Hashi candidate guides. Save each section independently. Changes use the
+same validation and SD files as the device UI. Changing a server address
+or FTP account clears the old credential unless a replacement is supplied.
+
+The token and FTP password are never returned by the settings API. Generic
+CrossPoint file, WebDAV and plugin routes cannot access the private KLP store,
+including credential files and staged downloads. The web settings extensions
+are disabled in CrossPoint's open hotspot mode. Use only trusted Wi-Fi because
+the local web interface is HTTP; close File transfer when done. The separate
+HTTPS connection to the puzzle server and OTA TLS verification are unchanged.
+Existing USB, HTTP file transfer and WebDAV remain available.
 
 ### Playing a puzzle
 
