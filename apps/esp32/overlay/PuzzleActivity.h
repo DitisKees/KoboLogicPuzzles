@@ -26,6 +26,7 @@ class PuzzleActivity final : public Activity {
   bool hasCheckpoint = false;
   bool progressDirty = false, viewDirty = false, saveFailed = false;
   bool fullRefresh = true;
+  bool nonogramStartPending = false;
   unsigned edits = 0;
   bool saveProgress();
   bool saveView();

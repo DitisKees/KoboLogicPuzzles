@@ -79,6 +79,11 @@ class GridMarks {
     return true;
   }
 
+ protected:
+  // Valid until the next history mutation. The ring always keeps at least
+  // two snapshots so a committed move can be compared with its predecessor.
+  const Board* previousSnapshot() const { return cursor ? &snapshot(cursor-1) : nullptr; }
+
  public:
   bool inBounds(int x, int y) const { return x >= 0 && x < width && y >= 0 && y < height; }
   Mark at(Cell c) const { return marks[c.y * width + c.x]; }
