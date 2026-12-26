@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <cmath>
 
 namespace klp {
 inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram" || game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix" || shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game);}
@@ -113,6 +114,77 @@ inline const std::vector<std::pair<std::string,std::string>>& ratingOptions(std:
   if(game=="slitherlink") return difficulty?loopDifficulty:tilings;
   if(game=="nurikabe"&&!difficulty) {static const std::vector<std::pair<std::string,std::string>> logic(hashi.begin(),hashi.end()-1);return logic;}
   return difficulty?difficulties:(game=="hashi"||game=="galaxies"||game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game))?hashi:nonogram;
+}
+// Catalog rows and downloaded definitions share the same rating vocabulary.
+inline std::string ratingLabel(std::string_view game,bool difficulty,std::string_view id,std::string fallback) {
+  for(const auto& option:ratingOptions(game,difficulty)) if(option.first==id) return option.second;
+  return fallback;
+}
+inline std::string singleRatingId(std::string_view game,bool difficulty,std::string_view id) {
+  for(const auto& option:ratingOptions(game,difficulty)) if(option.first==id) return option.first;
+  return {};
+}
+inline int exactRating(double value,int scale,int low,int high) {
+  if(!std::isfinite(value) || value<low || value>high || value*scale!=static_cast<int>(value*scale)) return 0;
+  return static_cast<int>(value*scale);
+}
+// The source can omit any of these fields. Missing or unsupported ratings
+// remain unknown; they must never make the entire puzzle unreadable.
+struct RatingInput {
+  double difficulty=0,solvability=0,quality=0,complexity=-1;
+  std::string namedDifficulty{},namedSolvability{};
+};
+template<typename Puzzle>
+void assignRatings(Puzzle& p,const RatingInput& value) {
+  if(p.game=="nonogram") {
+    p.difficultyQuarter=exactRating(value.difficulty,4,1,5);
+    p.solvability=exactRating(value.solvability,1,1,6);
+  } else if(p.game=="slitherlink") p.loopDifficulty=singleRatingId(p.game,true,value.namedDifficulty);
+  else if(p.game!="fill-a-pix") {
+    p.namedDifficulty=singleRatingId(p.game,true,value.namedDifficulty);
+    p.namedSolvability=singleRatingId(p.game,false,value.namedSolvability);
+  }
+  if(p.game=="nonogram" || p.game=="fill-a-pix") {
+    p.qualityHundredths=std::isfinite(value.quality) && value.quality>0 && value.quality<=5?
+      static_cast<int>(std::lround(value.quality*100)):0;
+    p.complexityPercent=p.game=="fill-a-pix" && std::isfinite(value.complexity) &&
+      value.complexity>=0 && value.complexity<=100 && value.complexity==static_cast<int>(value.complexity)?
+      static_cast<int>(value.complexity):-1;
+  }
+}
+inline std::string starRating(int hundredths) {
+  if(hundredths<=0 || hundredths>500) return "unrated";
+  std::string result=std::to_string(hundredths/100);
+  if(hundredths%100) {
+    result+="."+std::to_string((hundredths%100)/10);
+    if(hundredths%10) result+=std::to_string(hundredths%10);
+  }
+  return result+"/5";
+}
+template<typename Puzzle>
+std::string puzzleRatings(const Puzzle& p) {
+  std::string result;
+  auto append=[&](std::string value) {
+    if(!result.empty()) result+=" | ";
+    result+=std::move(value);
+  };
+  if(p.game=="nonogram") {
+    append("Difficulty "+starRating(p.difficultyQuarter>=4 && p.difficultyQuarter<=20?p.difficultyQuarter*25:0));
+    append(ratingLabel(p.game,false,std::to_string(p.solvability),"Solvability unknown"));
+  } else if(p.game=="slitherlink") {
+    append("Difficulty "+ratingLabel(p.game,true,p.loopDifficulty,"unrated"));
+    append(ratingLabel(p.game,false,p.loopTiling,"Tiling unknown"));
+  } else if(p.game!="fill-a-pix") {
+    append("Difficulty "+ratingLabel(p.game,true,p.namedDifficulty,"unrated"));
+    append(p.namedSolvability=="unknown"?"Solvability unknown":ratingLabel(p.game,false,p.namedSolvability,"Solvability unknown"));
+  }
+  // Fill-a-Pix has source-specific quality and complexity, but no common
+  // difficulty or solvability rating. Do not invent one.
+  if((p.game=="nonogram" || p.game=="fill-a-pix") && p.qualityHundredths>0 && p.qualityHundredths<=500)
+    append("Quality "+starRating(p.qualityHundredths));
+  if(p.game=="fill-a-pix" && p.complexityPercent>=0 && p.complexityPercent<=100)
+    append("Complexity "+std::to_string(p.complexityPercent)+"%");
+  return result;
 }
 inline bool selectedOption(const std::string& list,const std::string& id) {
   return (","+list+",").find(","+id+",")!=std::string::npos;

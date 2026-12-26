@@ -14,6 +14,7 @@ struct LibrarySummary {
   std::string namedDifficulty{},namedSolvability{},loopTiling{},loopDifficulty{};
   bool galaxyPicture=false;
   std::string akariProgress{}; // derived from saved marks, never persisted
+  int qualityHundredths=0,complexityPercent=-1;
   bool syncedSolved() const {return readable && klp::syncedSolved(completed,dirty,conflict,revision);}
   bool skipSolvedSync(bool removeSyncedSolved) const {return syncedSolved() && !removeSyncedSolved;}
   bool needsProgressIndex(std::string_view server,bool removeSyncedSolved) const {

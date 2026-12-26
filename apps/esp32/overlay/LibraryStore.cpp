@@ -165,9 +165,18 @@ bool loadBoard(const std::string& id,SavedBoard& out) {
     }
   }
   d.difficultyQuarter=doc["difficultyQuarter"].as<int>();d.solvability=doc["solvability"].as<int>();
+  if(doc["qualityHundredths"].is<int>() && doc["complexityPercent"].is<int>()) {
+    const int quality=doc["qualityHundredths"].as<int>(),complexity=doc["complexityPercent"].as<int>();
+    d.qualityHundredths=quality>0&&quality<=500?quality:0;
+    d.complexityPercent=complexity>=0&&complexity<=100?complexity:-1;
+  }
 
   // Phase 3 records had no game tag. Preserve their original format.
   if(!doc["game"].isNull()) d.game=str(doc["game"]);
+  // Older caches lack the optional quality/complexity fields; request fresh
+  // metadata once on the next normal sync of an unfinished board.
+  if((d.game=="nonogram" || d.game=="fill-a-pix") &&
+     (!doc["qualityHundredths"].is<int>() || !doc["complexityPercent"].is<int>())) d.metadataFingerprint.clear();
   d.namedDifficulty=str(doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedDifficulty":"hashiDifficulty"]);d.namedSolvability=str(doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedSolvability":"hashiSolvability"]);
   if(!validDimensions(d.width,d.height)) return false;
   if(d.shakashaka()) {
@@ -226,6 +235,9 @@ bool saveBoard(const SavedBoard& b) {
   doc["titlesCached"]=d.titlesCached;
   if(d.titlesCached){auto translations=doc["titleTranslations"].to<JsonObject>();for(const auto& entry:d.titleTranslations)translations[entry.first]=entry.second;}
   doc["difficultyQuarter"]=d.difficultyQuarter;doc["solvability"]=d.solvability;
+  if(d.nonogram() || d.game=="fill-a-pix") {
+    doc["qualityHundredths"]=d.qualityHundredths;doc["complexityPercent"]=d.complexityPercent;
+  }
   if(d.slitherlink()) {doc["loopTiling"]=d.loopTiling;doc["loopDifficulty"]=d.loopDifficulty;doc["loopGraph"]=d.loop.compact();}
   if(d.shakashaka()){auto v=doc["triangleClues"].to<JsonArray>();for(int c:d.triangles.clues)v.add(c);}
   if(d.regions()){auto v=doc["regionClues"].to<JsonArray>();for(int c:d.region.clues)v.add(c);}
@@ -258,6 +270,7 @@ bool listBoards(std::vector<LibrarySummary>& out,std::string_view language) {
     const auto& d=b.definition;
     out.push_back({id,d.key,d.titleFor(language),d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
         b.marks!=blankMarks(b.definition),true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.namedDifficulty,d.namedSolvability,d.loopTiling,d.loopDifficulty,d.galaxy.picture});
+    out.back().qualityHundredths=d.qualityHundredths;out.back().complexityPercent=d.complexityPercent;
     if(d.game=="akari"&&out.back().started&&!b.completed)
       out.back().akariProgress=d.object.analyze(b.marks).akariProgressLabel();
   }

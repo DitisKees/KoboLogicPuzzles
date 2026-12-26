@@ -80,11 +80,21 @@ std::string status(const LibrarySummary& p) {
   if(p.dirty) return p.completed?"Solved - sync pending":"Sync pending";
   return p.completed?"Solved":p.started?"Started":"Unstarted";
 }
-void entry(const GfxRenderer& g,Rect r,const LibrarySummary& p) {
+void entry(const GfxRenderer& g,Rect r,const LibrarySummary& p,bool showRatings=true) {
   g.drawRect(r.x,r.y,r.w,r.h);
-  line(g,{r.x+6,r.y+4,r.w-12,r.h/2-3},p.title,UI_10_FONT_ID,true);
-  std::string metadata=p.readable?std::string(gameName(p.game))+(p.game=="galaxies"?(p.galaxyPicture?" (Picture)":" (Classic)"):"")+" | "+std::to_string(p.width)+"x"+std::to_string(p.height)+" | "+status(p)+" | "+p.source:status(p);
-  line(g,{r.x+6,r.y+r.h/2,r.w-12,r.h/2-3},metadata,SMALL_FONT_ID);
+  std::string metadata=p.readable?std::string(gameName(p.game))+(p.game=="galaxies"?(p.galaxyPicture?" (Picture)":" (Classic)"):"")+" | "+std::to_string(p.width)+"x"+std::to_string(p.height)+" | "+status(p)+(p.source.empty()?"":" | "+p.source):status(p);
+  const auto ratings=p.readable&&showRatings?puzzleRatings(p):std::string{};
+  if(!ratings.empty()) {
+    // Separate rating row so title/source/status cannot crowd out the
+    // difficulty or solvability on a narrow portrait display.
+    const int h=(r.h-6)/3;
+    line(g,{r.x+6,r.y+3,r.w-12,h},p.title,UI_10_FONT_ID,true);
+    line(g,{r.x+6,r.y+3+h,r.w-12,h},metadata,SMALL_FONT_ID);
+    line(g,{r.x+6,r.y+3+2*h,r.w-12,h},ratings,SMALL_FONT_ID);
+  } else {
+    line(g,{r.x+6,r.y+4,r.w-12,r.h/2-3},p.title,UI_10_FONT_ID,true);
+    line(g,{r.x+6,r.y+r.h/2,r.w-12,r.h/2-3},metadata,SMALL_FONT_ID);
+  }
 }
 }
 
@@ -354,6 +364,7 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
           const auto& d=b.definition;
           stock.push_back({d.id,d.key,d.title,d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
             b.marks!=blankMarks(b.definition),true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.namedDifficulty,d.namedSolvability,d.loopTiling,d.loopDifficulty,d.galaxy.picture});
+          stock.back().qualityHundredths=d.qualityHundredths;stock.back().complexityPercent=d.complexityPercent;
           ++added;
           if(b.completed || !b.revision.empty()) {queueIncomplete=true;persisted=false;break;}
         }
@@ -661,24 +672,13 @@ void LibraryActivity::render(RenderLock&&) {
   } else if(screen==Screen::Detail) {
     auto it=std::find_if(library.begin(),library.end(),[&](const auto& item){return item.id==selected;});
     if(it!=library.end()) {
-      line(renderer,l.headline(),it->title,UI_12_FONT_ID,true);entry(renderer,l.wide(0),*it);
+      line(renderer,l.headline(),it->title,UI_12_FONT_ID,true);entry(renderer,l.wide(0),*it,false);
       if(it->readable) {
         button(renderer,l.wide(1),"Play offline",!busy);
         if(it->conflict) {button(renderer,l.wide(2),"Keep local copy",!busy);button(renderer,l.wide(3),"Use server copy",!busy);}
         else {button(renderer,l.wide(2),"Sync progress",!busy);button(renderer,l.wide(4),"Remove download",!it->dirty&&!busy);}
-        if(it->game=="nonogram") {
-          const char* levels[]={"Unrated","Trivial","Line logic","Moderate lookahead","Deep lookahead","Some guessing","Much guessing"};
-          std::string difficulty=it->difficultyQuarter?std::to_string(it->difficultyQuarter/4)+
-            std::array<const char*,4>{"",".25",".5",".75"}[it->difficultyQuarter%4]:"Unrated";
-          line(renderer,l.demo(),"Difficulty: "+difficulty+" | "+levels[it->solvability],SMALL_FONT_ID);
-        } else if(it->game=="hashi" || it->game=="galaxies" || it->game=="link-a-pix"||shadingGame(it->game)||objectGame(it->game)||cellLoopGame(it->game)||regionGame(it->game)||triangleGame(it->game)) {
-          auto label=[&](bool difficulty,const std::string& value) {
-            for(const auto& option:ratingOptions("hashi",difficulty)) if(option.first==value) return option.second;
-            return std::string("Unrated");
-          };
-          line(renderer,l.demo(),(it->game=="galaxies"?std::string(it->galaxyPicture?"Picture | ":"Classic | "):"")+label(true,it->namedDifficulty)+" | "+label(false,it->namedSolvability),SMALL_FONT_ID);
-        } else if(it->game=="slitherlink") line(renderer,l.demo(),it->loopTiling+" | "+(it->loopDifficulty.empty()?"Unrated":it->loopDifficulty),SMALL_FONT_ID);
-        else line(renderer,l.demo(),it->origin,SMALL_FONT_ID);
+        const auto ratings=puzzleRatings(*it);
+        line(renderer,l.demo(),ratings.empty()?it->origin:ratings,SMALL_FONT_ID);
       }
     }
   } else if(screen==Screen::Settings) {

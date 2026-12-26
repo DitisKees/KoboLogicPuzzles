@@ -373,6 +373,62 @@ void testLibrary() {
   FillAPix::Board parsed;
   assert(!FillAPix::parseApiMarks("..z",3,parsed));
 }
+void testCatalogRatings() {
+  using namespace klp;
+  LibrarySummary p;
+  p.game="nonogram";
+  assignRatings(p,{3.25,2,4.75});
+  assert(p.difficultyQuarter==13 && p.solvability==2 && p.qualityHundredths==475);
+  assert(puzzleRatings(p)=="Difficulty 3.25/5 | Line logic | Quality 4.75/5");
+  for(int difficult=4;difficult<=20;++difficult) {
+    assignRatings(p,{difficult/4.0,6});
+    assert(p.difficultyQuarter==difficult && p.solvability==6);
+    assert(puzzleRatings(p)=="Difficulty "+starRating(difficult*25)+" | Much guessing");
+  }
+  for(const auto& option:ratingOptions("nonogram",false)) {
+    assignRatings(p,{2.5,static_cast<double>(std::stoi(option.first))});
+    assert(puzzleRatings(p)=="Difficulty 2.5/5 | "+option.second);
+  }
+  assignRatings(p,{3.2,7,5.1});
+  assert(puzzleRatings(p)=="Difficulty unrated | Solvability unknown");
+  assignRatings(p,{});
+  assert(puzzleRatings(p)=="Difficulty unrated | Solvability unknown");
+
+  // Test all the named-rating games, not just Hashi.
+  for(const std::string game:games) {
+    if(game=="nonogram" || game=="fill-a-pix" || game=="slitherlink") continue;
+    LibrarySummary summary;summary.game=game;
+    FillDefinition definition;definition.game=game;
+    for(const auto& difficulty:ratingOptions(game,true)) for(const auto& logic:ratingOptions(game,false)) {
+      RatingInput input;input.namedDifficulty=difficulty.first;input.namedSolvability=logic.first;
+      assignRatings(summary,input);assignRatings(definition,input);
+      assert(summary.namedDifficulty==difficulty.first && summary.namedSolvability==logic.first);
+      const auto expected="Difficulty "+difficulty.second+" | "+(logic.first=="unknown"?"Solvability unknown":logic.second);
+      assert(puzzleRatings(summary)==expected && puzzleRatings(definition)==expected);
+    }
+    assignRatings(summary,{0,0,0,-1,"easy,hard","not_a_rating"});
+    assert(puzzleRatings(summary)=="Difficulty unrated | Solvability unknown");
+  }
+  p=LibrarySummary{};p.game="slitherlink";
+  for(const auto& difficulty:ratingOptions(p.game,true)) for(const auto& tiling:ratingOptions(p.game,false)) {
+    p.loopTiling=singleRatingId(p.game,false,tiling.first);
+    assignRatings(p,{0,0,0,-1,difficulty.first,"basic_logic"});
+    assert(puzzleRatings(p)=="Difficulty "+difficulty.second+" | "+tiling.second);
+  }
+  p.loopTiling=singleRatingId(p.game,false,"not-a-tiling");
+  assignRatings(p,{});
+  assert(puzzleRatings(p)=="Difficulty unrated | Tiling unknown");
+
+  p=LibrarySummary{};
+  assert(p.game=="fill-a-pix" && puzzleRatings(p).empty());
+  assignRatings(p,{4,5,4.35,0});
+  assert(puzzleRatings(p)=="Quality 4.35/5 | Complexity 0%");
+  assignRatings(p,{0,0,4.5,100});
+  assert(puzzleRatings(p)=="Quality 4.5/5 | Complexity 100%");
+  assignRatings(p,{0,0,0,101});
+  assert(puzzleRatings(p).empty());
+  assert(starRating(400)=="4/5" && starRating(405)=="4.05/5");
+}
 void testSolvedSyncPolicy() {
   using namespace klp;
   const std::string server="https://puzzles.example.net";
@@ -1161,6 +1217,7 @@ int main() {
   testGalaxies();
   testLargeLoop();
   testLibrary();
+  testCatalogRatings();
   testSolvedSyncPolicy();
   testSlitherlinkStrokeStyle();
   testHashi();
