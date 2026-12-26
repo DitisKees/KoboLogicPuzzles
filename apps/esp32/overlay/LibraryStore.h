@@ -14,6 +14,11 @@ struct LibrarySummary {
   std::string namedDifficulty{},namedSolvability{},loopTiling{},loopDifficulty{};
   bool galaxyPicture=false;
   std::string akariProgress{}; // derived from saved marks, never persisted
+  bool syncedSolved() const {return readable && klp::syncedSolved(completed,dirty,conflict,revision);}
+  bool skipSolvedSync(bool removeSyncedSolved) const {return syncedSolved() && !removeSyncedSolved;}
+  bool needsProgressIndex(std::string_view server,bool removeSyncedSolved) const {
+    return readable && origin==server && !dirty && !conflict && !skipSolvedSync(removeSyncedSolved);
+  }
 };
 
 bool atomicWrite(const std::string& path,const std::string& data);
@@ -28,5 +33,7 @@ bool saveBoard(const SavedBoard& board);
 bool listBoards(std::vector<LibrarySummary>& result,std::string_view language="en");
 bool addBoard(const SavedBoard& board);
 bool removeBoard(const std::string& id);
+// Called only after confirming the matching server revision during sync.
+bool removeSyncedSolvedBoard(const std::string& id,std::string_view origin,std::string_view revision);
 std::string boardPath(const std::string& id);
 }

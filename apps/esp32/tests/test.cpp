@@ -1,6 +1,7 @@
 #include "../overlay/VerifiedOta.h"
 #include "../overlay/FillAPix.h"
 #include "../overlay/LibraryModel.h"
+#include "../overlay/LibraryStore.h"
 #include "../overlay/CatalogFilters.h"
 #include "../overlay/OtaFeed.h"
 #include <cassert>
@@ -371,6 +372,81 @@ void testLibrary() {
   d.clues[0]='9'; assert(!d.valid());
   FillAPix::Board parsed;
   assert(!FillAPix::parseApiMarks("..z",3,parsed));
+}
+void testSolvedSyncPolicy() {
+  using namespace klp;
+  const std::string server="https://puzzles.example.net";
+  const std::string revision(32,'a'),otherRevision(32,'b');
+  assert(!Preferences{}.removeSyncedSolved);
+  LibrarySummary summary;
+  summary.origin=server;
+  summary.completed=true;
+  summary.revision=revision;
+  assert(summary.syncedSolved() && summary.skipSolvedSync(false));
+  assert(!summary.needsProgressIndex(server,false));
+  // Opting in requires a fresh confirmation before local deletion.
+  assert(!summary.skipSolvedSync(true) && summary.needsProgressIndex(server,true));
+  assert(!summary.needsProgressIndex("https://other.example.net",true));
+  summary.dirty=true;
+  assert(!summary.syncedSolved() && !summary.skipSolvedSync(false) && !summary.needsProgressIndex(server,true));
+  summary.conflict=true;
+  assert(!summary.syncedSolved() && !summary.skipSolvedSync(true));
+  summary.dirty=summary.conflict=false;
+  summary.readable=false;
+  assert(!summary.syncedSolved() && !summary.needsProgressIndex(server,true));
+  summary.readable=true;
+  summary.completed=false;
+  assert(!summary.syncedSolved() && summary.needsProgressIndex(server,false));
+  summary.completed=true;
+  summary.revision.clear();
+  assert(!summary.syncedSolved() && !summary.skipSolvedSync(false));
+  summary.revision="bad";
+  assert(!summary.syncedSolved());
+
+  FillDefinition definition;
+  definition.width=definition.height=1;
+  definition.game="nonogram";
+  definition.id="nonogram-webpbn-12";
+  definition.key="nonogram-collection-"+std::string(64,'a');
+  definition.rowClues=definition.columnClues={{1}};
+  SavedBoard local{definition,server,".","","",false,false,false};
+  assert(local.valid() && local.updateMarks("#",true));
+  // A solved board is still pending until its receipt is acknowledged.
+  assert(local.valid() && !local.syncedSolved());
+  assert(!local.matchesSyncedSolved(server,revision));
+  local.acknowledge(revision);
+  assert(local.valid() && local.matchesSyncedSolved(server,revision));
+  assert(!local.matchesSyncedSolved(server,otherRevision));
+  assert(!local.matchesSyncedSolved("https://other.example.net",revision));
+  local.markConflict(otherRevision);
+  assert(!local.matchesSyncedSolved(server,revision));
+  assert(applyPull(local,{".",otherRevision,false,true},true));
+  assert(!local.syncedSolved() && !local.matchesSyncedSolved(server,otherRevision));
+  assert(local.updateMarks("#",true) && !local.syncedSolved());
+  local.acknowledge(otherRevision);
+  assert(local.matchesSyncedSolved(server,otherRevision));
+  assert(local.updateMarks(".",false) && !local.syncedSolved());
+}
+void testSlitherlinkStrokeStyle() {
+  using namespace klp;
+  for(double pitch:{8,16,24,48,80,150}) {
+    const auto style=LoopStrokeStyle::forPitch(pitch);
+    assert(style.guide==(pitch>=16?2:1));
+    assert(style.wall>=style.guide+3 && style.wall<=9);
+    assert(style.crossStroke>=2 && style.crossStroke<=3);
+    const auto cross=LoopCrossGeometry::make({0,0},{pitch,0},style);
+    assert(cross.center.x==pitch/2 && cross.center.y==0);
+    assert(cross.unit.x==1 && cross.unit.y==0);
+    assert(cross.radius<=pitch/4 && cross.gap>cross.radius && cross.gap<=pitch*.45);
+  }
+  const auto style=LoopStrokeStyle::forPitch(60);
+  // A short diagonal inside a tiling with long sides still fits its own edge.
+  const auto cross=LoopCrossGeometry::make({0,0},{3,4},style);
+  assert(cross.center.x==1.5 && cross.center.y==2);
+  assert(cross.unit.x==.6 && cross.unit.y==.8);
+  assert(cross.radius==1.25 && cross.stroke==1 && cross.gap<=2.25);
+  assert(LoopCrossGeometry::make({1,1},{1,1},style).radius==0);
+  assert(LoopStrokeStyle::forPitch(8,true).wall==2);
 }
 void testNonogramAutoCross() {
   using namespace klp;
@@ -1085,6 +1161,8 @@ int main() {
   testGalaxies();
   testLargeLoop();
   testLibrary();
+  testSolvedSyncPolicy();
+  testSlitherlinkStrokeStyle();
   testHashi();
   testLoop();
   testNonogram();

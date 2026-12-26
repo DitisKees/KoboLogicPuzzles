@@ -46,6 +46,7 @@ struct Layout {
     return {28,126+i*((h-247)/perPage),w-56,(h-247)/perPage-6};
   }
   Rect wide(int i) const {return {28,169+i*65,w-56,55};}
+  Rect setting(int i) const {return {28,136+i*60,w-56,52};}
   Rect footer(int i) const {int width=(w-56-10)/3;return {28+i*(width+5),h-72,width,44};}
   Rect status() const {return {28,h-122,w-56,44};}
   Rect demo() const {return {28,121,w-56,42};}
@@ -248,7 +249,7 @@ void LibraryActivity::openNetwork(Task next) {
 void LibraryActivity::syncAll(PuzzleServer& server) {
   if(!libraryOk) {server.message="Library unavailable; no changes made.";return;}
   const auto& snapshot=library;
-  size_t synced=0,conflicts=0,failed=0,skipped=0,added=0,deferred=0;
+  size_t synced=0,conflicts=0,failed=0,skipped=0,added=0,deferred=0,solvedSkipped=0,removed=0;
   unsigned consecutiveFailures=0;
   unsigned long lastPaint=millis();
   auto progress=[&](std::string msg) {
@@ -260,12 +261,24 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
     requestUpdateAndWait();
     lastPaint=millis();
   };
-  progress("Checking server progress index...");
+  auto needsIndex=[&](const LibrarySummary& item) {
+    return item.needsProgressIndex(config.origin,preferences.removeSyncedSolved);
+  };
   std::vector<std::string> revisions(snapshot.size());
-  const bool indexOk=server.progressIndex([&](const IndexEntry& e) {
-    for(size_t i=0;i<snapshot.size();++i)
-      if(snapshot[i].origin==config.origin && snapshot[i].key==e.key) revisions[i]=e.revision;
-  });
+  bool indexOk=false;
+  // Dirty boards always verify their own revision before upload. Already
+  // backed-up solved boards are not checked again unless removal is enabled.
+  if(std::any_of(snapshot.begin(),snapshot.end(),needsIndex)) {
+    progress("Checking server progress index...");
+    indexOk=server.progressIndex([&](const IndexEntry& e) {
+      for(size_t i=0;i<snapshot.size();++i)
+        if(needsIndex(snapshot[i]) && snapshot[i].key==e.key) revisions[i]=e.revision;
+    });
+  }
+  auto removeSolved=[&](const std::string& id,const std::string& revision) {
+    if(removeSyncedSolvedBoard(id,config.origin,revision)) ++removed;
+    else ++failed;
+  };
   // An incomplete index is not authoritative. Fall back to the existing
   // per-board verification instead of treating absent entries as deletions.
   // Each board is saved immediately after its own verified receipt.
@@ -274,7 +287,12 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
     if(!item.readable) {++failed;continue;}
     if(item.origin!=config.origin) {++skipped;continue;}
     if(item.conflict) {++conflicts;continue;}
-    if(indexOk && !item.dirty && revisions[i]==item.revision) {++synced;continue;}
+    if(item.skipSolvedSync(preferences.removeSyncedSolved)) {++solvedSkipped;continue;}
+    if(indexOk && !item.dirty && revisions[i]==item.revision) {
+      ++synced;
+      if(preferences.removeSyncedSolved && item.syncedSolved()) removeSolved(item.id,item.revision);
+      continue;
+    }
     progress("Sync "+std::to_string(i+1)+"/"+std::to_string(snapshot.size())+": "+item.title);
     SavedBoard b;
     if(!loadBoard(item.id,b)) {++failed;continue;}
@@ -285,7 +303,12 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
     }
     consecutiveFailures=0;
     if(!saveBoard(b)) {++failed;continue;}
-    if(b.conflict) ++conflicts;else ++synced;
+    if(b.conflict) ++conflicts;
+    else {
+      ++synced;
+      // Do not remove anything if the server response or local receipt failed.
+      if(preferences.removeSyncedSolved && b.syncedSolved()) removeSolved(item.id,b.revision);
+    }
   }
   size_t metadataFailed=0;
   // Read completion status after progress sync: a board may just have become solved.
@@ -343,6 +366,8 @@ void LibraryActivity::syncAll(PuzzleServer& server) {
     std::to_string(conflicts)+" | Failed "+std::to_string(failed);
   std::string details;
   if(deferred) details+="Pending "+std::to_string(deferred)+" | ";
+  if(solvedSkipped) details+="Solved skipped "+std::to_string(solvedSkipped)+" | ";
+  if(removed) details+="Removed "+std::to_string(removed)+" | ";
   if(metadataFailed) details+="Metadata retry | ";
   if(skipped) details+="Other server "+std::to_string(skipped)+" | ";
   if(queueIncomplete) details+="Queue incomplete | ";
@@ -399,7 +424,7 @@ void LibraryActivity::runNetwork() {
   CatalogPage next;
   SavedBoard board;
   std::string chosen=selected;
-  bool ok=false;
+  bool ok=false,removedSolved=false;
   if(current==Task::Catalog || current==Task::Next)
     ok=server.catalog(game,preferences.forGame(game),preferences.hideSolved,current==Task::Next?catalog:CatalogPage{},next);
   else if(current==Task::SyncAll) {syncAll(server);ok=true;}
@@ -431,6 +456,10 @@ void LibraryActivity::runNetwork() {
       ok=server.sync(board,current==Task::KeepLocal?SyncChoice::KeepLocal:
         current==Task::UseServer?SyncChoice::UseServer:SyncChoice::Normal);
       if(ok && !saveBoard(board)) {ok=false;server.message="Sync receipt not saved. Retry safely.";}
+      if(ok && preferences.removeSyncedSolved && board.syncedSolved()) {
+        removedSolved=removeSyncedSolvedBoard(selected,config.origin,board.revision);
+        server.message=removedSolved?"Solved progress synced; download removed.":"Progress synced; download could not be removed.";
+      }
     } else server.message="Cannot read saved puzzle.";
   }
   {
@@ -445,7 +474,7 @@ void LibraryActivity::runNetwork() {
     } else if(current==Task::SyncAll) {reload();screen=Screen::Library;}
     else if(current==Task::Sources) {if(ok) screen=Screen::Sources;}
     else if(current==Task::Restore) {reload();screen=Screen::Settings;}
-    else {reload();screen=Screen::Detail;}
+    else {reload();screen=removedSolved?Screen::Library:Screen::Detail;}
   }
   requestUpdate();
 }
@@ -514,12 +543,17 @@ void LibraryActivity::loop() {
       break;
     }
     case Screen::Settings:
-      if(l.wide(0).contains(p)) {settings(false);return;}
-      if(l.wide(1).contains(p)) {settings(true);return;}
-      if(l.wide(2).contains(p)) {RenderLock lock(*this);auto next=preferences;next.hideSolved=!next.hideSolved;savePrefs(std::move(next));}
-      if(l.wide(3).contains(p)) {openNetwork(Task::Restore);return;}
-      if(l.wide(4).contains(p)) {editTitleLanguage();return;}
-      if(l.wide(5).contains(p)) {RenderLock lock(*this);screen=Screen::Visibility;message.clear();}
+      if(l.setting(0).contains(p)) {settings(false);return;}
+      if(l.setting(1).contains(p)) {settings(true);return;}
+      if(l.setting(2).contains(p)) {RenderLock lock(*this);auto next=preferences;next.hideSolved=!next.hideSolved;savePrefs(std::move(next));}
+      if(l.setting(3).contains(p)) {openNetwork(Task::Restore);return;}
+      if(l.setting(4).contains(p)) {editTitleLanguage();return;}
+      if(l.setting(5).contains(p)) {RenderLock lock(*this);screen=Screen::Visibility;message.clear();}
+      if(l.setting(6).contains(p)) {
+        RenderLock lock(*this);auto next=preferences;next.removeSyncedSolved=!next.removeSyncedSolved;
+        if(savePrefs(std::move(next)) && preferences.removeSyncedSolved)
+          message="Only verified solved backups are removed locally.";
+      }
       break;
     case Screen::Visibility:
       for(size_t i=0;i<games.size();++i)if(l.gameButton(static_cast<int>(i)).contains(p)){
@@ -648,14 +682,15 @@ void LibraryActivity::render(RenderLock&&) {
       }
     }
   } else if(screen==Screen::Settings) {
-    line(renderer,l.headline(),"Puzzle server",UI_12_FONT_ID,true);
-    button(renderer,l.wide(0),config.origin.empty()?"Set server URL":config.origin);
-    button(renderer,l.wide(1),config.token.empty()?"Set optional device token":"Replace / clear device token");
-    button(renderer,l.wide(2),preferences.hideSolved?"Show solved puzzles: Off":"Show solved puzzles: On");
-    button(renderer,l.wide(3),"Restore started",!busy);
-    button(renderer,l.wide(4),"Puzzle title language: "+preferences.titleLanguage);
-    button(renderer,l.wide(5),"Visible puzzle types");
-    auto help=l.wide(6);help.h/=2;
+    line(renderer,l.headline(),"Puzzle settings",UI_12_FONT_ID,true);
+    button(renderer,l.setting(0),config.origin.empty()?"Set server URL":config.origin);
+    button(renderer,l.setting(1),config.token.empty()?"Set optional device token":"Replace / clear device token");
+    button(renderer,l.setting(2),preferences.hideSolved?"Show solved puzzles: Off":"Show solved puzzles: On");
+    button(renderer,l.setting(3),"Restore started",!busy);
+    button(renderer,l.setting(4),"Puzzle title language: "+preferences.titleLanguage);
+    button(renderer,l.setting(5),"Visible puzzle types");
+    button(renderer,l.setting(6),preferences.removeSyncedSolved?"Remove solved after sync: On":"Remove solved after sync: Off");
+    auto help=l.setting(7);help.h/=2;
     line(renderer,help,"HTTPS: built-in public CA roots (optional SD CA).",SMALL_FONT_ID);
     help.y+=help.h;
     line(renderer,help,"HTTP: trusted LAN only; tokens require HTTPS.",SMALL_FONT_ID);

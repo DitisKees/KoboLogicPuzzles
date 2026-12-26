@@ -88,6 +88,11 @@ bool loadPreferences(Preferences& out) {
   if(!read(preferencesPath,65536,raw) || deserializeJson(doc,raw) || doc["version"]!=1 ||
       !doc["hideSolved"].is<bool>()) return false;
   Preferences next;next.hideSolved=doc["hideSolved"].as<bool>();
+  // Opt-in only; an older preferences file retains all solved downloads.
+  if(!doc["removeSyncedSolved"].isNull()) {
+    if(!doc["removeSyncedSolved"].is<bool>()) return false;
+    next.removeSyncedSolved=doc["removeSyncedSolved"].as<bool>();
+  }
   if(!doc["titleLanguage"].isNull())next.titleLanguage=str(doc["titleLanguage"]);
   next.lastPlayed=str(doc["lastPlayed"]);
   if(!doc["hiddenGames"].isNull()){
@@ -109,6 +114,7 @@ bool loadPreferences(Preferences& out) {
 bool savePreferences(const Preferences& prefs) {
   if(!prefs.visibilityValid()||!validTitleLanguage(prefs.titleLanguage)||(!prefs.lastPlayed.empty()&&!safeId(prefs.lastPlayed)))return false;
   JsonDocument doc;doc["version"]=1;doc["hideSolved"]=prefs.hideSolved;
+  doc["removeSyncedSolved"]=prefs.removeSyncedSolved;
   doc["titleLanguage"]=prefs.titleLanguage;doc["lastPlayed"]=prefs.lastPlayed;
   auto hidden=doc["hiddenGames"].to<JsonArray>();
   for(auto game:games)if(prefs.hidden(game))hidden.add(game);
@@ -270,16 +276,24 @@ bool addBoard(const SavedBoard& b) {
   list.insert(list.begin(),b.definition.id);
   return writeIndex(list);
 }
-bool removeBoard(const std::string& id) {
+namespace {
+bool removeDownload(const std::string& id,bool solvedOnly,std::string_view origin,std::string_view revision) {
   std::vector<std::string> list; SavedBoard b;
   if(!ids(list) || !loadBoard(id,b) || b.dirty || b.conflict) return false;
+  if(solvedOnly && !b.matchesSyncedSolved(origin,revision)) return false;
   const auto it=std::find(list.begin(),list.end(),id);
   if(it==list.end()) return false;
   list.erase(it);
   if(!writeIndex(list)) return false;
-  // Removal is explicit, and only clean, backed-up or unstarted data may be removed.
+  // Only clean, backed-up or unstarted data may be removed. Never send a
+  // deletion to the server; only the local download and its extras go away.
   for(const auto* suffix:{".json",".view",".checkpoint"})
     Storage.remove((boardPath(id)+suffix).c_str());
   return true;
+}
+}
+bool removeBoard(const std::string& id) {return removeDownload(id,false,{},{});}
+bool removeSyncedSolvedBoard(const std::string& id,std::string_view origin,std::string_view revision) {
+  return removeDownload(id,true,origin,revision);
 }
 }

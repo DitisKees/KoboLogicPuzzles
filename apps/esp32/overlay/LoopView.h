@@ -4,6 +4,32 @@
 
 namespace klp {
 struct RealPoint {double x=0,y=0;};
+// Keep irregular-grid guides legible, with visibly heavier walls and crosses.
+struct LoopStrokeStyle {
+  int guide,wall,dot,crossRadius,crossStroke;
+  static LoopStrokeStyle forPitch(double pitch,bool miniature=false) {
+    const int guide=pitch>=16?2:1;
+    return {guide,miniature?2:std::max(guide+3,std::min(9,static_cast<int>(pitch/8))),
+      std::clamp(static_cast<int>(pitch/14),2,4),
+      std::clamp(static_cast<int>(pitch/6),5,9),
+      std::clamp(static_cast<int>(pitch/18),2,3)};
+  }
+};
+struct LoopCrossGeometry {
+  RealPoint center,unit;
+  double radius=0,gap=0;
+  int stroke=1;
+  static LoopCrossGeometry make(RealPoint a,RealPoint b,const LoopStrokeStyle& style) {
+    const double dx=b.x-a.x,dy=b.y-a.y,length=std::hypot(dx,dy);
+    if(length<=0) return {};
+    // Short sides of irregular polygons need smaller marks than the median
+    // edge pitch suggests. Leave both ends of the guide intact.
+    const double radius=std::min(static_cast<double>(style.crossRadius),length/4);
+    const int stroke=std::clamp(static_cast<int>(length/6),1,style.crossStroke);
+    return {{(a.x+b.x)/2,(a.y+b.y)/2},{dx/length,dy/length},
+      radius,std::min(length*.45,radius+stroke+1),stroke};
+  }
+};
 struct LoopView {
   Rect area;double x=0,y=0,scale=1;
   RealPoint screen(LoopPoint p) const{return {x+p.x*scale,y+p.y*scale};}

@@ -88,6 +88,11 @@ struct ServerConfig {
         token.find_first_not_of("0123456789abcdefABCDEF")==std::string::npos));
   }
 };
+// Only a clean, completed record with an acknowledged server revision is
+// eligible to be skipped or removed. Dirty/conflicted solutions need sync.
+inline bool syncedSolved(bool completed,bool dirty,bool conflict,std::string_view revision) {
+  return completed && !dirty && !conflict && !revision.empty() && validRevision(revision);
+}
 struct SavedBoard {
   FillDefinition definition;
   std::string origin, marks, revision, conflictRevision;
@@ -98,6 +103,10 @@ struct SavedBoard {
         (!conflict || dirty) && (conflict || conflictRevision.empty()) &&
         (dirty || !revision.empty() || (!completed && marks==blankMarks(definition))) &&
         validBoardMarks(definition,marks,completed);
+  }
+  bool syncedSolved() const { return klp::syncedSolved(completed,dirty,conflict,revision); }
+  bool matchesSyncedSolved(std::string_view server,std::string_view confirmedRevision) const {
+    return syncedSolved() && origin==server && revision==confirmedRevision;
   }
   bool updateMarks(const FillAPix& puzzle) {
     return updateMarks(FillAPix::apiMarks(puzzle.marks),puzzle.solved());

@@ -6,7 +6,7 @@ SDK submodules.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.19.1 automatically crosses finished Nonogram lines, matching KOReader. Version 0.19.0 requires verified HTTPS for native reading sync, removes the web settings password on joined Wi-Fi, adds named filters and hidden game types, improves directional Hashi swipes and skips metadata for completed puzzles. Version 0.18.0 improves physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.19.2 improves Slitherlink contrast and skips already-synced solved downloads during bulk sync, with optional automatic removal. Version 0.19.1 automatically crosses finished Nonogram lines, matching KOReader. Version 0.19.0 requires verified HTTPS for native reading sync, removes the web settings password on joined Wi-Fi, adds named filters and hidden game types, improves directional Hashi swipes and skips metadata for completed puzzles. Version 0.18.0 improves physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 available through **Play demo: Heart** while no valid puzzle server is configured.
 
@@ -62,20 +62,24 @@ available through **Play demo: Heart** while no valid puzzle server is configure
    confirmation; if the server changes again before resolution, choose
    again. No automatic overwrite or background sync. Sync shows a start and final screen with occasional progress refreshes (at most once every 12 seconds), without changing per-board persistence or retries. A source/layout
    mismatch is reported instead of applying an incompatible response.
-6. **Sync all** in the library synchronizes all downloads belonging to the
-   configured server, including hidden solved boards. It streams the progress
-   index (bounded per entry and by overall size) and skips clean unchanged
-   revisions. If the index fails, it falls back to individual checks. Dirty
-   boards always use revision-aware uploads. Conflicts require an explicit
-   choice; no other board is overwritten. Conditional metadata refresh updates
-   known original titles and Nonogram/Hashi/Galaxies/Link-a-Pix/Nurikabe/Tapa/Heyawake/Tents/Battleships/Akari ratings and Slitherlink difficulty without changing
-   marks on unfinished puzzles. Completed puzzles keep their cached metadata and still sync progress normally. Failed requests are retried on a later explicit sync.
+6. **Sync all** synchronizes unfinished or locally changed downloads belonging
+   to the configured server, including hidden games. Already-synced solved
+   puzzles are skipped (including on fallback), and keep their cached
+   metadata. Dirty solved progress is still uploaded. The shared progress
+   index is streamed only when clean downloads need revision checks; if the
+   index fails, those checks fall back to individual requests. Dirty boards
+   always use revision-aware uploads and conflicts require an explicit choice.
+   Conditional metadata refresh updates known original titles, ratings and
+   Slitherlink difficulty without changing marks on unfinished puzzles.
+   Individual **Sync progress** still checks a solved download explicitly.
+   Failed requests are retried on a later explicit sync.
 7. In each game's Filters screen set **Queue** to 0–20 matching unstarted
    puzzles (default 0, disabled). Sync all refills after syncing pending
    changes using the exact same server filters and ordering as Browse. It
    skips hidden game types and excludes started, dirty, conflicting and other-server downloads, verifies
    each new board's progress, deduplicates by layout, and respects the
-   combined 40-download limit. It does not evict existing boards. A shortfall
+   combined 40-download limit. It does not evict existing boards unless
+   automatic removal of verified solved downloads is enabled. A shortfall
    is reported when matching stock or free capacity runs out.
 8. **Settings > Restore started** explicitly looks for missing in-progress
    server puzzles and restores supported boards in groups of up to ten
@@ -86,8 +90,13 @@ available through **Play demo: Heart** while no valid puzzle server is configure
    edits or conflicts). Tap All games in the offline library to filter the list by game.
    Continue opens the last played unfinished board in the current filter, or another
    started board if that one is unavailable; conflicting boards are excluded.
-9. Remove a download only after resolving pending changes. Removal
-   never deletes the server backup. Changing the server URL clears the
+9. Enable **Settings > Remove solved after sync** (also available in browser
+   library settings, off by default) to free download slots after sync. Only a
+   clean solved board with a confirmed matching server revision is removed,
+   including its local checkpoint and view. Its server backup is retained and
+   it can be downloaded again from the catalog. Pending/failed uploads,
+   conflicts and other-server downloads are kept. Cleanup happens before queue
+   refill. You can also remove individual clean downloads manually. Changing the server URL clears the
    old token; downloaded boards remain playable, but progress will only
    sync to the original URL.
 
@@ -127,7 +136,7 @@ To configure Logic Puzzles and FTP on a larger screen, use CrossPoint
 **File transfer → Join a network**, then open the displayed HTTP address
 in your browser and choose **Logic Puzzles** (also linked from Reader settings).
 No temporary password is required. Open the numeric device IP address (not an arbitrary hostname). The page edits server URL, write-only replacement/clear
-token, FTP host/port/user/write-only password, hide-solved setting, title
+token, FTP host/port/user/write-only password, hide-solved and remove-solved settings, title
 language, visible puzzle types, every game's named catalog filters, order and queue, grid assists and
 Hashi candidate guides. Save each section independently. Changes use the
 same validation and SD files as the device UI. Changing a server address
@@ -222,8 +231,11 @@ on KOReader without translation of layouts or loss of exclusions.
 
 **Slitherlink:** Draw, Cross and Clear operate on canonical edges; taps and
 edge strokes work for square and irregular tilings alike. A stroke is one
-undoable move. Completed clues are struck through, their unused edges are
-lightened, and inconsistent clues and junctions are flagged. Trace highlights
+undoable move. Thick black walls stand out from still-legible undecided
+grid guides on square and irregular tilings. Bold crosses interrupt only
+their own thinner, lighter guide, and scale to the actual edge length.
+Completed clues are struck through and their unused edges are thinner and
+lighter; this is only a visual cue. Inconsistent clues and junctions are flagged. Trace highlights
 a connected wall sequence, fading other groups. Matching endpoint labels
 rank sequences by length (A for the longest); Tools can switch to circles or
 turn them off. Closed disconnected loops are not accepted as solved; a

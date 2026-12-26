@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <HalStorage.h>
 #include <cstdio>
+#include <utility>
 #include "fontIds.h"
 
 namespace klp {
@@ -204,16 +205,21 @@ void LoopActivity::loop() {
   if(close)finish();else if(redraw)requestUpdate();
 }
 void LoopActivity::renderBoard(const LoopView& v,bool miniature) {
-  // One bounded rasterizer for every edge orientation. An alternating-pixel
-  // stroke approximates light gray on the 1-bit fast-refresh surface.
-  auto segment=[&](RealPoint a,RealPoint b,int thick,bool faded) {
+  // One bounded rasterizer for every edge orientation. Use a fixed pixel
+  // pattern for wide gray strokes (overlapping stamps cannot make them black)
+  // and a step-based pattern for single-pixel guides, even on diagonal edges.
+  enum class Ink { Black, Guide, Light };
+  auto segment=[&](RealPoint a,RealPoint b,int thick,Ink ink) {
     if(!v.clip(a,b,thick)) return;
     int x=static_cast<int>(std::lround(a.x)),y=static_cast<int>(std::lround(a.y)),ex=static_cast<int>(std::lround(b.x)),ey=static_cast<int>(std::lround(b.y));
     int dx=std::abs(ex-x),dy=-std::abs(ey-y),sx=x<ex?1:-1,sy=y<ey?1:-1,err=dx+dy;
     int step=0;
     for(;;) {
       for(int oy=-thick/2;oy<(thick+1)/2;++oy)for(int ox=-thick/2;ox<(thick+1)/2;++ox) {
-        Point p{x+ox,y+oy};if(v.area.contains(p)&&(!faded||((step+ox+oy)&1)==0)) renderer.drawPixel(p.x,p.y,true);
+        Point p{x+ox,y+oy};
+        const int phase=(thick==1?step:p.x+2*p.y)&3;
+        if(v.area.contains(p)&&(ink==Ink::Black || phase<(ink==Ink::Guide?3:2)))
+          renderer.drawPixel(p.x,p.y,true);
       }
       if(x==ex&&y==ey)break;
       ++step;int e2=2*err;if(e2>=dy){err+=dy;x+=sx;}if(e2<=dx){err+=dx;y+=sy;}
@@ -221,26 +227,56 @@ void LoopActivity::renderBoard(const LoopView& v,bool miniature) {
   };
   const int selected=mode==Mode::Trace&&trace>=0?board.state.edgeGroup[trace]:-1;
   const double pitch=viewport.edgeSize*v.scale;
-  for(size_t i=0;i<board.graph.edges.size();++i) {
-    auto e=board.graph.edges[i];auto a=v.screen(board.graph.vertices[e.first]),b=v.screen(board.graph.vertices[e.second]);
-    char mark=board.marks[i];
-    if(mark=='#') segment(a,b,miniature?2:selected==board.state.edgeGroup[i]&&selected>=0?5:3,selected>=0&&selected!=board.state.edgeGroup[i]);
-    else {
-      segment(a,b,1,mark=='x'||board.state.fulfilledEdge[i]);
-      if(mark=='x'&&!miniature) {
-        RealPoint m{(a.x+b.x)/2,(a.y+b.y)/2};int r=std::clamp(static_cast<int>(pitch/5),3,5);
-        // Keep the cross distinct from a grid line, including diagonal edges.
-        double dx=b.x-a.x,dy=b.y-a.y,len=std::hypot(dx,dy);if(len>0){
-          double ux=dx/len,uy=dy/len;
-          segment({m.x+r*(ux-uy),m.y+r*(uy+ux)},{m.x-r*(ux-uy),m.y-r*(uy+ux)},1,false);
-          segment({m.x+r*(ux+uy),m.y+r*(uy-ux)},{m.x-r*(ux+uy),m.y-r*(uy-ux)},1,false);
-        }
+  const auto style=LoopStrokeStyle::forPitch(pitch,miniature);
+  auto endpointsFor=[&](size_t i) {
+    const auto e=board.graph.edges[i];
+    return std::pair{v.screen(board.graph.vertices[e.first]),v.screen(board.graph.vertices[e.second])};
+  };
+  // Guides first. Break only the crossed edge's guide around its midpoint,
+  // rather than erasing other edges or vertices of a dense irregular grid.
+  for(size_t i=0;i<board.graph.edges.size();++i) if(board.marks[i]!='#') {
+    const auto [a,b]=endpointsFor(i);
+    if(board.marks[i]=='x' && !miniature) {
+      const auto cross=LoopCrossGeometry::make(a,b,style);
+      const auto m=cross.center,u=cross.unit;
+      if(cross.radius>0) {
+        segment(a,{m.x-u.x*cross.gap,m.y-u.y*cross.gap},1,Ink::Light);
+        segment({m.x+u.x*cross.gap,m.y+u.y*cross.gap},b,1,Ink::Light);
       }
+    } else if(board.marks[i]=='x' || board.state.fulfilledEdge[i]) segment(a,b,1,Ink::Light);
+    else segment(a,b,miniature?1:style.guide,Ink::Guide);
+  }
+  if(!miniature) {
+    if(pitch>=10) for(size_t i=0;i<board.graph.vertices.size();++i) {
+      // The walls themselves already mark their incident vertices.
+      if(board.state.degree[i]!=0) continue;
+      auto p=v.screen(board.graph.vertices[i]);
+      int x=static_cast<int>(std::lround(p.x)),y=static_cast<int>(std::lround(p.y));
+      if(v.area.contains({x-style.dot/2,y-style.dot/2}) &&
+         v.area.contains({x+(style.dot-1)/2,y+(style.dot-1)/2}))
+        renderer.fillRect(x-style.dot/2,y-style.dot/2,style.dot,style.dot);
     }
-    if(error==static_cast<int>(i)) {
-      int x=static_cast<int>(std::lround((a.x+b.x)/2)),y=static_cast<int>(std::lround((a.y+b.y)/2));
-      if(v.area.contains({x-6,y-6})&&v.area.contains({x+6,y+6})) renderer.drawRect(x-6,y-6,13,13,2,true);
+    for(size_t i=0;i<board.graph.edges.size();++i) if(board.marks[i]=='x') {
+      const auto [a,b]=endpointsFor(i);
+      const auto cross=LoopCrossGeometry::make(a,b,style);
+      if(cross.radius<=0) continue;
+      const auto m=cross.center,u=cross.unit;const double r=cross.radius;
+      const RealPoint armA{r*(u.x-u.y),r*(u.y+u.x)},armB{r*(u.x+u.y),r*(u.y-u.x)};
+      segment({m.x-armA.x,m.y-armA.y},{m.x+armA.x,m.y+armA.y},cross.stroke,Ink::Black);
+      segment({m.x-armB.x,m.y-armB.y},{m.x+armB.x,m.y+armB.y},cross.stroke,Ink::Black);
     }
+  }
+  // Draw walls last so they are continuous at shared vertices and remain
+  // visibly distinct from both undecided guides and explicit crosses.
+  for(size_t i=0;i<board.graph.edges.size();++i) if(board.marks[i]=='#') {
+    const auto [a,b]=endpointsFor(i);
+    const bool active=selected>=0&&selected==board.state.edgeGroup[i];
+    segment(a,b,style.wall+(active&&!miniature?2:0),selected>=0&&!active?Ink::Light:Ink::Black);
+  }
+  if(error>=0 && static_cast<size_t>(error)<board.graph.edges.size()) {
+    const auto [a,b]=endpointsFor(error);
+    int x=static_cast<int>(std::lround((a.x+b.x)/2)),y=static_cast<int>(std::lround((a.y+b.y)/2));
+    if(v.area.contains({x-6,y-6})&&v.area.contains({x+6,y+6})) renderer.drawRect(x-6,y-6,13,13,2,true);
   }
   if(miniature) return;
   // Face labels are placed at the server's actual clue positions.
@@ -266,7 +302,6 @@ void LoopActivity::renderBoard(const LoopView& v,bool miniature) {
     auto p=v.screen(board.graph.vertices[i]);int x=static_cast<int>(std::lround(p.x)),y=static_cast<int>(std::lround(p.y));
     if(!v.area.contains({x-2,y-2})||!v.area.contains({x+2,y+2}))continue;
     if(board.state.degree[i]>2) {renderer.drawRect(x-2,y-2,5,5,2,true);continue;}
-    if(board.state.degree[i]==0 && pitch>=10) renderer.fillRect(x,y,1,1);
     if(!endpoints||board.state.degree[i]!=1) continue;
     int g=board.state.vertexGroup[i];if(g<0)continue;
     if(endpoints==1||pitch<18||board.state.groups[g].endpoints!=2||board.state.groups[g].junctions>0) renderer.drawRect(x-2,y-2,5,5);
