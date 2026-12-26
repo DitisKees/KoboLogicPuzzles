@@ -6,7 +6,7 @@ SDK submodules.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.19.2 improves Slitherlink contrast and skips already-synced solved downloads during bulk sync, with optional automatic removal. Version 0.19.1 automatically crosses finished Nonogram lines, matching KOReader. Version 0.19.0 requires verified HTTPS for native reading sync, removes the web settings password on joined Wi-Fi, adds named filters and hidden game types, improves directional Hashi swipes and skips metadata for completed puzzles. Version 0.18.0 improves physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.19.3 displays all available difficulty and solvability ratings in the catalog and offline library. Version 0.19.2 improves Slitherlink contrast and skips already-synced solved downloads during bulk sync, with optional automatic removal. Version 0.19.1 automatically crosses finished Nonogram lines, matching KOReader. Version 0.19.0 requires verified HTTPS for native reading sync, removes the web settings password on joined Wi-Fi, adds named filters and hidden game types, improves directional Hashi swipes and skips metadata for completed puzzles. Version 0.18.0 improves physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 available through **Play demo: Heart** while no valid puzzle server is configured.
 
@@ -35,6 +35,12 @@ available through **Play demo: Heart** while no valid puzzle server is configure
    accepts en (default), nl, original or another server-supported language code.
    Cached translations are only used when matched to the original; missing translations
    fall back to the original title. Metadata sync refreshes the cached translations for unfinished puzzles.
+   Catalog and offline library entries display the available ratings beneath
+   the title and size/status/source line. Nonogram shows numeric difficulty
+   out of 5 and the named solvability level (plus quality if available);
+   other games display their named difficulty and solvability, Slitherlink
+   shows difficulty and tiling, and Fill-a-Pix shows source-provided quality
+   and complexity when present. Missing ratings are not inferred.
    Open **Filters** to set width, height and multiple sources. Nonograms
    additionally support difficulty (1–5, quarter-star increments) and
    solvability (the six KOReader levels). Hashi supports Easy, Medium, Hard
@@ -71,6 +77,8 @@ available through **Play demo: Heart** while no valid puzzle server is configure
    always use revision-aware uploads and conflicts require an explicit choice.
    Conditional metadata refresh updates known original titles, ratings and
    Slitherlink difficulty without changing marks on unfinished puzzles.
+   Existing Nonogram and Fill-a-Pix downloads obtain the new optional
+   quality/complexity fields during their next normal metadata refresh.
    Individual **Sync progress** still checks a solved download explicitly.
    Failed requests are retried on a later explicit sync.
 7. In each game's Filters screen set **Queue** to 0–20 matching unstarted

@@ -161,6 +161,7 @@ struct FillDefinition {
   std::string displayTitle()const{return titleFor(displayLanguage);}
 
   int difficultyQuarter=0,solvability=0;
+  int qualityHundredths=0,complexityPercent=-1;
   std::string namedDifficulty{},namedSolvability{};
   LoopGraph loop{};
   std::string loopTiling{},loopDifficulty{};
