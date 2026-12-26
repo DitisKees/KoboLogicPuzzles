@@ -194,7 +194,12 @@ void PuzzleActivity::onEnter() {
   if(!saveFailed) {
     if(downloaded&&puzzle.definition.objects()&&puzzle.solved()&&!saved.completed)changed(true);
     if(!puzzle.definition.nonogram()) changed(puzzle.applyAssists(assists));
-    else if(isNewNonogram()) changed(puzzle.applyAssists(assists,true));
+    else if(isNewNonogram()) {
+      nonogramStartPending=true;
+      const bool crossed=puzzle.autoCrossAtStart();
+      const bool automatic=puzzle.applyAssists(assists,true);
+      changed(crossed || automatic);
+    }
   }
   requestUpdate();
 }
@@ -217,6 +222,7 @@ bool PuzzleActivity::isNewNonogram() const {
 }
 void PuzzleActivity::commitStroke() {
   if(!puzzle.finishStroke()) return;
+  nonogramStartPending=false;
   puzzle.applyAssists(assists);
   changed(true);
 }
@@ -302,6 +308,7 @@ void PuzzleActivity::onAction(Action action,const PuzzleLayout& layout) {
     case Action::Undo: case Action::Redo: {
       const auto before=puzzle.marks;
       const bool moved=action==Action::Undo ? puzzle.undo() : puzzle.redo();
+      if(moved) nonogramStartPending=false;
       if (moved && !overview) followChange(layout,before);
       changed(moved);
       break;
@@ -365,7 +372,7 @@ void PuzzleActivity::onDialogTap(Point p) {
         next.nonogramAutoTrivial=static_cast<NonogramAssistMode>(i);
         // The ESP32 settings are accessible from the board itself. Allow
         // choosing a start mode before the first move on a fresh board.
-        apply=isNewNonogram() && next.nonogramAutoTrivial!=NonogramAssistMode::Off;
+        apply=nonogramStartPending && next.nonogramAutoTrivial!=NonogramAssistMode::Off;
       } else {
         bool& option=i==0?next.fillAutoZeros:i==1?next.fillAutoMax:next.fillAutoMatched;
         option=!option;
@@ -395,6 +402,7 @@ void PuzzleActivity::onDialogTap(Point p) {
         } else notice="Checkpoint could not be saved.";
         dialog=Dialog::Notice;
       } else if (which==1 && hasCheckpoint) {
+        nonogramStartPending=false;
         changed(puzzle.replace(checkpoint));
         dialog=Dialog::None;
       } else if (which==2) dialog=Dialog::None;
@@ -402,8 +410,10 @@ void PuzzleActivity::onDialogTap(Point p) {
     case Dialog::Restart:
       if (which==1) {
         const bool reset=puzzle.replace(puzzle.blank());
+        nonogramStartPending=puzzle.definition.nonogram();
+        const bool crossed=puzzle.autoCrossAtStart();
         const bool automatic=puzzle.applyAssists(assists,true);
-        changed(reset || automatic);
+        changed(reset || crossed || automatic);
         dialog=Dialog::None;
       } else if (which==2) dialog=Dialog::None;
       break;

@@ -6,7 +6,7 @@ SDK submodules.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.19.0 requires verified HTTPS for native reading sync, removes the web settings password on joined Wi-Fi, adds named filters and hidden game types, improves directional Hashi swipes and skips metadata for completed puzzles. Version 0.18.0 improves physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.19.1 automatically crosses finished Nonogram lines, matching KOReader. Version 0.19.0 requires verified HTTPS for native reading sync, removes the web settings password on joined Wi-Fi, adds named filters and hidden game types, improves directional Hashi swipes and skips metadata for completed puzzles. Version 0.18.0 improves physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 available through **Play demo: Heart** while no valid puzzle server is configured.
 
@@ -154,6 +154,11 @@ is removed. All toolbar buttons remain at least 44 pixels high.
   clears the starting mark; the whole drag is one undoable move. The grid
   refreshes when the finger is released so touch polling is not interrupted
   by an in-flight e-ink repaint.
+- **Nonogram** automatically crosses the unknown cells in a row or column
+  once its filled runs exactly match the clues, including empty lines at
+  the start or after a restart. This is separate from the optional
+  trivial-line assist and has its own undo step. Resuming progress, undo/redo
+  and restoring a checkpoint do not re-run automatic crossing.
 - **Tools → Game settings → Auto fill trivial lines** (Nonogram)
   offers **Off** (default), **At puzzle start** (new or restarted puzzle),
   and **After every move** (also at the start and after each committed

@@ -372,6 +372,101 @@ void testLibrary() {
   FillAPix::Board parsed;
   assert(!FillAPix::parseApiMarks("..z",3,parsed));
 }
+void testNonogramAutoCross() {
+  using namespace klp;
+  FillDefinition d;d.game="nonogram";d.width=d.height=4;
+  d.rowClues={{2},{1},{1},{2}};d.columnClues={{1},{1},{1,1},{2}};
+  auto marks=[](const FillAPix& p){return FillAPix::apiMarks(p.marks);};
+  auto load=[](FillAPix& p,std::string_view value) {
+    FillAPix::Board board;
+    assert(FillAPix::parseApiMarks(std::string(value),p.cells,board));
+    p.load(board);
+  };
+  auto tap=[](FillAPix& p,int x,int y,InputMode mode) {
+    assert(p.beginStroke({x,y},mode) && p.finishStroke());
+  };
+
+  FillAPix p(d);
+  assert(!p.autoCrossAtStart());
+  tap(p,3,0,InputMode::Cross);
+  assert(p.beginStroke({0,0},InputMode::Fill));
+  assert(p.extendStroke({1,0}));
+  // A swipe is provisional; finish both rows and columns only on release.
+  assert(marks(p)=="##.x............");
+  assert(p.finishStroke() && marks(p)=="##xxxx..xx..xx..");
+  assert(!p.applyAssists({})); // Auto-cross is independent of trivial-line mode.
+  assert(p.undo() && marks(p)=="##.x............");
+  assert(p.undo() && marks(p)=="...x............");
+  assert(p.redo() && marks(p)=="##.x............");
+  assert(p.redo() && marks(p)=="##xxxx..xx..xx..");
+
+  // Clearing an automatic cross, or crossing an already finished line,
+  // must not immediately re-cross the line.
+  tap(p,2,0,InputMode::Clear);
+  assert(marks(p)=="##.xxx..xx..xx..");
+  tap(p,2,1,InputMode::Cross);
+  assert(marks(p)=="##.xxxx.xx..xx..");
+  // An unrelated fill can finish column 3, but must not re-cross row 0.
+  tap(p,3,2,InputMode::Fill);
+  tap(p,3,3,InputMode::Fill);
+  assert(p.at({2,0})==Mark::Unknown);
+  // A completed line that is broken and then completed again is eligible.
+  tap(p,1,0,InputMode::Clear);
+  tap(p,1,0,InputMode::Fill);
+  assert(p.at({2,0})==Mark::White);
+
+  // Equal black counts are not enough: the runs themselves must match.
+  FillAPix mismatch(d);
+  load(mismatch,"#...............");
+  tap(mismatch,2,0,InputMode::Fill);
+  assert(marks(mismatch)=="#.#.............");
+  mismatch.beginStroke({1,0},InputMode::Fill);
+  mismatch.cancelStroke();
+  assert(marks(mismatch)=="#.#............." && !mismatch.finishStroke());
+
+  // A load or checkpoint restoration preserves even uncrossed matched lines.
+  FillAPix restored(d);
+  load(restored,"##..............");
+  assert(marks(restored)=="##.............." && !restored.canUndo());
+  tap(restored,3,3,InputMode::Cross);
+  assert(marks(restored)=="##.............x");
+  const auto checkpoint=restored.marks;
+  tap(restored,3,2,InputMode::Fill);
+  assert(restored.replace(checkpoint) && marks(restored)=="##.............x");
+
+  // Empty clues are auto-crossed at puzzle start and after restart, as a
+  // separate action. Reopening the exact same marks does not apply the pass.
+  FillDefinition empty;empty.game="nonogram";empty.width=4;empty.height=3;
+  empty.rowClues={{1},{1,1},{}};empty.columnClues={{2},{},{1},{}};
+  FillAPix start(empty);
+  assert(start.autoCrossAtStart() && marks(start)==".x.x.x.xxxxx");
+  assert(!start.autoCrossAtStart());
+  assert(start.undo() && start.marks==start.blank());
+  assert(start.redo() && marks(start)==".x.x.x.xxxxx");
+  tap(start,0,0,InputMode::Fill);
+  assert(start.replace(start.blank()));
+  assert(start.autoCrossAtStart() && marks(start)==".x.x.x.xxxxx");
+  assert(start.undo() && start.marks==start.blank());
+  assert(start.undo() && marks(start)=="#xxx.x.xxxxx");
+
+  // The optional unique-line assist still follows the auto-cross step.
+  FillDefinition tiny;tiny.game="nonogram";tiny.width=tiny.height=2;
+  tiny.rowClues={{1},{1}};tiny.columnClues={{1},{1}};
+  FillAPix assisted(tiny);
+  GridAssists options;options.nonogramAutoTrivial=NonogramAssistMode::EveryMove;
+  tap(assisted,0,0,InputMode::Fill);
+  assert(marks(assisted)=="#xx.");
+  assert(assisted.applyAssists(options) && marks(assisted)=="#xx#" && assisted.solved());
+  assert(assisted.undo() && marks(assisted)=="#xx.");
+  assert(assisted.undo() && marks(assisted)=="#...");
+  assert(assisted.undo() && assisted.marks==assisted.blank());
+
+  // Fill-a-Pix should not gain an unconditional assist.
+  FillAPix fill;
+  assert(!fill.autoCrossAtStart());
+  tap(fill,0,0,InputMode::Fill);
+  assert(marks(fill)==("#"+std::string(fill.cells-1,'.')));
+}
 void testNonogram() {
   using namespace klp;
   FillDefinition d;
@@ -993,6 +1088,7 @@ int main() {
   testHashi();
   testLoop();
   testNonogram();
+  testNonogramAutoCross();
   testFilters();
   testGrid();
   testPhysicalSwipe();

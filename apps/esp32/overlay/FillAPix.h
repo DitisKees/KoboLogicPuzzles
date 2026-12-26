@@ -292,14 +292,54 @@ class FillAPix : public GridMarks {
     if (c.black > target || c.black + c.undecided < target) return ClueState::Conflict;
     return ClueState::Open;
   }
-  std::string line(bool row,int index) const {
+ private:
+  std::string line(const Board& board,bool row,int index) const {
     std::string result;
     for(int i=0;i<(row?width:height);++i) {
-      const auto m=at(row?Cell{i,index}:Cell{index,i});
+      const auto m=board[row?index*width+i:i*width+index];
       result+=m==Black?'#':m==White?'x':'.';
     }
     return result;
   }
+  // Match KOReader: only lines that have just become complete are crossed.
+  // At puzzle start, there is no previous board (empty clues are complete).
+  bool crossCompletedLines(const Board* before) {
+    if(!definition.nonogram() || strokeActive()) return false;
+    std::array<bool,maxGridSide*2> affected{};
+    if(before) {
+      // Only a change to the filled cells can newly satisfy a run sequence.
+      for(int y=0;y<height;++y) for(int x=0;x<width;++x) {
+        const int i=y*width+x;
+        if((marks[i]==Black)!=((*before)[i]==Black)) {
+          affected[y]=true;
+          affected[height+x]=true;
+        }
+      }
+    } else std::fill_n(affected.begin(),height+width,true);
+    bool changed=false;
+    for(int key=0;key<height+width;++key) if(affected[key]) {
+      const bool row=key<height;
+      const int index=row?key:key-height;
+      const auto& clues=(row?definition.rowClues:definition.columnClues)[index];
+      const auto current=line(row,index);
+      if(current.find('.')==std::string::npos || blackRuns(current)!=clues ||
+         (before && blackRuns(line(*before,row,index))==clues)) continue;
+      for(int i=0;i<static_cast<int>(current.size());++i) {
+        auto& mark=marks[row?index*width+i:i*width+index];
+        if(mark==Unknown){mark=White;changed=true;}
+      }
+    }
+    // Record a separate automatic move, without re-running it on undo/redo.
+    return changed && replace(marks);
+  }
+ public:
+  std::string line(bool row,int index) const { return line(marks,row,index); }
+  bool finishStroke() {
+    if(!GridMarks::finishStroke()) return false;
+    crossCompletedLines(previousSnapshot());
+    return true;
+  }
+  bool autoCrossAtStart() { return crossCompletedLines(nullptr); }
   LineClues lineClues(bool row,int index) const {
     return analyzeLine(line(row,index),(row?definition.rowClues:definition.columnClues)[index]);
   }
