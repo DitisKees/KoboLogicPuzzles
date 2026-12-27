@@ -2877,6 +2877,7 @@ local function testFillAPixUI()
     }
     assert(plugin.store:updateSettings({ server = "http://example.test:8080" }))
     local large, small = wireFillAPix(1, 118, 100), wireFillAPix(2)
+    large.metadata.solvability = "advanced_logic"
     local onlineCalls = 0
     plugin.online = function(_, operation)
         onlineCalls = onlineCalls + 1
@@ -2902,7 +2903,7 @@ local function testFillAPixUI()
     UI:getTopmostVisibleWidget().buttons[1][1].callback()
     saveFilterInput("Width", "101-125")
     plugin:browse()
-    assert(plugin.catalog.item_table[2].details == "Sample · Fill-a-Pix.net")
+    assert(plugin.catalog.item_table[2].details == "Sample · Fill-a-Pix.net · Advanced logic")
     plugin.catalog.item_table[2].callback()
     local game = assert(plugin.game)
     assert(game.board.width == 118 and game.layout.leftSlots == 0 and game.layout.topSlots == 0)
@@ -3243,7 +3244,7 @@ local function testSlitherlinkUI()
         id = "slitherlink-" .. string.rep("a", 64), game = "slitherlink", schemaVersion = 1,
         width = 1, height = 2, title = "Polygon fixture",
         metadata = { tiling = "snub-square", source = "test-library", sourceName = "Test Library", faceCount = 2,
-            difficulty = "tricky" },
+            difficulty = "tricky", solvability = "basic_logic" },
         vertices = { {x = 0, y = 0}, {x = 0, y = 40}, {x = 40, y = 0}, {x = 40, y = 40}, {x = 75, y = 20} },
         edges = { {first = 0, second = 1}, {first = 0, second = 2}, {first = 1, second = 3},
             {first = 2, second = 3}, {first = 2, second = 4}, {first = 3, second = 4} },
@@ -3294,7 +3295,7 @@ local function testSlitherlinkUI()
     assert(plugin.catalog.item_table[4].text == "Shuffle again")
     plugin.catalog.item_table[3].callback()
     assert(plugin.catalog.item_table[3].text == "Shuffle again")
-    assert(plugin.catalog.item_table[2].details == "Snub-Square · Tricky · Test Library")
+    assert(plugin.catalog.item_table[2].details == "Snub-Square · Tricky · Test Library · Basic logic")
     plugin.catalog.item_table[2].callback()
     local game = assert(plugin.game)
     local function edgeAt(i)
