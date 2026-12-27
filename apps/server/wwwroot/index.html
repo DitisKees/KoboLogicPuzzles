@@ -22,6 +22,7 @@
             <a href="#inventory"><span class="nav-icon inventory-icon" aria-hidden="true"></span>Inventory</a>
             <a href="#generation"><span class="nav-icon generation-icon" aria-hidden="true"></span>Generation</a>
             <a href="#catalog"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Catalog</a>
+            <a href="#solvability"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Solvability</a>
             <a href="#translations"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Translations</a>
             <a href="#duplicates"><span class="nav-icon catalog-icon" aria-hidden="true"></span>Duplicates</a>
             <a href="#history"><span class="nav-icon catalog-icon" aria-hidden="true"></span>History</a>
@@ -185,6 +186,25 @@
             <p id="history-error" class="notice" hidden role="status"></p>
             <button type="button" class="activity-button" id="history-load">Load history</button>
             <button type="button" class="activity-button" id="history-more" hidden>Show more</button>
+        </section>
+
+        <section class="panel" id="solvability" aria-labelledby="solvability-title" hidden>
+            <header class="panel-heading">
+                <div><h2 id="solvability-title">Solvability backfill</h2><p id="solvability-status" class="activity-note" role="status">Loading analysis status…</p></div>
+                <button type="button" class="activity-button" id="solvability-refresh">Refresh</button>
+            </header>
+            <p id="solvability-error" class="notice" role="status" hidden></p>
+            <div class="activity-counters" id="solvability-summary"></div>
+            <p class="activity-note">Existing ratings include publisher, importer and generator ratings; backfilled ratings were added by this worker. A puzzle can have a rating even before its independent proof finishes. An inconclusive proof never removes an existing rating.</p>
+            <h3>By puzzle type</h3>
+            <div class="duplicate-scroll" id="solvability-games" role="region" aria-label="Solvability by puzzle type" tabindex="0"></div>
+            <h3>By source</h3>
+            <div class="activity-filters">
+                <label>Game <select id="solvability-game"><option value="">All games</option></select></label>
+            </div>
+            <p class="activity-note">Each puzzle ID is analyzed once and may have multiple source attributions. Source counts can overlap. Cached archived puzzles are included.</p>
+            <div class="duplicate-scroll" id="solvability-sources" role="region" aria-label="Solvability by source" tabindex="0"></div>
+            <p class="activity-note">Checked in the last hour counts puzzle IDs whose most recent analysis was in that window. Pending puzzles have not been analyzed by the current solver version; timeouts and unavailable puzzles are retried separately.</p>
         </section>
 
         <section class="panel" id="duplicates" aria-labelledby="duplicates-title" hidden>

@@ -95,17 +95,27 @@ public sealed partial class PuzzleStore
             command.Parameters.Clear();
             command.Parameters.AddWithValue("$id", id.Value);
             command.Parameters.AddWithValue("$rating", result.Rating);
+            bool? missingWebPbnRating = null;
             if (id.Game == PuzzleGame.Nonogram && result.NonogramLevel is { } level)
             {
                 command.Parameters.AddWithValue("$level", level);
                 if (id.WebPbnId is { } number)
                 {
                     command.Parameters.AddWithValue("$number", number);
-                    // The cached board may have publisher metadata even when the catalog has none.
+                    // The effective rating may come from the catalog or cached
+                    // publisher definition. Record provenance only if neither has it.
+                    command.CommandText = """
+                        SELECT coalesce(json_extract(m.metadata, '$.solvability'),
+                            json_extract(p.definition, '$.metadata.solvability')) IS NULL
+                        FROM puzzles p LEFT JOIN puzzle_metadata m ON m.id = p.id WHERE p.id = $number
+                        """;
+                    missingWebPbnRating = command.ExecuteScalar() is long missing && missing == 1;
                     command.CommandText = """
                         UPDATE puzzles SET definition = json_set(definition, '$.metadata',
                             json_set(coalesce(json_extract(definition, '$.metadata'), '{}'), '$.solvability',
-                            coalesce(json_extract(definition, '$.metadata.solvability'), $level)))
+                            coalesce(json_extract(definition, '$.metadata.solvability'),
+                                (SELECT json_extract(metadata, '$.solvability') FROM puzzle_metadata WHERE id = $number),
+                                $level)))
                         WHERE id = $number;
                         INSERT INTO puzzle_metadata (id, metadata)
                             SELECT id, coalesce(json_extract(definition, '$.metadata'), json_object('solvability',$level))
@@ -162,7 +172,14 @@ public sealed partial class PuzzleStore
                         """;
                 }
             }
-            command.ExecuteNonQuery();
+            var changed = command.ExecuteNonQuery();
+            // The marker survives retries and is cleared only when an actual
+            // source refresh supplies a known replacement rating.
+            if (missingWebPbnRating ?? (changed > 0))
+            {
+                command.CommandText = "UPDATE solvability_analysis SET applied = 1 WHERE puzzle_id = $id";
+                command.ExecuteNonQuery();
+            }
         }
         transaction.Commit();
     }

@@ -56,3 +56,28 @@ proofs survive restarts. A new solver version automatically requeues its
 analyses. The backfill does not delete or invalidate puzzles or player
 progress; a source rating, if present, is not replaced on an inconclusive
 proof.
+
+
+## Monitoring the backfill
+
+Open **Solvability** in the server dashboard to see progress by puzzle type and
+source, including pending, unique, multiple/no-solution, timed-out, unsupported
+and unavailable boards, retry counts and the number of puzzle IDs checked in the
+last hour. The tab automatically refreshes every 30 seconds while visible.
+The expensive aggregation is not added to the main dashboard response.
+
+The dashboard distinguishes ratings already present (including publisher,
+importer and generator ratings) from ratings applied by this backfill. Historical
+ratings do not always record who originally calculated them, so the former are
+not classified as exclusively publisher-provided. A newly supplied source rating
+takes precedence over a previously backfilled rating; a source refresh with no
+rating does not erase the existing one. Cached index entries are not new
+publisher observations. Schema 20 records provenance for subsequent writes; if
+testing an earlier schema-19 build, its existing ratings are conservatively
+shown as pre-existing rather than guessing their origin.
+
+The unit is the actual puzzle ID (the unit of analysis), not deduplicated
+content. A multi-source ID appears in every relevant source row but only once
+in the puzzle type and global totals. Cached archived puzzles are included.
+The `GET /api/v2/dashboard/solvability` management endpoint exposes the same data,
+including worker configuration, current solver version and sampled time.

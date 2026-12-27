@@ -316,3 +316,32 @@ test("catalog breakdown keeps names, totals and arrival actions in separate row 
     row = byId("catalog-content").children[0].children[1].children[0];
     assert.equal(row.children.length, 2);
 });
+
+test("solvability separates ratings from proof outcomes and does not add overlapping source counts", () => {
+    const {byId,context,run}=loadDashboard();
+    const base={total:10,existingRatings:4,backfilledRatings:2,missingRatings:4,pending:3,unique:4,
+        ambiguous:1,unsatisfiable:1,timeout:1,unsupported:0,unavailable:0,retrying:1,checkedLastHour:3,lastCheckedAt:"2026-12-27T13:00:00Z"};
+    context.snapshot={enabled:true,fetchMissingDefinitions:true,sampledAt:"2026-12-27T13:01:00Z",rows:[
+        {...base,game:"link-a-pix",source:null},
+        {...base,game:"link-a-pix",source:"janko"},
+        {...base,game:"link-a-pix",source:"local"},
+    ]};
+    run("renderSolvability(snapshot)");
+    const cards=byId("solvability-summary").children;
+    assert.match(text(cards[0]),/Catalog puzzles 10/);
+    assert.match(text(cards[1]),/70\.0%/);
+    assert.match(text(cards[2]),/Existing ratings 4/);
+    assert.match(text(cards[3]),/Backfilled ratings 2/);
+    assert.match(text(cards[9]),/Checked last hour 3/);
+    assert.match(text(byId("solvability-status")),/Backfill enabled/);
+    const sourceTable=byId("solvability-sources").children[0];
+    assert.equal(sourceTable.children[1].children.length,2);
+    assert.match(text(sourceTable),/Janko/);
+    const sourceSelect=byId("solvability-game");
+    sourceSelect.value="nonogram";
+    sourceSelect.dispatch("change");
+    assert.match(text(byId("solvability-sources")),/No puzzles in this selection/);
+    run("renderSolvability({...snapshot,enabled:false,fetchMissingDefinitions:false,rows:[]})");
+    assert.match(text(byId("solvability-status")),/Backfill disabled · Cached definitions only/);
+    assert.match(text(byId("solvability-games")),/No puzzles/);
+});

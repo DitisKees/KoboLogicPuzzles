@@ -16,6 +16,7 @@ Kobo Logic Puzzles uses `/api/v2`. In optional Token deployment mode, every clie
 | `POST /api/v2/progress/read` | Read progress for up to 100 puzzle IDs. Include `includePuzzle: true` on entries that need a definition. |
 | `POST /api/v2/progress` | Back up up to 100 changed boards with revision checks in one transaction. Returns `{ savedCount, backedUpAt, boards }` after commit. |
 | `GET /api/v2/restore` | Return `{ puzzle, progress }` records for all games. Supply `game` to restore one game. |
+| `GET /api/v2/dashboard/solvability` | Dashboard backfill counts by puzzle ID, game and source, rating provenance, outcomes and recent throughput. Management endpoint. |
 | `GET /api/v2/solvability/status` | Report server backfill counts by game and proof outcome, including pending and inconclusive results. Management endpoint. |
 | `GET /api/v2/hashi/status` | Show Hashi stock, unstarted counts and targets by size, difficulty, and solvability, and generation outcomes for the running server. |
 | `GET /api/v2/slitherlink/status` | Show available sources, generation timeout, and unstarted counts and targets by size, tiling, and difficulty. |

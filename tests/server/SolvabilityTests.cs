@@ -1,4 +1,9 @@
 using KoboLogicPuzzles.Server.ImportedGrids;
+using KoboLogicPuzzles.Server.LinkAPix;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.TestHost;
 using KoboLogicPuzzles.Server.Solvability;
 
 namespace KoboLogicPuzzles.Server.Tests;
@@ -112,4 +117,114 @@ public sealed class SolvabilityTests
         Assert.Equal("basic_logic", stored.Definition!.Metadata.Solvability);
         Assert.Equal("####", stored.Definition.Solution);
     }
+    [Fact]
+    public void PublisherRatingsTakePrecedenceAndCachedRefreshDoesNotChangeProvenance()
+    {
+        using var database = new TestDatabase();
+        var store = database.Store;
+        var now = DateTimeOffset.UtcNow;
+        var id = PuzzleId.FromFillAPix(FillAPixSource.Janko, 1);
+        var metadata = new FillAPixMetadata("janko", "https://example.test/1", Quality: 4.5m);
+        var definition = new FillAPixPuzzleDefinition(id.Value, 2, 2, "Puzzle", null,
+            [4, null, null, null], metadata, "####");
+        var entry = FillAPixCatalogEntry.FromDefinition(id, definition);
+        void Refresh(FillAPixCatalogEntry updated) =>
+            Assert.Equal(1, store.ReplaceFillAPixCatalog(FillAPixSource.Janko, [updated],
+                store.GetFillAPixRefreshState(FillAPixSource.Janko).Revision, now, default));
+        DashboardSolvabilityCount Count() => Assert.Single(store.ReadDashboardSolvability(now),
+            row => row.Game == "fill-a-pix" && row.Source is null);
+        Refresh(entry);
+        Assert.Equal(1L, Count().MissingRatings);
+        // Take the index snapshot before the solver writes. A concurrent cached
+        // refresh must neither erase that rating nor mislabel its provenance.
+        var staleCache = store.ListCachedFillAPix(FillAPixSource.Janko)[id];
+        store.SaveSolvability(id, new("unique", "basic_logic"), now, null);
+        Assert.Equal(1L, Count().BackfilledRatings);
+        Refresh(staleCache);
+        Assert.Equal("basic_logic", store.FindFillAPix(id)!.Value.Entry.Metadata.Solvability);
+        Refresh(store.ListCachedFillAPix(FillAPixSource.Janko)[id]);
+        Assert.Equal(1L, Count().BackfilledRatings);
+        // An actual source response knows better than the background calculation.
+        Refresh(entry with { Metadata = metadata with { Solvability = "advanced_logic" } });
+        Assert.Equal("advanced_logic", store.FindFillAPix(id)!.Value.Entry.Metadata.Solvability);
+        Assert.Equal(1L, Count().ExistingRatings);
+        Assert.Equal(0L, Count().BackfilledRatings);
+        Refresh(entry with { Metadata = metadata with { Solvability = "unknown", Quality = 3.5m } });
+        var refreshed = store.FindFillAPix(id)!.Value.Entry;
+        Assert.Equal("advanced_logic", refreshed.Metadata.Solvability);
+        Assert.Equal(3.5m, refreshed.Metadata.Quality);
+        store.SaveSolvability(id, new("unique", "basic_logic"), now, null);
+        Assert.Equal("advanced_logic", store.FindFillAPix(id)!.Value.Entry.Metadata.Solvability);
+        Assert.Equal(1L, Count().ExistingRatings);
+        // Collection imports can also update a rating for the same immutable board.
+        Assert.False(store.SaveCollectionFillAPix(definition with { Metadata = metadata with { Solvability = "requires_search" } }));
+        Assert.Equal("requires_search", store.FindFillAPix(id)!.Value.Entry.Metadata.Solvability);
+        Assert.Equal(1L, Count().ExistingRatings);
+
+        database.SeedCatalog([TestData.Summary(12)]);
+        store.CachePuzzle(TestData.Puzzle(12));
+        var web = PuzzleId.FromWebPbn(12);
+        store.SaveSolvability(web, new("unique", "basic_logic", 1), now, null);
+        Assert.Equal(1L, Assert.Single(store.ReadDashboardSolvability(now), row => row.Game == "nonogram" && row.Source is null).BackfilledRatings);
+        database.SeedCatalog([TestData.Summary(12) with { Metadata = new PuzzleMetadata(3m, 4m, 4) }]);
+        Assert.Equal(4, store.FindPuzzle(12)!.Metadata!.Solvability);
+        var nonogram = Assert.Single(store.ReadDashboardSolvability(now), row => row.Game == "nonogram" && row.Source is null);
+        Assert.Equal(1L, nonogram.ExistingRatings);
+        Assert.Equal(0L, nonogram.BackfilledRatings);
+    }
+
+    [Fact]
+    public async Task DashboardCountsAllSourcesWithoutDoubleCountingSharedPuzzleIdsAndReportsRecentWork()
+    {
+        using var database = new TestDatabase();
+        var store = database.Store;
+        var now = DateTimeOffset.UtcNow;
+        // Two cached definitions and one metadata-only puzzle are all in scope.
+        // Include an existing publisher rating on one of them.
+        database.SeedCatalog([TestData.Summary(1) with { Metadata = new PuzzleMetadata(2m, 3m, 2) },
+            TestData.Summary(2), TestData.Summary(3)]);
+        store.CachePuzzle(TestData.Puzzle(1));
+        store.CachePuzzle(TestData.Puzzle(2));
+        store.SaveSolvability(PuzzleId.FromWebPbn(1), new("unique", "basic_logic", 1), now.AddHours(-2), null);
+        store.SaveSolvability(PuzzleId.FromWebPbn(2), new("timeout"), now, now.AddDays(7));
+
+        // One Link-a-Pix board has two publications by the same source and
+        // another publisher. Count once per game and once per source.
+        var hash = new string('a', 64);
+        var id = PuzzleId.FromLinkAPix(hash);
+        LinkAttribution Publication(string source, string sourceId) =>
+            new(source, sourceId, "https://example.test", "Author", "Picture", "test");
+        store.SaveLinkAPix(new LinkAPixDefinition(id.Value, 2, 1, [new(0, 2), new(1, 2)], "Picture", "Author",
+            new LinkMetadata(hash, "easy", "basic_logic", [Publication("janko","a"), Publication("janko","b"), Publication("local","c")]),
+            [[0, 1]], null));
+        store.SaveSolvability(id, new("unique", "basic_logic"), now, null);
+        // A shared board is also analyzed when imported with an existing rating.
+        var rows = store.ReadDashboardSolvability(now);
+        var nonogram = Assert.Single(rows, row => row.Game == "nonogram" && row.Source is null);
+        Assert.Equal(3L, nonogram.Total);
+        Assert.Equal(1L, nonogram.ExistingRatings);
+        Assert.Equal(2L, nonogram.MissingRatings);
+        Assert.Equal(1L, nonogram.Pending);
+        Assert.Equal(1L, nonogram.Unique);
+        Assert.Equal(1L, nonogram.Timeout);
+        Assert.Equal(1L, nonogram.Retrying);
+        Assert.Equal(1L, nonogram.CheckedLastHour);
+        Assert.Equal(nonogram with { Source = "webpbn" }, Assert.Single(rows, row => row.Game == "nonogram" && row.Source is not null));
+        Assert.Equal(1L, Assert.Single(rows, row => row.Game == "link-a-pix" && row.Source is null).Total);
+        Assert.Equal(2, rows.Count(row => row.Game == "link-a-pix" && row.Source is not null));
+        Assert.All(rows.Where(row => row.Game == "link-a-pix"), row => Assert.Equal(1L, row.Total));
+
+        using var source = TestData.Source(_ => throw new InvalidOperationException("Unexpected source request."));
+        await using var app = ApiTests.CreateApp(database, source);
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        using var response = await http.GetAsync("/api/v2/dashboard/solvability");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var data = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(data.GetProperty("enabled").GetBoolean()); // tests disable background refresh
+        Assert.Equal(5, data.GetProperty("rows").GetArrayLength());
+        Assert.False(data.GetProperty("rows")[0].TryGetProperty("definition", out _));
+    }
+
 }

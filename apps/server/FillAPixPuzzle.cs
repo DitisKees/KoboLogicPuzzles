@@ -64,6 +64,10 @@ public sealed record FillAPixPuzzleDefinition(string Id, int Width, int Height, 
 internal sealed record FillAPixCatalogEntry(PuzzleId Id, int Width, int Height, string Title, string? Author,
     FillAPixMetadata Metadata, FillAPixPuzzleDefinition? Definition = null)
 {
+    // A cached index entry is not a new publisher observation. In particular
+    // it may contain a rating written by the background solver.
+    internal bool FromCache { get; init; }
+
     public static FillAPixCatalogEntry FromDefinition(PuzzleId id, FillAPixPuzzleDefinition definition) =>
         new(id, definition.Width, definition.Height, definition.Title, definition.Author, definition.Metadata, definition);
 
