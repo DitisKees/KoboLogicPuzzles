@@ -154,6 +154,7 @@ public static class Server
             AutomaticDecompression = System.Net.DecompressionMethods.All,
         });
         services.AddSingleton<PuzzleProviders>();
+        services.AddHostedService<Solvability.SolvabilityWorker>();
         services.AddSingleton<GameCatalog>();
         services.AddOptions<TitleTranslationOptions>().BindConfiguration("TitleTranslation")
             .Validate(options => options.Valid(), "Invalid title translation configuration.").ValidateOnStart();

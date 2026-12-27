@@ -66,7 +66,7 @@ function PuzzleMenu.details(metadata, game, author)
         if source then details[#details + 1] = source end
         if type(metadata.quality) == "number" then details[#details + 1] = "Quality " .. rating(metadata.quality) end
         if type(metadata.complexity) == "number" then details[#details + 1] = "Complexity " .. metadata.complexity .. "%" end
-        if #details == 0 then return end
+        details[#details + 1] = Puzzle.hashiSolvabilityNames[metadata.solvability] or "Solvability unknown"
         return table.concat(details, " · ")
     end
     if game == "slitherlink" then
@@ -78,7 +78,8 @@ function PuzzleMenu.details(metadata, game, author)
             else details[#details + 1] = source end
         end
         if type(author) == "string" and author ~= "" then details[#details + 1] = author end
-        return #details > 0 and table.concat(details, " · ") or nil
+        details[#details + 1] = Puzzle.hashiSolvabilityNames[metadata.solvability] or "Solvability unknown"
+        return table.concat(details, " · ")
     end
     local details = { source or "WebPBN" }
     if source and metadata.source ~= "webpbn" and type(author) == "string" and author ~= "" and author ~= source then

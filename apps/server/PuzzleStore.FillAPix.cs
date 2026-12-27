@@ -149,7 +149,9 @@ public sealed partial class PuzzleStore
             INSERT INTO fill_a_pix_puzzles (id, source, width, height, title, author, metadata, definition, active, seen_revision, content_key)
             VALUES ($id, $source, $width, $height, $title, $author, $metadata, $definition, 1, $seenRevision, $key)
             ON CONFLICT(id) DO UPDATE SET active = 1, title = excluded.title, author = excluded.author,
-                metadata = excluded.metadata, seen_revision = excluded.seen_revision,
+                metadata = CASE WHEN json_extract(fill_a_pix_puzzles.metadata, '$.solvability') IS NOT NULL
+                    THEN json_set(excluded.metadata, '$.solvability', json_extract(fill_a_pix_puzzles.metadata, '$.solvability'))
+                    ELSE excluded.metadata END, seen_revision = excluded.seen_revision,
                 width = CASE WHEN definition IS NULL THEN excluded.width ELSE width END,
                 height = CASE WHEN definition IS NULL THEN excluded.height ELSE height END,
                 definition = COALESCE(definition, excluded.definition),

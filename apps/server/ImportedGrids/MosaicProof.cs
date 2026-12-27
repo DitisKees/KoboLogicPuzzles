@@ -6,6 +6,16 @@ internal static class MosaicProof
 
     internal static string UniqueSolution(int width, int height, int?[] clues, ProofBudget budget)
     {
+        var proof = Analyze(width, height, clues, budget);
+        return proof.Count == 1 ? proof.Solution! : throw new InvalidDataException(
+            proof.Count == 0 ? "The Mosaic has no solution." : "The Mosaic has multiple solutions.");
+    }
+
+    internal static (int Count, string? Solution, string Solvability) Analyze(int width, int height, int?[] clues, ProofBudget budget)
+    {
+        if (width <= 0 || height <= 0 || (long)width * height != clues.Length)
+            throw new InvalidDataException("Invalid Mosaic dimensions.");
+        bool branched = false, advanced = false;
         var equations = new List<Equation>();
         var covering = Enumerable.Range(0, clues.Length).Select(_ => new List<int>()).ToArray();
         for (var cell = 0; cell < clues.Length; cell++)
@@ -23,8 +33,6 @@ internal static class MosaicProof
                 }
             equations.Add(new(cells.ToArray(), target));
         }
-        if (covering.Any(list => list.Count == 0))
-            throw new InvalidDataException("A Mosaic cell is outside every clue neighborhood.");
 
         var overlaps = new List<Overlap>();
         for (var index = 0; index < equations.Count; index++)
@@ -48,7 +56,7 @@ internal static class MosaicProof
             if (!Propagate(marks))
                 continue;
             var branch = -1;
-            var mostClues = 0;
+            var mostClues = -1;
             for (var cell = 0; cell < marks.Length; cell++)
                 if (marks[cell] == 0 && covering[cell].Count > mostClues)
                 {
@@ -58,18 +66,21 @@ internal static class MosaicProof
             if (branch < 0)
             {
                 if (solution is not null)
-                    throw new InvalidDataException("The Mosaic has multiple solutions.");
+                    return (2, solution, "unknown");
                 solution = new string(marks.Select(mark => mark == Filled ? '#' : '.').ToArray());
                 continue;
             }
 
+            branched = true;
+            if ((long)(pending.Count + 2) * clues.Length > 16_000_000)
+                throw new TimeoutException("Mosaic search memory bound reached.");
             var alternative = (byte[])marks.Clone();
             alternative[branch] = Filled;
             marks[branch] = Blank;
             pending.Push(alternative);
             pending.Push(marks);
         }
-        return solution ?? throw new InvalidDataException("The Mosaic has no solution.");
+        return (solution is null ? 0 : 1, solution, branched ? "requires_search" : advanced ? "advanced_logic" : "basic_logic");
 
         bool Propagate(byte[] marks)
         {
@@ -86,6 +97,7 @@ internal static class MosaicProof
                         return false;
                     Apply(equation.Cells, unknown, needed, needed);
                 }
+                if (changed) continue;
                 foreach (var pair in overlaps)
                 {
                     var (firstFilled, firstUnknown) = Count(pair.FirstOnly);
@@ -101,6 +113,7 @@ internal static class MosaicProof
                     Apply(pair.FirstOnly, firstUnknown, firstNeeded - mostShared, firstNeeded - leastShared);
                     Apply(pair.SecondOnly, secondUnknown, secondNeeded - mostShared, secondNeeded - leastShared);
                 }
+                if (changed) advanced = true;
             } while (changed);
             return true;
 

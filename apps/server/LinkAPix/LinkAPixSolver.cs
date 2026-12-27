@@ -23,6 +23,8 @@ internal sealed class LinkAPixSolver(LinkAPixBoard board, TimeSpan timeout, Canc
     private int[][]? solution;
     private int count, work, maximumDepth, maximumAlternatives;
 
+    internal bool Branched => maximumDepth > 0;
+
     internal LinkProof CountSolutions()
     {
         CheckBudget();

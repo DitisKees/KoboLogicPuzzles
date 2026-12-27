@@ -413,20 +413,20 @@ void testCatalogRatings() {
   for(const auto& difficulty:ratingOptions(p.game,true)) for(const auto& tiling:ratingOptions(p.game,false)) {
     p.loopTiling=singleRatingId(p.game,false,tiling.first);
     assignRatings(p,{0,0,0,-1,difficulty.first,"basic_logic"});
-    assert(puzzleRatings(p)=="Difficulty "+difficulty.second+" | "+tiling.second);
+    assert(puzzleRatings(p)=="Difficulty "+difficulty.second+" | "+tiling.second+" | Basic logic");
   }
   p.loopTiling=singleRatingId(p.game,false,"not-a-tiling");
   assignRatings(p,{});
-  assert(puzzleRatings(p)=="Difficulty unrated | Tiling unknown");
+  assert(puzzleRatings(p)=="Difficulty unrated | Tiling unknown | Solvability unknown");
 
   p=LibrarySummary{};
-  assert(p.game=="fill-a-pix" && puzzleRatings(p).empty());
-  assignRatings(p,{4,5,4.35,0});
-  assert(puzzleRatings(p)=="Quality 4.35/5 | Complexity 0%");
+  assert(p.game=="fill-a-pix" && puzzleRatings(p)=="Solvability unknown");
+  assignRatings(p,{4,5,4.35,0,"","advanced_logic"});
+  assert(puzzleRatings(p)=="Advanced logic | Quality 4.35/5 | Complexity 0%");
   assignRatings(p,{0,0,4.5,100});
-  assert(puzzleRatings(p)=="Quality 4.5/5 | Complexity 100%");
+  assert(puzzleRatings(p)=="Solvability unknown | Quality 4.5/5 | Complexity 100%");
   assignRatings(p,{0,0,0,101});
-  assert(puzzleRatings(p).empty());
+  assert(puzzleRatings(p)=="Solvability unknown");
   assert(starRating(400)=="4/5" && starRating(405)=="4.05/5");
 }
 void testSolvedSyncPolicy() {
