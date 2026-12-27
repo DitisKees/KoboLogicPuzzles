@@ -281,10 +281,30 @@ public sealed class StorageInitializationTests
         using var database = new TestDatabase();
         database.Store.CachePuzzle(TestData.Puzzle(12));
         database.Store.SaveSolvability(PuzzleId.FromWebPbn(12), new("unique", "basic_logic", 1), DateTimeOffset.UtcNow, null);
-        Execute(database.Path, "ALTER TABLE solvability_analysis DROP COLUMN applied; PRAGMA user_version = 19;");
+        // Simulate reopening a database created by the previous version, not
+        // reusing a native connection that has cached the newer table schema.
+        using (var fixture = new SqliteConnection(new SqliteConnectionStringBuilder
+               { DataSource = database.Path, Pooling = false }.ToString()))
+        {
+            fixture.Open();
+            using var command = fixture.CreateCommand();
+            command.CommandText = "ALTER TABLE solvability_analysis DROP COLUMN applied; PRAGMA user_version = 19;";
+            command.ExecuteNonQuery();
+            command.CommandText = "SELECT count(*) FROM pragma_table_info('solvability_analysis') WHERE name = 'applied'";
+            Assert.Equal(0L, command.ExecuteScalar());
+            command.CommandText = "PRAGMA user_version";
+            Assert.Equal(19L, command.ExecuteScalar());
+        }
+        using var beforeUpgrade = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = database.Path, ForeignKeys = true }.ToString());
+        SqliteConnection.ClearPool(beforeUpgrade);
+
         database.Store.Initialize();
+        database.Store.Initialize(); // Reopening the upgraded schema is a no-op.
         Assert.Equal(20L, Execute(database.Path, "PRAGMA user_version"));
+        Assert.Equal(1L, Execute(database.Path, "SELECT count(*) FROM pragma_table_info('solvability_analysis') WHERE name = 'applied'"));
         Assert.Equal("unique", Execute(database.Path, "SELECT status FROM solvability_analysis"));
+        Assert.Equal("basic_logic", Execute(database.Path, "SELECT rating FROM solvability_analysis"));
         Assert.Equal(0L, Execute(database.Path, "SELECT applied FROM solvability_analysis"));
         Assert.Equal(1, database.Store.FindPuzzle(12)!.Metadata!.Solvability);
     }
