@@ -27,7 +27,8 @@ public sealed record FillAPixMetadata(string Source, string SourceUrl,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? License = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Quality = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Complexity = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Solvability = null);
 
 public sealed record FillAPixPuzzleDefinition(string Id, int Width, int Height, string Title,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Author,
@@ -63,6 +64,10 @@ public sealed record FillAPixPuzzleDefinition(string Id, int Width, int Height, 
 internal sealed record FillAPixCatalogEntry(PuzzleId Id, int Width, int Height, string Title, string? Author,
     FillAPixMetadata Metadata, FillAPixPuzzleDefinition? Definition = null)
 {
+    // A cached index entry is not a new publisher observation. In particular
+    // it may contain a rating written by the background solver.
+    internal bool FromCache { get; init; }
+
     public static FillAPixCatalogEntry FromDefinition(PuzzleId id, FillAPixPuzzleDefinition definition) =>
         new(id, definition.Width, definition.Height, definition.Title, definition.Author, definition.Metadata, definition);
 

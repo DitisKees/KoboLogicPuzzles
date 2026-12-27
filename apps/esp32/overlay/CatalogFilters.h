@@ -139,8 +139,11 @@ void assignRatings(Puzzle& p,const RatingInput& value) {
   if(p.game=="nonogram") {
     p.difficultyQuarter=exactRating(value.difficulty,4,1,5);
     p.solvability=exactRating(value.solvability,1,1,6);
-  } else if(p.game=="slitherlink") p.loopDifficulty=singleRatingId(p.game,true,value.namedDifficulty);
-  else if(p.game!="fill-a-pix") {
+  } else if(p.game=="slitherlink" || p.game=="fill-a-pix") {
+    if(p.game=="slitherlink") p.loopDifficulty=singleRatingId(p.game,true,value.namedDifficulty);
+    // Slitherlink's existing filter uses this field for tiling, not logic.
+    p.namedSolvability=singleRatingId("hashi",false,value.namedSolvability);
+  } else {
     p.namedDifficulty=singleRatingId(p.game,true,value.namedDifficulty);
     p.namedSolvability=singleRatingId(p.game,false,value.namedSolvability);
   }
@@ -174,12 +177,13 @@ std::string puzzleRatings(const Puzzle& p) {
   } else if(p.game=="slitherlink") {
     append("Difficulty "+ratingLabel(p.game,true,p.loopDifficulty,"unrated"));
     append(ratingLabel(p.game,false,p.loopTiling,"Tiling unknown"));
+    append(p.namedSolvability=="unknown"?"Solvability unknown":ratingLabel("hashi",false,p.namedSolvability,"Solvability unknown"));
   } else if(p.game!="fill-a-pix") {
     append("Difficulty "+ratingLabel(p.game,true,p.namedDifficulty,"unrated"));
     append(p.namedSolvability=="unknown"?"Solvability unknown":ratingLabel(p.game,false,p.namedSolvability,"Solvability unknown"));
   }
-  // Fill-a-Pix has source-specific quality and complexity, but no common
-  // difficulty or solvability rating. Do not invent one.
+  if(p.game=="fill-a-pix")
+    append(p.namedSolvability=="unknown"?"Solvability unknown":ratingLabel("hashi",false,p.namedSolvability,"Solvability unknown"));
   if((p.game=="nonogram" || p.game=="fill-a-pix") && p.qualityHundredths>0 && p.qualityHundredths<=500)
     append("Quality "+starRating(p.qualityHundredths));
   if(p.game=="fill-a-pix" && p.complexityPercent>=0 && p.complexityPercent<=100)

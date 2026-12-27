@@ -630,6 +630,7 @@ function refreshTable(feeds) {
 }
 
 async function refresh() {
+    if (location.hash === "#solvability") void loadSolvability();
     if (state.pending) return;
     state.pending = true;
     const button = byId("refresh");
@@ -1295,11 +1296,13 @@ for(const game of games)byId("dup-game").append(new Option(game.name,game.id));
 function markDuplicateTab(){
     const active=location.hash==="#duplicates";
     const backupsActive=location.hash==="#backups";
+    const solvabilityActive=location.hash==="#solvability";
     byId("duplicates").hidden=!active;
     byId("backups").hidden=!backupsActive;
+    byId("solvability").hidden=!solvabilityActive;
     // Keep the dashboard's original sections intact and hide them only in the
     // dedicated duplicate view. The normal polling state is not reset.
-    for(const section of document.querySelectorAll("main.dashboard > section:not(#duplicates):not(#backups), main.dashboard > .metrics, main.dashboard > .workspace"))section.hidden=active||backupsActive;
+    for(const section of document.querySelectorAll("main.dashboard > section:not(#duplicates):not(#backups):not(#solvability), main.dashboard > .metrics, main.dashboard > .workspace"))section.hidden=active||backupsActive||solvabilityActive;
     if(active&&!duplicates.loaded&&!byId("dup-refresh").disabled)void loadDuplicates();
 }
 window.addEventListener("hashchange",markDuplicateTab);
@@ -1394,6 +1397,95 @@ byId("backup-refresh").addEventListener("click",loadBackups);
 byId("backup-now").addEventListener("click",startBackup);
 setInterval(()=>{if(!document.hidden&&location.hash==="#backups")void loadBackups();},5000);
 backupTab();
+
+// Solvability is an on-demand view; do not aggregate the full catalog as
+// part of the ordinary dashboard poll.
+const solvabilityFields = ["total","existingRatings","backfilledRatings","missingRatings","pending","unique",
+    "ambiguous","unsatisfiable","timeout","unsupported","unavailable","retrying","checkedLastHour"];
+const solvability = { data: null, pending: false };
+const solvabilityName = row => state.data?.catalog?.find(source => source.game === row.game && source.source === row.source)?.sourceName
+    ?? ({webpbn:"WebPBN",grandgames:"GrandGames",fillapixnet:"Fill-a-Pix.net",janko:"Janko",graycell:"GrayCell"}[row.source] ?? label(row.source));
+function solvabilityTotals(rows) {
+    return Object.fromEntries(solvabilityFields.map(field => [field, rows.reduce((total,row) => total + row[field],0)]));
+}
+function solvabilityProgress(row) {
+    const checked = row.total - row.pending;
+    const percent = row.total ? 100 * checked / row.total : 0;
+    const root = element("div","solvability-progress");
+    const bar = element("progress");
+    bar.max = Math.max(row.total,1);
+    bar.value = checked;
+    bar.setAttribute("aria-label",`${number.format(checked)} of ${number.format(row.total)} analyzed`);
+    root.append(bar,element("span","",`${percent.toFixed(1)}%`));
+    return root;
+}
+function solvabilityTable(rows, showSources) {
+    if (!rows.length) return element("p","empty-state","No puzzles in this selection.");
+    const headers = ["Game",...(showSources?["Source"]:[]),"Total","Analyzed","Existing ratings","Backfilled ratings",
+        "No rating","Pending","Unique","Multiple solutions","No solution","Timeout","Unsupported","Unavailable","Retry queued","Last hour"];
+    const ordered = [...rows].sort((a,b) => gameName(a.game).localeCompare(gameName(b.game))
+        || (showSources ? solvabilityName(a).localeCompare(solvabilityName(b)) : 0));
+    const cols = ["existingRatings","backfilledRatings","missingRatings","pending","unique","ambiguous","unsatisfiable",
+        "timeout","unsupported","unavailable","retrying","checkedLastHour"];
+    return duplicateTable(headers,ordered.map(row => [gameName(row.game),...(showSources?[solvabilityName(row)]:[]),
+        number.format(row.total),solvabilityProgress(row),...cols.map(field => number.format(row[field]))]));
+}
+function renderSolvability(data) {
+    solvability.data = data;
+    const games = data.rows.filter(row => row.source === null);
+    const selectedGame = byId("solvability-game").value;
+    const sources = data.rows.filter(row => row.source !== null && (!selectedGame || selectedGame === row.game));
+    const totals = solvabilityTotals(games);
+    const checked = totals.total - totals.pending;
+    const percentage = totals.total ? (100 * checked / totals.total).toFixed(1) : "0.0";
+    const lastChecked = games.reduce((last,row) => row.lastCheckedAt && (!last || row.lastCheckedAt > last) ? row.lastCheckedAt : last,null);
+    byId("solvability-summary").replaceChildren(
+        duplicateCard("Catalog puzzles",totals.total,"Puzzle IDs eligible for analysis"),
+        duplicateCard("Analyzed",`${percentage}%`,`${number.format(checked)} of ${number.format(totals.total)} checked`),
+        duplicateCard("Existing ratings",totals.existingRatings,"Source, importer or generator"),
+        duplicateCard("Backfilled ratings",totals.backfilledRatings,"Added by this worker"),
+        duplicateCard("Missing ratings",totals.missingRatings,"Not yet rated"),
+        duplicateCard("Pending",totals.pending,"Not checked by this solver version"),
+        duplicateCard("Unique proofs",totals.unique,"Exactly one solution"),
+        duplicateCard("Non-unique / impossible",totals.ambiguous+totals.unsatisfiable,
+            `${number.format(totals.ambiguous)} multiple · ${number.format(totals.unsatisfiable)} none`),
+        duplicateCard("Timeouts",totals.timeout,"Proof exceeded its budget"),
+        duplicateCard("Checked last hour",totals.checkedLastHour,"Latest analysis per puzzle ID"),
+    );
+    byId("solvability-games").replaceChildren(solvabilityTable(games,false));
+    byId("solvability-sources").replaceChildren(solvabilityTable(sources,true));
+    byId("solvability-status").textContent = `${data.enabled?"Backfill enabled":"Backfill disabled"} · ${data.fetchMissingDefinitions?"Missing definitions may be fetched":"Cached definitions only"} · ${lastChecked?"Last checked "+refreshDate.format(new Date(lastChecked)):"No analysis yet"} · Updated ${clock.format(new Date(data.sampledAt))}`;
+}
+async function loadSolvability() {
+    if (solvability.pending || location.hash !== "#solvability") return;
+    solvability.pending = true;
+    const button = byId("solvability-refresh");
+    button.disabled = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20_000);
+    const error = byId("solvability-error");
+    try {
+        const response = await fetch("api/v2/dashboard/solvability",{cache:"no-store",signal:controller.signal});
+        if (!response.ok) throw Error();
+        renderSolvability(await response.json());
+        error.hidden = true;
+    } catch {
+        error.textContent = solvability.data ? "Could not refresh solvability statistics. Showing the last successful update."
+            : "Could not load solvability statistics. Retry Refresh.";
+        error.hidden = false;
+    } finally {
+        clearTimeout(timeout);
+        button.disabled = false;
+        solvability.pending = false;
+    }
+}
+for (const game of games) byId("solvability-game").append(new Option(game.name,game.id));
+byId("solvability-game").addEventListener("change",()=>{if(solvability.data)renderSolvability(solvability.data);});
+byId("solvability-refresh").addEventListener("click",loadSolvability);
+window.addEventListener("hashchange",loadSolvability);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)void loadSolvability();});
+setInterval(()=>{if(!document.hidden)void loadSolvability();},refreshInterval);
+void loadSolvability();
 
 markPage();
 refresh();

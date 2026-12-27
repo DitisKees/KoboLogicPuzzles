@@ -11,7 +11,9 @@ public sealed partial class PuzzleStore
     internal bool SaveCollectionFillAPix(FillAPixPuzzleDefinition puzzle)
     {
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO fill_a_pix_puzzles (id, source, width, height, title, author, metadata, definition, active, seen_revision, content_key)
             VALUES ($id, $source, $width, $height, $title, $author, $metadata, $definition, 1, 0, $key)
@@ -26,7 +28,24 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(puzzle.Metadata, Json));
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(puzzle, Json));
         command.Parameters.AddWithValue("$key", puzzle.ContentKey());
-        return command.ExecuteNonQuery() == 1;
+        var inserted = command.ExecuteNonQuery() == 1;
+        if (!inserted && puzzle.Metadata.Solvability is not null and not "unknown")
+        {
+            // Collections keep their original board and attribution. If a
+            // publisher supplies a rating for that same board later, accept it.
+            command.Parameters.AddWithValue("$rating", puzzle.Metadata.Solvability);
+            command.CommandText = """
+                UPDATE fill_a_pix_puzzles SET metadata = json_set(metadata, '$.solvability', $rating),
+                    definition = json_set(definition, '$.metadata.solvability', $rating)
+                WHERE id = $id AND content_key = $key;
+                UPDATE solvability_analysis SET applied = 0
+                WHERE puzzle_id = $id AND applied = 1 AND EXISTS (
+                    SELECT 1 FROM fill_a_pix_puzzles WHERE id = $id AND content_key = $key);
+                """;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return inserted;
     }
 
     internal bool HasFillAPixPuzzles()
@@ -149,11 +168,18 @@ public sealed partial class PuzzleStore
             INSERT INTO fill_a_pix_puzzles (id, source, width, height, title, author, metadata, definition, active, seen_revision, content_key)
             VALUES ($id, $source, $width, $height, $title, $author, $metadata, $definition, 1, $seenRevision, $key)
             ON CONFLICT(id) DO UPDATE SET active = 1, title = excluded.title, author = excluded.author,
-                metadata = excluded.metadata, seen_revision = excluded.seen_revision,
+                metadata = CASE WHEN $cached = 1 THEN fill_a_pix_puzzles.metadata
+                    WHEN coalesce(json_extract(excluded.metadata, '$.solvability'), 'unknown') = 'unknown'
+                    AND coalesce(json_extract(fill_a_pix_puzzles.metadata, '$.solvability'), 'unknown') <> 'unknown'
+                    THEN json_set(excluded.metadata, '$.solvability', json_extract(fill_a_pix_puzzles.metadata, '$.solvability'))
+                    ELSE excluded.metadata END, seen_revision = excluded.seen_revision,
                 width = CASE WHEN definition IS NULL THEN excluded.width ELSE width END,
                 height = CASE WHEN definition IS NULL THEN excluded.height ELSE height END,
                 definition = COALESCE(definition, excluded.definition),
-                content_key = COALESCE(content_key, excluded.content_key)
+                content_key = COALESCE(content_key, excluded.content_key);
+            UPDATE solvability_analysis SET applied = 0
+            WHERE puzzle_id = $id AND applied = 1 AND $cached = 0
+                AND coalesce(json_extract($metadata, '$.solvability'), 'unknown') <> 'unknown';
             """;
         var id = command.Parameters.Add("$id", SqliteType.Text);
         var width = command.Parameters.Add("$width", SqliteType.Integer);
@@ -163,6 +189,7 @@ public sealed partial class PuzzleStore
         var metadata = command.Parameters.Add("$metadata", SqliteType.Text);
         var definition = command.Parameters.Add("$definition", SqliteType.Text);
         var key = command.Parameters.Add("$key", SqliteType.Text);
+        var cached = command.Parameters.Add("$cached", SqliteType.Integer);
         foreach (var entry in entries)
         {
             token.ThrowIfCancellationRequested();
@@ -174,6 +201,7 @@ public sealed partial class PuzzleStore
             metadata.Value = JsonSerializer.Serialize(entry.Metadata, Json);
             definition.Value = entry.Definition is { } puzzle ? JsonSerializer.Serialize(puzzle, Json) : DBNull.Value;
             key.Value = (object?)entry.Definition?.ContentKey() ?? DBNull.Value;
+            cached.Value = entry.FromCache ? 1 : 0;
             command.ExecuteNonQuery();
         }
     }
@@ -189,7 +217,7 @@ public sealed partial class PuzzleStore
         while (reader.Read())
         {
             var entry = ReadFillAPixEntry(reader);
-            entries.Add(entry.Id, entry);
+            entries.Add(entry.Id, entry with { FromCache = true });
         }
         return entries;
     }
@@ -212,7 +240,10 @@ public sealed partial class PuzzleStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE fill_a_pix_puzzles SET definition = $definition, content_key = $key
+            UPDATE fill_a_pix_puzzles SET definition = $definition, content_key = $key,
+                metadata = CASE WHEN coalesce(json_extract(metadata, '$.solvability'), 'unknown') = 'unknown'
+                    AND coalesce($rating, 'unknown') <> 'unknown'
+                    THEN json_set(metadata, '$.solvability', $rating) ELSE metadata END
             WHERE id = $id AND definition IS NULL AND width = $width AND height = $height
             """;
         command.Parameters.AddWithValue("$id", id.Value);
@@ -220,6 +251,7 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$height", definition.Height);
         command.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(definition, Json));
         command.Parameters.AddWithValue("$key", definition.ContentKey());
+        command.Parameters.AddWithValue("$rating", (object?)definition.Metadata.Solvability ?? DBNull.Value);
         command.ExecuteNonQuery();
         return FindFillAPix(id)?.Entry.Definition;
     }

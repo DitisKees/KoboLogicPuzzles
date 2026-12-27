@@ -177,7 +177,7 @@ bool loadBoard(const std::string& id,SavedBoard& out) {
   // metadata once on the next normal sync of an unfinished board.
   if((d.game=="nonogram" || d.game=="fill-a-pix") &&
      (!doc["qualityHundredths"].is<int>() || !doc["complexityPercent"].is<int>())) d.metadataFingerprint.clear();
-  d.namedDifficulty=str(doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedDifficulty":"hashiDifficulty"]);d.namedSolvability=str(doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedSolvability":"hashiSolvability"]);
+  d.namedDifficulty=str(doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedDifficulty":"hashiDifficulty"]);d.namedSolvability=str(doc[((d.game=="fill-a-pix")||d.slitherlink()||d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedSolvability":"hashiSolvability"]);
   if(!validDimensions(d.width,d.height)) return false;
   if(d.shakashaka()) {
     auto& g=d.triangles;g.width=d.width;g.height=d.height;
@@ -250,6 +250,7 @@ bool saveBoard(const SavedBoard& b) {
   if(d.shading()) {auto values=doc["shadeClues"].to<JsonArray>();for(int c:d.shade.clues)values.add(c);}
   if(d.linkapix()) doc["linkClues"]=d.link.compact();
   if(d.galaxies()) {doc["galaxyPicture"]=d.galaxy.picture;doc["galaxyCenters"]=d.galaxy.compact();}
+  if((d.game=="fill-a-pix") || d.slitherlink()) doc["namedSolvability"]=d.namedSolvability;
   if(d.hashi() || d.galaxies() || d.linkapix() || d.shading() || d.objects() || d.cellLoops() || d.regions() || d.shakashaka()) {doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedDifficulty":"hashiDifficulty"]=d.namedDifficulty;doc[(d.galaxies()||d.linkapix()||d.shading()||d.objects()||d.cellLoops()||d.regions()||d.shakashaka())?"namedSolvability":"hashiSolvability"]=d.namedSolvability;}
   if(d.nonogram()) {
     encodeRuns(doc["rowClues"].to<JsonArray>(),d.rowClues);

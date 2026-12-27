@@ -721,3 +721,15 @@ select:disabled { color: #68758c; }
 .duplicate-publication p { margin: .3rem 0; }
 
 main.dashboard > .metrics[hidden], main.dashboard > .workspace[hidden] { display: none !important; }
+
+
+/* Analysis status tables share the existing scrollable dashboard tables. */
+#solvability { padding: 0 1.2rem 1.2rem; margin-bottom: 1rem; }
+#solvability .panel-heading { padding-inline: 0; }
+#solvability h3 { margin: 1.5rem 0 .6rem; }
+#solvability-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+#solvability-summary .activity-button { cursor: default; min-width: 0; overflow-wrap: anywhere; }
+#solvability-summary .activity-button:hover { background: #f3f7fa; }
+#solvability .duplicate-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.solvability-progress { display: flex; align-items: center; gap: .45rem; }
+.solvability-progress progress { width: 5rem; height: .75rem; accent-color: #37845b; }

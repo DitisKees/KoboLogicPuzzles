@@ -76,6 +76,19 @@ internal static class DashboardApi
                 return Results.Ok(new { Rows = page, Days = days, Next = rows.Count > pageSize ? (long?)page[^1].Sequence : null });
             }
         });
+        app.MapGet("/api/v2/dashboard/solvability", (HttpContext context, PuzzleStore store, TimeProvider time, IConfiguration config) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var now = time.GetUtcNow();
+            return Results.Ok(new
+            {
+                SampledAt = now,
+                Enabled = config.GetValue("Solvability:Enabled", config.GetValue("CatalogRefresh:Enabled", true)),
+                FetchMissingDefinitions = config.GetValue("Solvability:FetchMissingDefinitions", true),
+                Version = Solvability.PuzzleSolvability.Version,
+                Rows = store.ReadDashboardSolvability(now),
+            });
+        });
         app.MapGet("/api/v2/dashboard/duplicates", (HttpContext context, PuzzleStore store, string? game, bool? archived) =>
         {
             context.Response.Headers.CacheControl = "no-store";

@@ -10,6 +10,8 @@ internal sealed class SlitherlinkSolver(SlitherlinkDefinition puzzle, Cancellati
     private readonly Stack<int> pending = new();
     private int visit;
 
+    internal bool Branched { get; private set; }
+
     public (int Count, string? Solution) Search()
     {
         var branches = new Stack<(int Edge, int TrailLength, bool TriedOff)>();
@@ -22,6 +24,7 @@ internal sealed class SlitherlinkSolver(SlitherlinkDefinition puzzle, Cancellati
                 var edge = ChooseEdge();
                 if (edge >= 0)
                 {
+                    Branched = true;
                     branches.Push((edge, trail.Count, false));
                     Assign(edge, 1);
                     continue;

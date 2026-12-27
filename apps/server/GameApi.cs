@@ -82,6 +82,7 @@ internal static class GameApi
         management.MapGet("/akari/status", (AkariGeneration akari) => akari.Status());
         management.MapGet("/link-a-pix/status", (LinkAPixCollections collections) => collections.Status());
         management.MapGet("/puzzle-team/status", (PuzzleTeamCollections collections) => collections.Status());
+        management.MapGet("/solvability/status", (PuzzleStore store) => store.SolvabilityStatus());
         management.MapGet("/hashi/status", (HashiInventory inventory) => inventory.GetStatus());
         management.MapGet("/slitherlink/status", (SlitherlinkInventory inventory) => inventory.GetStatus());
         management.MapGet("/nurikabe/status", (NurikabeInventory inventory) => inventory.GetStatus());

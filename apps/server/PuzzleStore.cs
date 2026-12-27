@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 18;
+    private const int SchemaVersion = 20;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -422,6 +422,13 @@ public sealed partial class PuzzleStore(string databasePath)
             InitializeCatalogHistory(command);
         if (version < 18)
             InitializeDuplicates(command);
+        if (version < 19)
+            InitializeSolvability(command);
+        if (version < 20)
+        {
+            command.CommandText = "ALTER TABLE solvability_analysis ADD COLUMN applied INTEGER NOT NULL DEFAULT 0";
+            command.ExecuteNonQuery();
+        }
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -485,7 +492,14 @@ public sealed partial class PuzzleStore(string databasePath)
         saveMetadata.Transaction = transaction;
         saveMetadata.CommandText = """
             INSERT INTO puzzle_metadata (id, metadata) VALUES ($id, $metadata)
-            ON CONFLICT(id) DO UPDATE SET metadata = excluded.metadata
+            ON CONFLICT(id) DO UPDATE SET metadata = CASE
+                WHEN json_extract(excluded.metadata, '$.solvability') IS NULL
+                    AND json_extract(puzzle_metadata.metadata, '$.solvability') IS NOT NULL
+                THEN json_set(excluded.metadata, '$.solvability', json_extract(puzzle_metadata.metadata, '$.solvability'))
+                ELSE excluded.metadata END;
+            UPDATE solvability_analysis SET applied = 0
+            WHERE puzzle_id = 'nonogram-webpbn-' || $id AND applied = 1
+                AND json_extract($metadata, '$.solvability') IS NOT NULL;
             """;
         var metadataId = saveMetadata.Parameters.Add("$id", SqliteType.Integer);
         var metadata = saveMetadata.Parameters.Add("$metadata", SqliteType.Text);

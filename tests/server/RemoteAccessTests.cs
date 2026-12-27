@@ -82,7 +82,7 @@ public sealed class RemoteAccessTests
                 Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
             }
             foreach (var path in new[] { "/", "/index.html", "/dashboard", "/api/v2/dashboard", "/api/v2/hashi/status",
-                         "/api/v2/puzzle-team/status", "/api/v2/dashboard/backups", "/api/v2/dashboard/backups/files/test.db", "/health", "/api/v2/future" })
+                         "/api/v2/puzzle-team/status", "/api/v2/dashboard/solvability", "/api/v2/solvability/status", "/api/v2/dashboard/backups", "/api/v2/dashboard/backups/files/test.db", "/health", "/api/v2/future" })
             {
                 using var denied = await client.GetAsync(path);
                 Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);

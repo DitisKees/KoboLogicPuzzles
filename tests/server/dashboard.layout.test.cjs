@@ -40,6 +40,17 @@ function fixture() {
                 renderCatalog(${JSON.stringify(rows)}, {total:0,solved:0}, {}, {});
                 document.querySelectorAll(".catalog-source").forEach(group => group.open = true);
                 document.querySelectorAll("main.dashboard > :not(#catalog)").forEach(section => section.hidden = true);
+                byId("catalog").hidden = false;
+            };
+            window.renderSolvabilityFixture = () => {
+                const base = {total:12345678,existingRatings:2345678,backfilledRatings:1000000,missingRatings:9000000,
+                    pending:10000000,unique:2000000,ambiguous:100000,unsatisfiable:100000,timeout:145678,
+                    unsupported:0,unavailable:0,retrying:145678,checkedLastHour:100,lastCheckedAt:"2026-12-27T13:00:00Z"};
+                state.data = {catalog: ${JSON.stringify(rows)}};
+                renderSolvability({enabled:true,fetchMissingDefinitions:true,sampledAt:"2026-12-27T13:01:00Z",rows:[
+                    {...base,game:"nonogram",source:null},{...base,game:"nonogram",source:"long-name"}]});
+                document.querySelectorAll("main.dashboard > :not(#solvability)").forEach(section => section.hidden = true);
+                byId("solvability").hidden = false;
             };
         </script>`);
     // Escape '<' so the frame's embedded script cannot terminate the parent script.
@@ -90,6 +101,17 @@ function fixture() {
                         if (width === 1600) require(cols >= 3 && cols <= 4, label + " should have 3–4 readable cards per row");
                     }
                 }
+                win.renderSolvabilityFixture();
+                const analysis = doc.querySelector("#solvability");
+                const scrolls = analysis.querySelectorAll(".duplicate-scroll");
+                require(analysis.scrollWidth <= analysis.clientWidth + 1, width + "px solvability panel overflows");
+                for (const scroll of scrolls) {
+                    const rect=scroll.getBoundingClientRect(), bounds=analysis.getBoundingClientRect();
+                    require(rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1,
+                        width + "px solvability table escapes its scroll container");
+                }
+                for (const card of analysis.querySelectorAll("#solvability-summary > div"))
+                    require(card.scrollWidth <= card.clientWidth + 1,width + "px solvability counter clips");
             }
         } catch (error) { issues.push(String(error)); }
         document.body.dataset.check = issues.length ? "failed" : "passed";

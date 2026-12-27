@@ -196,3 +196,5 @@ with English and Dutch targets by default and automatic source-language detectio
 It caches translations for offline use and backfills existing puzzles in the
 background. See [title translation setup](apps/server/TITLE-TRANSLATIONS.md).
 
+The server also analyzes solvability across all puzzle types and sources, gradually backfilling the existing catalog. See the [solvability backfill guide](apps/server/SOLVABILITY.md) for proof outcomes, resource limits and configuration.
+
