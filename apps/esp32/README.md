@@ -251,9 +251,14 @@ single loop must fulfill all clues. Tools also provides Check, redo, checkpoint,
 restart and fit. The overview, zoom and pan use the actual vertex geometry.
 The stored edge order and progress key match the existing KOReader API.
 The client bounds boards to 4,000 vertices, 6,000 edges and 3,000 faces,
-with bounded response and local storage sizes. Large or complex boards can
-be rejected on low-memory hardware; the limits still require physical A4
-validation.
+with bounded response and local storage sizes. Geometry-heavy downloads
+(including offline queue responses and large Hashi progress replies) use
+checked PSRAM allocations for the response and JSON parser on the A4. TLS
+keeps its internal-RAM reserve, and Slitherlink still checks memory for its
+actual decoded graph after the connection closes. Low-memory or oversized
+boards can still be rejected safely; no PSRAM means the conservative
+internal-heap response guard remains in effect. The limits still require
+physical A4 validation.
 
 **Galaxies:** Wall, Open and Clear support taps and strokes on interior edges.
 Black and white center markers retain their exact half-cell coordinates,

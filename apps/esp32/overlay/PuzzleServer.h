@@ -1,6 +1,7 @@
 #pragma once
 #include "LibraryStore.h"
 #include <functional>
+#include <ArduinoJson.h>
 
 namespace klp {
 struct CatalogPage {
@@ -15,6 +16,8 @@ class PuzzleServer {
   const std::string language;
   bool request(const std::string& path,const std::string& body,size_t cap,std::string& response,
       const std::function<bool(const uint8_t*,size_t)>& consume={});
+  bool requestJson(const std::string& path,const std::string& body,size_t cap,JsonDocument& doc,
+      const char* invalidMessage);
   bool readProgress(const SavedBoard& board,RemoteProgress& progress);
   bool upload(SavedBoard& board,const std::string& baseRevision);
  public:
