@@ -83,6 +83,11 @@ jobs:
         run: |
           pio pkg install -e eego_a4-gh_release
           uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+          # Use the same ArduinoJson version installed for the real firmware.
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I ../apps/esp32/tests/response_stubs -I .pio/libdeps/eego_a4-gh_release/ArduinoJson/src \
+            ../apps/esp32/tests/response_driver.cpp ../apps/esp32/overlay/PuzzleServer.cpp -o /tmp/klp-response-test
+          /tmp/klp-response-test
           pio run -e eego_a4-gh_release -j1
           python scripts/build_release_license.py --env eego_a4-gh_release --output dist/LICENSE
       - name: Package firmware and verify partition fit

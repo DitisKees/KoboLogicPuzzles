@@ -1,11 +1,13 @@
 #include "PuzzleServer.h"
 #include "PuzzleJson.h"
+#include "ResponseBuffer.h"
 #include "TrustRoots.h"
 #include "TlsPolicy.h"
 #include <TrustedTime.h>
 #include <Arduino.h>
 #include <cmath>
 #include <ArduinoJson.h>
+#include <esp_heap_caps.h>
 #include <HalStorage.h>
 #include <SecureHttpClient.h>
 #include "network/WifiPowerSaveGuard.h"
@@ -58,6 +60,24 @@ std::string source(JsonVariantConst v) {
   return displayText(name,100);
 }
 constexpr size_t hashiDefinitionCap=100000,hashiProgressCap=80000;
+size_t definitionCap(std::string_view game) {
+  return game=="slitherlink"?maxLoopDefinitionBytes:game=="galaxies"?maxGalaxyDefinitionBytes:
+      game=="link-a-pix"?maxLinkDefinitionBytes:game=="hashi"?hashiDefinitionCap:
+      game=="shikaku"?maxRegionDefinitionBytes:32000;
+}
+class PsramAllocator final:public ArduinoJson::Allocator {
+ public:
+  void* allocate(size_t size) override {return heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);}
+  void* reallocate(void* ptr,size_t size) override {return heap_caps_realloc(ptr,size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);}
+  void deallocate(void* ptr) override {heap_caps_free(ptr);}
+};
+PsramAllocator psramAllocator;
+JsonDocument responseDocument(size_t cap) {
+  // The A4 has external RAM. ArduinoJson otherwise allocates many small
+  // blocks in internal RAM, exactly where Wi-Fi and TLS need headroom.
+  return cap>=hashiProgressCap && heap_caps_get_total_size(MALLOC_CAP_SPIRAM)>0
+      ?JsonDocument(&psramAllocator):JsonDocument();
+}
 bool decodeHashiMarks(JsonVariantConst value,size_t count,std::string& result) {
   if(!value.is<JsonArrayConst>() || value.size()>count) return false;
   result.assign(count,'.');
@@ -69,7 +89,7 @@ bool decodeHashiMarks(JsonVariantConst value,size_t count,std::string& result) {
   }
   return true;
 }
-bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
+bool decodeDefinition(JsonVariantConst v,FillDefinition& d,bool& lowMemory) {
   d.game=str(v["game"]);
   if(!supportedGame(d.game) || v["schemaVersion"]!=1 || !v["width"].is<int>() || !v["height"].is<int>()) return false;
   d.id=str(v["id"]); d.key=str(v["progressKey"]); d.width=v["width"].as<int>(); d.height=v["height"].as<int>();
@@ -165,6 +185,18 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
     if(vertices.size()<3 || vertices.size()>maxLoopVertices || edges.size()<3 || edges.size()>maxLoopEdges ||
        faces.size()==0 || faces.size()>maxLoopFaces || !v["metadata"]["faceCount"].is<int>() ||
        v["metadata"]["faceCount"].as<int>()!=static_cast<int>(faces.size())) return false;
+    // PSRAM stores the wire data and JSON tree, but each face's small
+    // boundary vector still uses ordinary heap. Budget the actual graph only,
+    // after HTTPS has released its buffers, and keep a reserve for validation,
+    // saving and the reader. Do not equate protocol cap/JSON size with RAM.
+    size_t graphBytes=vertices.size()*sizeof(LoopPoint)+edges.size()*sizeof(LoopEdge)+
+        faces.size()*(sizeof(LoopFace)+16);
+    for(auto f:faces) {
+      const auto count=f["edges"].as<JsonArrayConst>().size();
+      if(count<3 || count>64)return false;
+      graphBytes+=count*sizeof(uint16_t);
+    }
+    if(ESP.getFreeHeap()<24000+graphBytes) {lowMemory=true;return false;}
     auto& g=d.loop;g.vertices.reserve(vertices.size());g.edges.reserve(edges.size());g.faces.reserve(faces.size());
     auto coordinate=[](JsonVariantConst n){return n.is<int>() && n.as<int>()>=0 && n.as<int>()<=maxLoopCoordinate;};
     for(auto p:vertices) {
@@ -182,6 +214,7 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d) {
       LoopFace face;face.x=f["x"].as<int>();face.y=f["y"].as<int>();face.clue=f["clue"].isNull()?-1:f["clue"].as<int>();
       if(!f["clue"].isNull() && face.clue<0) return false;
       auto boundary=f["edges"].as<JsonArrayConst>();if(boundary.size()<3 || boundary.size()>64) return false;
+      face.edges.reserve(boundary.size());
       for(auto e:boundary) {
         if(!e.is<int>() || e.as<int>()<0 || e.as<int>()>=static_cast<int>(edges.size())) return false;
         face.edges.push_back(static_cast<uint16_t>(e.as<int>()));
@@ -279,9 +312,9 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
         [&](const uint8_t* bytes,size_t len) {
           if(http.getStatus()<200 || http.getStatus()>=300) return false;
           if(len>cap-received) {oversized=true;return false;}
-          // Hashi arrays require more decoder space than compact grid strings.
-          // Refuse the large response before growing the buffer if the free
-          // heap cannot accommodate its parser and the reader's reserve.
+          // Without PSRAM, retain the conservative internal-heap guard.
+          // The PSRAM-backed response path uses consume and never grows this
+          // ordinary string while TLS is active.
           if(cap>=hashiProgressCap && !consume &&
              ESP.getFreeHeap()<40000+3*(received+len)) {lowMemory=true;return false;}
           received+=len;
@@ -297,6 +330,35 @@ bool PuzzleServer::request(const std::string& path,const std::string& body,size_
   else if(status<200 || status>=300 || !http.responseComplete()) message="Request failed ("+std::to_string(status)+").";
   else return true;
   response.clear();return false;
+}
+
+bool PuzzleServer::requestJson(const std::string& path,const std::string& body,size_t cap,JsonDocument& doc,
+    const char* invalidMessage) {
+  DeserializationError error;
+  if(doc.allocator()==&psramAllocator) {
+    ResponseBuffer<PsramAllocator> buffer(psramAllocator,cap);
+    bool allocationFailed=false;
+    std::string unused;
+    if(!request(path,body,cap,unused,[&](const uint8_t* bytes,size_t length) {
+      if(buffer.append(bytes,length))return true;
+      allocationFailed=true;return false;
+    })) {
+      if(allocationFailed)message="Not enough PSRAM for this puzzle response.";
+      return false;
+    }
+    // request() has already destroyed the HTTP/TLS client. ArduinoJson also
+    // uses the dedicated allocator, and the raw bytes are freed on return.
+    error=deserializeJson(doc,buffer.data(),buffer.size());
+  } else {
+    std::string raw;
+    if(!request(path,body,cap,raw))return false;
+    error=deserializeJson(doc,raw);
+  }
+  if(error) {
+    message=error==DeserializationError::NoMemory?"Not enough memory to decode puzzle response.":invalidMessage;
+    return false;
+  }
+  return true;
 }
 
 bool PuzzleServer::catalog(const std::string& game,const CatalogFilters& filters,bool hideSolved,const CatalogPage& cursor,CatalogPage& result) {
@@ -383,10 +445,10 @@ bool PuzzleServer::queue(const std::string& game,const CatalogFilters& filters,i
   }
   std::vector<SavedBoard> next;
   {
-    std::string raw;
-    if(!request("/offline-queue",encode(req),game=="slitherlink"?maxLoopDefinitionBytes:game=="galaxies"?maxGalaxyDefinitionBytes:game=="link-a-pix"?maxLinkDefinitionBytes:game=="hashi"?hashiDefinitionCap:game=="shikaku"?maxRegionDefinitionBytes:32000,raw)) return false;
-    JsonDocument doc;
-    if(deserializeJson(doc,raw) || !doc["puzzles"].is<JsonArrayConst>() ||
+    const size_t cap=definitionCap(game);
+    auto doc=responseDocument(cap);
+    if(!requestJson("/offline-queue",encode(req),cap,doc,"Invalid offline queue response."))return false;
+    if(!doc["puzzles"].is<JsonArrayConst>() ||
        !doc["remaining"].is<int>() || doc["remaining"].as<int>()<0 ||
        doc["remaining"].as<int>()>target || doc["puzzles"].size()>static_cast<size_t>(target)) {
       message="Invalid offline queue response.";return false;
@@ -394,8 +456,11 @@ bool PuzzleServer::queue(const std::string& game,const CatalogFilters& filters,i
     remaining=doc["remaining"].as<int>();
     for(auto v:doc["puzzles"].as<JsonArrayConst>()) {
       SavedBoard b;b.origin=config.origin;
-      if(!decodeDefinition(v,b.definition) || b.definition.game!=game ||
-         (game=="galaxies"&&!filters.variant.empty()&&b.definition.galaxy.picture!=(filters.variant=="picture"))) {message="Invalid queue puzzle.";return false;}
+      bool lowMemory=false;
+      if(!decodeDefinition(v,b.definition,lowMemory) || b.definition.game!=game ||
+         (game=="galaxies"&&!filters.variant.empty()&&b.definition.galaxy.picture!=(filters.variant=="picture"))) {
+        message=lowMemory?"Not enough memory for puzzle geometry.":"Invalid queue puzzle.";return false;
+      }
       b.marks=blankMarks(b.definition);
       next.push_back(std::move(b));
     }
@@ -520,10 +585,10 @@ bool PuzzleServer::progressIndex(const std::function<void(const IndexEntry&)>& v
 bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
   started=false;
   JsonDocument req;req["boards"][0]["puzzleId"]=entry.id;
-  std::string raw;
-  if(!request("/progress/read",encode(req),gameOfId(entry.id)=="hashi"?hashiProgressCap:gameOfId(entry.id)=="shikaku"?maxRegionMarks+2000:16000,raw)) return false;
-  JsonDocument doc;
-  if(deserializeJson(doc,raw) || !doc["boards"].is<JsonArrayConst>() || doc["boards"].size()!=1) {
+  const size_t cap=gameOfId(entry.id)=="hashi"?hashiProgressCap:gameOfId(entry.id)=="shikaku"?maxRegionMarks+2000:16000;
+  auto doc=responseDocument(cap);
+  if(!requestJson("/progress/read",encode(req),cap,doc,"Invalid restore response."))return false;
+  if(!doc["boards"].is<JsonArrayConst>() || doc["boards"].size()!=1) {
     message="Invalid restore response.";return false;
   }
   auto row=doc["boards"][0];auto p=row["progress"];
@@ -562,11 +627,11 @@ bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
 
 bool PuzzleServer::readProgress(const SavedBoard& b,RemoteProgress& result) {
   JsonDocument req; req["boards"][0]["puzzleId"]=b.definition.id;
-  std::string raw;
-  if(!request("/progress/read",encode(req),b.definition.hashi()?hashiProgressCap:b.definition.game=="shikaku"?maxRegionMarks+2000:12000,raw)) return false;
-  JsonDocument doc;
+  const size_t cap=b.definition.hashi()?hashiProgressCap:b.definition.game=="shikaku"?maxRegionMarks+2000:12000;
+  auto doc=responseDocument(cap);
+  if(!requestJson("/progress/read",encode(req),cap,doc,"Invalid progress response."))return false;
   message="Invalid progress response.";
-  if(deserializeJson(doc,raw) || !doc["boards"].is<JsonArrayConst>() || doc["boards"].size()!=1) return false;
+  if(!doc["boards"].is<JsonArrayConst>() || doc["boards"].size()!=1) return false;
   auto row=doc["boards"][0];
   if(str(row["puzzleId"])!=b.definition.id || str(row["progressKey"])!=b.definition.key) {
     message="Puzzle layout changed. Local copy kept.";return false;
@@ -590,11 +655,12 @@ bool PuzzleServer::download(const std::string& id,SavedBoard& result) {
   if(!safeId(id)) {message="Invalid puzzle ID.";return false;}
   SavedBoard next; next.origin=config.origin;
   {
-    std::string raw;
-    if(!request("/puzzles/"+id+"?includeSolution=true","",gameOfId(id)=="slitherlink"?maxLoopDefinitionBytes:gameOfId(id)=="galaxies"?maxGalaxyDefinitionBytes:gameOfId(id)=="link-a-pix"?maxLinkDefinitionBytes:gameOfId(id)=="hashi"?hashiDefinitionCap:gameOfId(id)=="shikaku"?maxRegionDefinitionBytes:32000,raw)) return false;
-    JsonDocument doc;
-    if(deserializeJson(doc,raw) || !decodeDefinition(doc.as<JsonVariantConst>(),next.definition) || next.definition.id!=id) {
-      message="Unsupported or invalid puzzle.";return false;
+    const size_t cap=definitionCap(gameOfId(id));
+    auto doc=responseDocument(cap);
+    if(!requestJson("/puzzles/"+id+"?includeSolution=true","",cap,doc,"Unsupported or invalid puzzle."))return false;
+    bool lowMemory=false;
+    if(!decodeDefinition(doc.as<JsonVariantConst>(),next.definition,lowMemory) || next.definition.id!=id) {
+      message=lowMemory?"Not enough memory for puzzle geometry.":"Unsupported or invalid puzzle.";return false;
     }
   }
   next.marks=blankMarks(next.definition);
