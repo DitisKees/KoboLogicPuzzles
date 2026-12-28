@@ -99,6 +99,21 @@ bool MappedInputManager::wasScreenTouchReleasedAt(int& sx, int& sy, int& ex, int
   renderer.tapToLogical(nxe, nye, ex, ey);
   return true;
 }""")
+    # Let the puzzle renderer dither only a scaled glyph's ink in BW mode,
+    # keeping existing grid/wall pixels and every default text caller intact.
+    p = "lib/GfxRenderer/GfxRenderer.h"
+    replace(root,p,"int scale256) const;\n  // Unscaled metrics for laying out drawScaledCodepoint",
+            "int scale256, int inkDensity = 4) const;\n  // Unscaled metrics for laying out drawScaledCodepoint")
+    p = "lib/GfxRenderer/GfxRenderer.cpp"
+    replace(root,p,"const int baselineY, const int scale256) const {\n  if (scale256 <= 0) return 0;",
+            "const int baselineY, const int scale256, const int inkDensity) const {\n  if (scale256 <= 0) return 0;")
+    replace(root,p,"""        if (level == 0) continue;
+        run[i >> 2] |= static_cast<uint8_t>(level << (6 - (i & 3) * 2));""",
+            """        if (level == 0) continue;
+        // In the monochrome puzzle view, skip selected ink pixels rather
+        // than whitening the background of the glyph's bounding rectangle.
+        if (mode == BW && inkDensity < 4 && ((left + runX + i + 2 * (top + dy)) & 3) >= inkDensity) continue;
+        run[i >> 2] |= static_cast<uint8_t>(level << (6 - (i & 3) * 2));""")
     # Native reading sync must validate the server, just like KLP and OTA.
     p = "lib/KOReaderSync/KOReaderSyncClient.cpp"
     replace(root,p,'#include <SecureHttpClient.h>','#include <SecureHttpClient.h>\n#include "../../src/klp/ReadingSyncTls.h"')

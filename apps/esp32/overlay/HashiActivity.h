@@ -1,7 +1,7 @@
 #pragma once
 #include "activities/Activity.h"
 #include "LibraryStore.h"
-#include "PuzzleUi.h"
+#include "HashiSwipe.h"
 
 namespace klp {
 class HashiActivity final : public Activity {
@@ -10,7 +10,7 @@ class HashiActivity final : public Activity {
   HashiBoard board;
   std::string basePath,checkpoint,notice,status;
   GridViewport viewport;
-  TouchMotion motion;
+  HashiTouchMotion motion;
   HashiMode mode=HashiMode::Bridge;
   Dialog dialog=Dialog::None;
   int selected=-1,error=-1;

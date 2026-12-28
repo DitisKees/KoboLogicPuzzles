@@ -15,6 +15,9 @@ struct LoopStrokeStyle {
       std::clamp(static_cast<int>(pitch/18),2,3)};
   }
 };
+// Fulfilled clues recede behind the still-actionable numbers. Keep a little
+// more ink on tiny glyphs where removing half the pixels would be illegible.
+inline int loopClueInk(uint8_t state,int glyphHeight) {return state==1?(glyphHeight<10?3:2):4;}
 struct LoopCrossGeometry {
   RealPoint center,unit;
   double radius=0,gap=0;

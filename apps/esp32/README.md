@@ -222,10 +222,10 @@ is removed. All toolbar buttons remain at least 44 pixels high.
 
 **Hashi:** use the same compact layout, with dedicated Bridge, No br. (no
 bridge), Clear, Groups, Pan, Undo and zoom controls. Tap two neighboring
-islands, swipe from one island toward its visible neighbor (a short directional swipe works), or tap an unambiguous segment.
+islands, flick in one of the four directions from an island (even a short flick within the island selects the immediate visible neighbor; overshooting never skips it), or tap an unambiguous segment.
 Bridge cycles one, two, then no bridge; No br. toggles an explicit
-exclusion. Bridges cannot cross. Fulfilled islands have a struck-through
-clue and a lighter ring; overfilled islands are outlined. In Groups mode
+exclusion. Bridges cannot cross. Fulfilled islands have a solid black circle
+with a white clue; overfilled islands are outlined. In Groups mode
 tap an island to highlight its connected component with thicker dark
 bridges, fading the other groups; closed components are flagged and
 matching island counts alone do not declare a disconnected puzzle solved.
@@ -242,8 +242,8 @@ edge strokes work for square and irregular tilings alike. A stroke is one
 undoable move. Thick black walls stand out from still-legible undecided
 grid guides on square and irregular tilings. Bold crosses interrupt only
 their own thinner, lighter guide, and scale to the actual edge length.
-Completed clues are struck through and their unused edges are thinner and
-lighter; this is only a visual cue. Inconsistent clues and junctions are flagged. Trace highlights
+Completed clues are rendered in lighter, dithered ink and their unused edges
+are thinner and lighter; this is only a visual cue. Inconsistent clues and junctions are flagged. Trace highlights
 a connected wall sequence, fading other groups. Matching endpoint labels
 rank sequences by length (A for the longest); Tools can switch to circles or
 turn them off. Closed disconnected loops are not accepted as solved; a
