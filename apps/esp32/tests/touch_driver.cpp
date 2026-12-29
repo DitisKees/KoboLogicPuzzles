@@ -1,6 +1,13 @@
 // Run the actual A4 HashiActivity loop with touch samples matching the
 // SDK contract, including flicks the reader still classifies as taps.
 #include "../overlay/HashiActivity.h"
+#include "../overlay/PuzzleActivity.h"
+#include "../overlay/LoopActivity.h"
+#include "../overlay/GalaxiesActivity.h"
+#include "../overlay/LinkAPixActivity.h"
+#include "../overlay/CellLoopActivity.h"
+#include "../overlay/RegionActivity.h"
+#include "../overlay/TriangleActivity.h"
 #include <cassert>
 #include <iostream>
 namespace {
@@ -9,9 +16,54 @@ std::string persisted;
 int saves=0;
 }
 namespace klp {
+bool loadGridAssists(GridAssists& out){out={};return true;}
+bool saveGridAssists(const GridAssists&){return true;}
 bool saveBoard(const SavedBoard& b){persisted=b.marks;++saves;return true;}
 bool atomicWrite(const std::string&,const std::string&){return true;}
 std::string boardPath(const std::string& id){return id;}
+}
+// Exercise real render and Tools handlers for every activity class, using
+// a non-default interval supplied by the library. No board edits needed.
+static void activityRefresh(Activity& activity,GfxRenderer& renderer,MappedInputManager& input,bool gameSettings=false) {
+  using namespace klp;
+  input={};activity.onEnter();
+  auto layout=PuzzleLayout::make(552,768);
+  auto paint=[&](HalDisplay::Refresh expected){activity.render(RenderLock(activity));assert(renderer.lastRefresh==expected);};
+  auto tap=[&](Point p){input={true,true,false,false,false,false,p.x,p.y,p.x,p.y};activity.loop();input={false,false,true,true,true,false,p.x,p.y,p.x,p.y};activity.loop();};
+  auto action=[&](Action a){for(auto b:layout.buttons)if(b.action==a){tap(b.box.center());return;}assert(false);};
+  const auto dialog=ToolsLayout::make(552,768,gameSettings);
+  paint(HalDisplay::FULL_REFRESH);
+  action(Action::Tools);paint(HalDisplay::FAST_REFRESH);
+  tap(dialog.close.center());paint(HalDisplay::FAST_REFRESH);
+  action(Action::Tools);paint(HalDisplay::FULL_REFRESH);
+  tap(dialog.close.center());paint(HalDisplay::FAST_REFRESH);
+  action(Action::Overview);paint(HalDisplay::FULL_REFRESH);
+  action(Action::Overview);paint(HalDisplay::FULL_REFRESH);
+  action(Action::Tools);paint(HalDisplay::FAST_REFRESH);
+  tap(dialog.buttons.back().box.center());paint(HalDisplay::FULL_REFRESH);
+  activity.onExit();
+}
+static void testOtherActivities() {
+  using namespace klp;
+  GfxRenderer renderer;MappedInputManager input;
+  SavedBoard b;auto& d=b.definition;
+  // The ordinary grid activity covers Nonogram, Fill-a-Pix, shading and
+  // object puzzles. The remaining activity classes use their own graphs.
+  PuzzleActivity puzzle(renderer,input,3);activityRefresh(puzzle,renderer,input,true);
+  d.game="slitherlink";d.width=d.height=1;
+  d.loop.vertices={{0,0},{0,10},{10,0},{10,10}};
+  d.loop.edges={{0,1},{0,2},{1,2},{1,3},{2,3}};d.loop.faces={{3,3,2,{0,1,2}},{7,7,2,{2,3,4}}};b.marks=d.loop.blank();
+  LoopActivity loop(renderer,input,b,3);activityRefresh(loop,renderer,input);
+  d.game="galaxies";d.width=3;d.height=2;d.galaxy={3,2,{{2,1,true},{5,2,false},{2,3,false}},true};b.marks=d.galaxy.blank();
+  GalaxiesActivity galaxy(renderer,input,b,3);activityRefresh(galaxy,renderer,input);
+  d.game="link-a-pix";d.width=5;d.height=3;d.link={5,3,{4,0,0,4,0,0,0,1,0,0,5,0,0,0,5}};b.marks=d.link.blank();
+  LinkAPixActivity link(renderer,input,b,3);activityRefresh(link,renderer,input);
+  d.game="masyu";d.width=d.height=3;d.cellLoop={3,3,false,{2,1,2,1,0,1,2,1,2}};b.marks=d.cellLoop.blank();
+  CellLoopActivity cell(renderer,input,b,3);activityRefresh(cell,renderer,input);
+  d.game="shikaku";d.width=4;d.height=2;d.region={4,2,false,{2,0,4,0,2,0,0,0}};b.marks=d.region.blank();
+  RegionActivity region(renderer,input,b,3);activityRefresh(region,renderer,input);
+  d.game="shakashaka";d.width=3;d.height=2;d.triangles={3,2,{-2,-2,1,-2,-2,1}};b.marks=d.triangles.blank();
+  TriangleActivity triangle(renderer,input,b,3);activityRefresh(triangle,renderer,input);
 }
 int main(){
   using namespace klp;
@@ -58,5 +110,18 @@ int main(){
     for(auto button:layout.buttons)if(button.action==mode)tap(button.box.center());
     flick(a,{a.x+20,a.y});assert(saves==7);
   }
-  std::cout<<"Hashi activity directional flick, early lift, taps and cancelled strokes passed\n";
+  // Actual activity renders, including mode changes, now count toward a
+  // full refresh. Verify Overview and the shared Tools action too.
+  auto paint=[&](HalDisplay::Refresh expected){activity.render(RenderLock(activity));assert(renderer.lastRefresh==expected);};
+  paint(HalDisplay::FULL_REFRESH);
+  auto hitAction=[&](Action action){for(auto b:layout.buttons)if(b.action==action){tap(b.box.center());return;}assert(false);};
+  for(int i=0;i<4;++i){hitAction(i%2?Action::Pan:Action::Fill);paint(HalDisplay::FAST_REFRESH);}
+  hitAction(Action::Pan);paint(HalDisplay::FULL_REFRESH);
+  hitAction(Action::Overview);paint(HalDisplay::FULL_REFRESH);
+  hitAction(Action::Overview);paint(HalDisplay::FULL_REFRESH);
+  hitAction(Action::Tools);paint(HalDisplay::FAST_REFRESH);
+  tap(ToolsLayout::make(552,768).buttons.back().box.center());paint(HalDisplay::FULL_REFRESH);
+  assert(saves==7);
+  testOtherActivities();
+  std::cout<<"Hashi gestures and refresh controls for every puzzle activity passed\n";
 }

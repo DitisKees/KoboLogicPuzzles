@@ -15,9 +15,9 @@ class GalaxiesActivity final : public Activity {
   Mode mode=Mode::Draw;
   Dialog dialog=Dialog::None;
   int region=-1,error=-1;
-  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false,fullRefresh=true;
+  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false;
   bool active=false,drag=false;Point start{},last{};double startX=0,startY=0;char strokeMark='?';
-  unsigned edits=0;
+  RefreshPolicy refresh;
   bool flush();
   void changed(bool);
   bool enabled(Action) const;
@@ -29,9 +29,9 @@ class GalaxiesActivity final : public Activity {
   void renderBoard(const LoopView&,bool);
   void renderModal();
  public:
-  GalaxiesActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b):
+  GalaxiesActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),board(saved.definition.galaxy,saved.marks),core(board.graph.coreOwners()),
-    viewport(2*board.graph.width,2*board.graph.height,2),basePath(boardPath(saved.definition.id)) {}
+    viewport(2*board.graph.width,2*board.graph.height,2),basePath(boardPath(saved.definition.id)),refresh(interval) {}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

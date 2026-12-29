@@ -1,5 +1,6 @@
 #pragma once
 #include "GridMarks.h"
+#include "RefreshPolicy.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -13,13 +14,13 @@ struct Rect {
 };
 enum class Action {
   Home, Checkpoint, Overview, Fill, Cross, Clear, Cycle, Pan, Restart,
-  Undo, Redo, Minus, Plus, Clue, Check, Tools, Fit, None
+  Undo, Redo, Minus, Plus, Clue, Check, Tools, Fit, Refresh, None
 };
 struct Button { Action action; Rect box; };
 inline constexpr std::array<Action, 8> playActions =
     {Action::Fill, Action::Cross, Action::Clear, Action::Cycle, Action::Pan, Action::Undo, Action::Minus, Action::Plus};
-inline constexpr std::array<Action, 6> toolActions =
-    {Action::Redo, Action::Check, Action::Clue, Action::Checkpoint, Action::Restart, Action::Fit};
+inline constexpr std::array<Action, 7> toolActions =
+    {Action::Redo, Action::Check, Action::Clue, Action::Checkpoint, Action::Restart, Action::Fit, Action::Refresh};
 
 struct PuzzleLayout {
   static constexpr int margin = 8, gap = 4, headerHeight = 44, buttonHeight = 48;
@@ -56,16 +57,17 @@ struct PuzzleLayout {
 };
 struct ToolsLayout {
   Rect box, close, settings;
-  std::array<Button,6> buttons{};
+  std::array<Button,7> buttons{};
   static ToolsLayout make(int w,int h,bool gameSettings=false) {
-    const int width=std::min(w-24,440), height=gameSettings?302:252;
+    const int width=std::min(w-24,440), height=gameSettings?352:302;
     Rect box={(w-width)/2,(h-height)/2,width,height};
     ToolsLayout result{box,{box.x+12,box.y+height-54,width-24,44},{},{}};
-    if(gameSettings) result.settings={box.x+12,box.y+188,width-24,44};
+    if(gameSettings) result.settings={box.x+12,box.y+238,width-24,44};
     const int bw=(width-12*2-8)/2;
     for (std::size_t i=0;i<toolActions.size();++i)
       result.buttons[i]={toolActions[i],{box.x+12+static_cast<int>(i%2)*(bw+8),
         box.y+38+static_cast<int>(i/2)*50,bw,44}};
+    result.buttons.back().box={box.x+12,box.y+188,width-24,44};
     return result;
   }
 };

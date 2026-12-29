@@ -13,7 +13,7 @@ const char* label(Action a,bool overview,bool fillomino) {
     case Action::Clear:return fillomino?"Clear":"Delete";case Action::Pan:return "Pan";
     case Action::Undo:return "Undo";case Action::Redo:return "Redo";case Action::Clue:return "Rules";
     case Action::Minus:return "-";case Action::Plus:return "+";case Action::Check:return "Check";
-    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";
+    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";case Action::Refresh:return "Refresh screen";
     default:return "";
   }
 }
@@ -87,7 +87,6 @@ void RegionActivity::prepareForSleep(){finishStroke();motion.reset();flush();}
 void RegionActivity::changed(bool commit) {
   if(!commit)return;
   selected=error=-1;progressDirty=true;status.clear();
-  if(++edits%12==0)fullRefresh=true;
   flush();
 }
 bool RegionActivity::enabled(Action a) const {
@@ -96,6 +95,7 @@ bool RegionActivity::enabled(Action a) const {
 }
 void RegionActivity::action(Action a,const PuzzleLayout& l) {
   if(!enabled(a))return;
+  if(a==Action::Refresh){refresh.requestFull();return;}
   status.clear();
   if(isMode(a)) {
     mode=a==Action::Fill?Mode::Draw:a==Action::Clear?Mode::Clear:a==Action::Cycle?Mode::Pick:Mode::Pan;
@@ -406,7 +406,6 @@ void RegionActivity::render(RenderLock&&) {
     button(renderer,b.box,value.c_str(),active||(b.action==Action::Overview&&overview),enabled(b.action));
   }
   if(dialog!=Dialog::None)renderModal();
-  renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-  fullRefresh=false;
+  renderer.displayBuffer(refresh.next(overview)?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
 }
 }

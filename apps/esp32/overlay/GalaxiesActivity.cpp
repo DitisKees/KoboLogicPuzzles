@@ -13,7 +13,7 @@ const char* label(Action a,bool overview) {
     case Action::Clear:return "Clear";case Action::Cycle:return "Region";case Action::Pan:return "Pan";
     case Action::Undo:return "Undo";case Action::Redo:return "Redo";case Action::Clue:return "Info";
     case Action::Minus:return "-";case Action::Plus:return "+";case Action::Check:return "Check";
-    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";
+    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";case Action::Refresh:return "Refresh screen";
     default:return "";
   }
 }
@@ -84,7 +84,6 @@ void GalaxiesActivity::prepareForSleep(){active=false;stroke.clear();flush();}
 void GalaxiesActivity::changed(bool commit) {
   if(!commit) return;
   region=error=-1;progressDirty=true;status.clear();
-  if(++edits%12==0) fullRefresh=true;
   flush();
 }
 bool GalaxiesActivity::enabled(Action a) const {
@@ -93,6 +92,7 @@ bool GalaxiesActivity::enabled(Action a) const {
 }
 void GalaxiesActivity::action(Action a,const PuzzleLayout& l) {
   if(!enabled(a)) return;
+  if(a==Action::Refresh){refresh.requestFull();return;}
   status.clear();
   if(isMode(a)) {mode=a==Action::Fill?Mode::Draw:a==Action::Cross?Mode::Cross:a==Action::Clear?Mode::Clear:a==Action::Cycle?Mode::Region:Mode::Pan;return;}
   if(a==Action::Undo||a==Action::Redo){changed(a==Action::Undo?board.undo():board.redo());return;}
@@ -323,7 +323,6 @@ void GalaxiesActivity::render(RenderLock&&) {
   text(renderer,l.status,msg.c_str(),true,SMALL_FONT_ID);
   for(auto b:l.buttons) {bool activeMode=(b.action==Action::Fill&&mode==Mode::Draw)||(b.action==Action::Cross&&mode==Mode::Cross)||(b.action==Action::Clear&&mode==Mode::Clear)||(b.action==Action::Cycle&&mode==Mode::Region)||(b.action==Action::Pan&&mode==Mode::Pan);button(renderer,b.box,label(b.action,overview),activeMode||(b.action==Action::Overview&&overview),enabled(b.action));}
   if(dialog!=Dialog::None)renderModal();
-  renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-  fullRefresh=false;
+  renderer.displayBuffer(refresh.next(overview)?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
 }
 }

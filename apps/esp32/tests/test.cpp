@@ -2,6 +2,7 @@
 #include "../overlay/FillAPix.h"
 #include "../overlay/LibraryModel.h"
 #include "../overlay/LibraryStore.h"
+#include "../overlay/PuzzleProgress.h"
 #include "../overlay/CatalogFilters.h"
 #include "../overlay/OtaFeed.h"
 #include <cassert>
@@ -1229,7 +1230,86 @@ static void testVerifiedOta() {
   OtaMock::reset(std::vector<OtaMock::Reply>(6,{302,start,""}));
   assert(!fetchVerifiedOta<OtaMock>(start,sink,available)&&OtaMock::calls==6);
 }
+void testRefreshPolicy() {
+  using namespace klp;
+  assert(Preferences{}.fullRefreshInterval==5);
+  for(int n:fullRefreshIntervals) {
+    assert(validFullRefreshInterval(n));
+    RefreshPolicy policy(n);assert(policy.next(false));
+    for(int round=0;round<3;++round) {
+      for(int i=1;i<n;++i)assert(!policy.next(false));
+      assert(policy.next(false));
+    }
+    assert(policy.next(true)); // overview on
+    assert(policy.next(false)); // overview off, including tapping to jump
+    policy.requestFull();assert(policy.next(false));
+    for(int i=1;i<n;++i)assert(!policy.next(false));
+    assert(policy.next(false));
+  }
+  assert(!validFullRefreshInterval(0)&&!validFullRefreshInterval(12));
+  RefreshPolicy invalid(12);assert(invalid.next(false));
+  for(int i=0;i<4;++i)assert(!invalid.next(false));
+  assert(invalid.next(false));
+  int setting=1;for(int n:fullRefreshIntervals){assert(setting==n);setting=nextFullRefreshInterval(setting);}assert(setting==1);
+  for(bool settings:{false,true})for(auto screen:{std::pair<int,int>{552,768},{768,552}}){
+    const auto tools=ToolsLayout::make(screen.first,screen.second,settings);
+    assert(tools.buttons.back().action==Action::Refresh);
+    for(size_t i=0;i<tools.buttons.size();++i) {
+      const auto box=tools.buttons[i].box;assert(box.h>=44&&box.w>=44);
+      assert(!tools.close.contains(box.center())&&!tools.settings.contains(box.center()));
+      for(size_t j=0;j<i;++j)assert(!tools.buttons[j].box.contains(box.center()));
+    }
+  }
+}
+void testLibraryProgress() {
+  using namespace klp;
+  // Representative valid saved marks, with expected results calculated
+  // directly from the Kobo library rules. Cover every supported game.
+  auto check=[](const FillDefinition& d,std::string_view marks,const char* want){
+    assert(validBoardMarks(d,marks));assert(puzzleProgress(d,marks).label()==want);
+  };
+  FillDefinition d;d.width=3;d.height=2;
+  d.game="nonogram";check(d,"#x....","33%");
+  d.game="fill-a-pix";check(d,"#x....","33%");
+  d.width=3;d.height=3;d.game="hashi";d.clues="2.2...2.2";
+  check(d,"2x..","50%");check(d,"xxxx","0%");
+  d.game="slitherlink";d.loop.vertices={{0,0},{0,10},{10,0},{10,10}};
+  d.loop.edges={{0,1},{0,2},{1,2},{1,3},{2,3}};d.loop.faces={{3,3,2,{0,1,2}},{7,7,2,{2,3,4}}};
+  check(d,"#x...","40%");
+  d.game="galaxies";d.width=2;d.height=1;d.galaxy={2,1,{{1,1,false},{3,1,false}},false};
+  check(d,"x","0%");check(d,"#","100%");
+  d.game="link-a-pix";d.width=5;d.height=3;d.link={5,3,{4,0,0,4,0,0,0,1,0,0,5,0,0,0,5}};
+  auto path=d.link.blank();assert(d.link.appendPath(path,{0,1}));check(d,path,"0%");
+  path=d.link.blank();assert(d.link.appendPath(path,{0,1,2,3}));check(d,path,"50%");
+  d.width=3;d.height=2;d.game="nurikabe";d.shade={3,2,ShadeKind::Nurikabe,{1,0,1,0,0,0}};
+  check(d,"x#x...","50%");
+  d.game="tapa";d.shade={3,2,ShadeKind::Tapa,{-1,-1,-1,-1,3,-1}};check(d,"#x....","40%");
+  d.game="heyawake";d.shade={3,2,ShadeKind::Heyawake,{2,1001,2002,2,1001,2002}};check(d,"#x....","33%");
+  d.width=4;d.height=2;d.game="tents";d.object={4,2,ObjectKind::Tents,"t#.t....",{1,-1},{0,1,-1,1},{}};check(d,".#x....#","40%");
+  d.game="battleships";d.object={4,2,ObjectKind::Battleships,"w..x....",{2,-1},{1,1,0,-1},{1,1}};check(d,"##.x..x.","33%");
+  d.game="akari";d.object={4,2,ObjectKind::Akari,".1#.....",{},{},{}};check(d,"#.......","42%");check(d,"#...#..#","14%");
+  d.game="masyu";d.width=d.height=3;d.cellLoop={3,3,false,{2,1,2,1,0,1,2,1,2}};check(d,"28..x....","33%");
+  d.game="yajilin";d.width=4;d.height=3;d.cellLoop={4,3,true,{-1,-1,-1,-1,-1,101,-1,-1,-1,-1,-1,-1}};check(d,"28....#.....","27%");
+  d.game="shikaku";d.width=4;d.height=2;d.region={4,2,false,{2,0,4,0,2,0,0,0}};check(d,"0,0,0,1","25%");
+  d.game="fillomino";d.width=3;d.height=2;d.region={3,2,true,{2,0,4,0,0,0}};check(d,"244...","25%");
+  d.game="shakashaka";d.triangles={3,2,{-2,-2,1,-2,-2,1}};check(d,"1x....","50%");
+  d.game="nonogram";d.width=d.height=50;check(d,"#"+std::string(2499,'.'),"<1%");
+  assert((ProgressCounts{0,0}.label()=="0%"));assert((ProgressCounts{11,10}.label()=="100%"));
+  std::vector<LibrarySummary> library(6);
+  library[0].completed=true;library[1].started=true;library[1].progress="33%";library[1].dirty=true;
+  library[2].completed=true;library[2].dirty=true;library[3].game="hashi";
+  library[4].readable=false;library[5].completed=true;library[5].conflict=true;
+  Preferences prefs;
+  assert(visibleLibrary(library,prefs,"")==std::vector<size_t>({1,3,4,0,2,5}));
+  assert(visibleLibrary(library,prefs,"hashi")==std::vector<size_t>({3,4}));
+  prefs.hideSolved=true;assert(visibleLibrary(library,prefs,"")==std::vector<size_t>({1,3,4,2,5}));
+  prefs.setHidden("hashi",true);assert(visibleLibrary(library,prefs,"")==std::vector<size_t>({1,4,2,5}));
+  assert(libraryStatus(library[1])=="33% - sync pending"&&libraryStatus(library[2])=="Solved - sync pending");
+  assert(libraryStatus(library[5])=="Sync conflict"&&libraryStatus(library[0])=="Solved");
+}
 int main() {
+  testRefreshPolicy();
+  testLibraryProgress();
   testVerifiedOta();
   testTrianglesAndParity();
   testRegions();

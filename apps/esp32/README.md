@@ -6,7 +6,7 @@ SDK submodules.
 The existing KOReader plugin and server are unchanged; the client uses the existing API.
 
 The reader remains the main application. **Logic Puzzles** (the grid icon
-on cover-grid home) opens the offline puzzle library. Version 0.19.3 displays all available difficulty and solvability ratings in the catalog and offline library. Version 0.19.2 improves Slitherlink contrast and skips already-synced solved downloads during bulk sync, with optional automatic removal. Version 0.19.1 automatically crosses finished Nonogram lines, matching KOReader. Version 0.19.0 requires verified HTTPS for native reading sync, removes the web settings password on joined Wi-Fi, adds named filters and hidden game types, improves directional Hashi swipes and skips metadata for completed puzzles. Version 0.18.0 improves physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
+on cover-grid home) opens the offline puzzle library. Version 0.19.7 adds a configurable full-refresh cadence, manual screen refresh, and Kobo-compatible progress for all puzzle types with solved downloads last. Version 0.19.3 displays all available difficulty and solvability ratings in the catalog and offline library. Version 0.19.2 improves Slitherlink contrast and skips already-synced solved downloads during bulk sync, with optional automatic removal. Version 0.19.1 automatically crosses finished Nonogram lines, matching KOReader. Version 0.19.0 requires verified HTTPS for native reading sync, removes the web settings password on joined Wi-Fi, adds named filters and hidden game types, improves directional Hashi swipes and skips metadata for completed puzzles. Version 0.18.0 improves physical Hashi swipes and satisfied-island rendering, improves the library and sync display, and adds FTP and browser-based Logic Puzzles settings. Version 0.17.0 removes desktop simulator builds, improves grid swipe handling on physical A4 devices and automates publishing and OTA availability on version bumps. Version 0.16.2 enables the missing SHA-384/SHA-512 implementations required by modern TLS certificate chains and separates public experimental releases from OTA activation. Version 0.16.1 added rule-based Akari progress. All seventeen games use KOReader-compatible catalog filters, whole-library sync, offline queue
 replenishment, and restoring started server puzzles. The original 10×10 Heart demo is
 available through **Play demo: Heart** while no valid puzzle server is configured.
 
@@ -95,7 +95,10 @@ available through **Play demo: Heart** while no valid puzzle server is configure
    layouts and solved boards are skipped. This is separate from Sync all
    so removed downloads are not silently re-created. Settings also has a
    global Show solved toggle (hiding solved boards does not hide pending
-   edits or conflicts). Tap All games in the offline library to filter the list by game.
+   edits or conflicts). Started downloads show the same progress percentage as
+   the KOReader library, including progress awaiting sync. Solved downloads
+   appear at the end, preserving download order within both groups. Tap All
+   games in the offline library to filter the list by game.
    Continue opens the last played unfinished board in the current filter, or another
    started board if that one is unavailable; conflicting boards are excluded.
 9. Enable **Settings > Remove solved after sync** (also available in browser
@@ -215,6 +218,11 @@ is removed. All toolbar buttons remain at least 44 pixels high.
   that were truncated in the compact gutter. A small black marker next to the
   grid indicates a row or column that cannot be satisfied with the current marks.
   Check can locate incorrect marks when a solution is available.
+- **Refresh screen** (Tools): force a full e-ink refresh without changing any
+  marks. Under puzzle library **Settings > Full refresh**, tap to cycle between
+  every update, 3, 5 (default), 10, 15 or 20 updates. All puzzle types count
+  display updates (including tool changes, panning and zooming), not saved
+  moves. Opening a board and switching to/from Overview also force a full refresh.
 - **Checkpoint**: save or replace a local checkpoint, or restore it as an
   undoable move.
 - **Library**: return to the offline library without losing progress. The reader's
@@ -437,7 +445,36 @@ update, not an automatic merge of upstream source.
 ## Test and validate
 
 The firmware workflow runs host-side C++ and Python tests, builds the physical
-A4 firmware and verifies its size against the OTA partition. Desktop simulator
+A4 firmware and verifies its size against the OTA partition. Each build's
+Actions job summary reports the exact binary size, available bytes and usage
+percentage for the 6.25 MiB OTA slot. CI emits warnings at 90% and 95% usage;
+exceeding the partition still fails the build. The separate `esp32-size-report`
+artifact retains machine-readable byte counts, the linker map and library/source
+file breakdowns for 90 days (subject to repository retention policy). Those
+breakdowns include static RAM; use `size.json` for the actual OTA image size.
+No size-report files are published as firmware release assets.
+
+The A4 build packs all non-English UI string blobs and all upstream
+hyphenation dictionaries losslessly into firmware (raw DEFLATE); English
+and the translation offset tables remain directly accessible in flash.
+No SD resource package, data migration, or network access is required.
+The existing inflater checks the expected decoded length and a build-time
+checksum before exposing a PSRAM-only buffer. UI languages are loaded on
+selection and retained until reboot because the UI borrows string pointers;
+even visiting all 35 languages retains only about 406 KiB on the current pin.
+English remains the startup fallback if allocation fails; a failed picker
+selection leaves the saved language unchanged. At most one hyphenation
+dictionary is decoded in PSRAM, retained across chapters and freed when
+closing the EPUB or changing languages. If a supported dictionary cannot
+be loaded, section creation fails before modifying layout files rather than
+silently caching different pagination. Existing books and layouts need no
+migration. CI compares every translation, dictionary byte, and upstream
+hyphenation test word against the uncompressed pinned source, including
+allocation failure and lifetime checks. The measured OTA image size in CI
+is authoritative; real A4 language switching and EPUB layout should also
+be tested.
+
+Desktop simulator
 builds are no longer maintained. Test touch handling, screen refreshes, SD
 persistence, networking, battery behavior and OTA on a real EEGOREAD A4.
 PR builds supply USB and SD installation artifacts for hardware testing.

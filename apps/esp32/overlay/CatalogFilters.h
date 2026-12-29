@@ -1,5 +1,6 @@
 #pragma once
 #include "LibraryModel.h"
+#include "RefreshPolicy.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -234,6 +235,7 @@ inline bool validTitleLanguage(std::string_view code) {
 struct Preferences {
   CatalogFilters fill,nonogram,hashi,slitherlink,galaxies,linkapix,nurikabe,tapa,heyawake,tents,battleships,akari,masyu,yajilin,shikaku,fillomino,shakashaka;
   bool hideSolved=false,removeSyncedSolved=false;
+  int fullRefreshInterval=defaultFullRefreshInterval;
   std::array<bool,games.size()> hiddenGames{};
   bool hidden(std::string_view game)const {
     for(size_t i=0;i<games.size();++i)if(game==games[i])return hiddenGames[i];
