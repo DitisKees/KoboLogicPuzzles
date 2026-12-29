@@ -98,6 +98,29 @@ jobs:
           /tmp/klp-store-test
           pio run -e eego_a4-gh_release -j1
           python scripts/build_release_license.py --env eego_a4-gh_release --output dist/LICENSE
+      - name: Report firmware size and OTA headroom
+        id: firmware_size
+        run: |
+          build=crosspoint-upstream/.pio/build/eego_a4-gh_release
+          python apps/esp32/firmware_size.py "$build/firmware.bin" size-report
+      - name: Record linked library and source file sizes
+        run: |
+          build=crosspoint-upstream/.pio/build/eego_a4-gh_release
+          map="$build/firmware.map"
+          python -m esp_idf_size --archives --format csv "$map" > size-report/archives.csv
+          python -m esp_idf_size --files --format csv "$map" > size-report/files.csv
+          cp "$map" size-report/firmware.map
+          echo "Largest linked archives (includes static RAM):"
+          head -n 31 size-report/archives.csv
+          echo "Largest linked object files (includes static RAM):"
+          head -n 51 size-report/files.csv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() && steps.firmware_size.outcome != 'skipped' }}
+        with:
+          name: esp32-size-report
+          path: size-report/
+          if-no-files-found: warn
+          retention-days: 90
       - name: Package firmware and verify partition fit
         run: |
           mapfile -t boot_apps < <(find ~/.platformio/packages -path '*/tools/partitions/boot_app0.bin' -type f)

@@ -445,7 +445,14 @@ update, not an automatic merge of upstream source.
 ## Test and validate
 
 The firmware workflow runs host-side C++ and Python tests, builds the physical
-A4 firmware and verifies its size against the OTA partition. Desktop simulator
+A4 firmware and verifies its size against the OTA partition. Each build's
+Actions job summary reports the exact binary size, available bytes and usage
+percentage for the 6.25 MiB OTA slot. CI emits warnings at 90% and 95% usage;
+exceeding the partition still fails the build. The separate `esp32-size-report`
+artifact retains machine-readable byte counts, the linker map and library/source
+file breakdowns for 90 days (subject to repository retention policy). Those
+breakdowns include static RAM; use `size.json` for the actual OTA image size.
+No size-report files are published as firmware release assets. Desktop simulator
 builds are no longer maintained. Test touch handling, screen refreshes, SD
 persistence, networking, battery behavior and OTA on a real EEGOREAD A4.
 PR builds supply USB and SD installation artifacts for hardware testing.
