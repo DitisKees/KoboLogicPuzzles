@@ -17,8 +17,8 @@ class RegionActivity final : public Activity {
   Dialog dialog=Dialog::None;
   int selected=-1,error=-1,number=1,tail=-1;
   bool previewActive=false,hasCheckpoint=false;
-  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false,fullRefresh=true,previewPending=false;
-  unsigned edits=0;
+  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false,previewPending=false;
+  RefreshPolicy refresh;
   unsigned long lastPreview=0;
   PuzzleLayout layout()const;
   int index(Cell c)const{return c.y*board.graph.width+c.x;}
@@ -41,9 +41,9 @@ class RegionActivity final : public Activity {
   void renderBoard(const GridView&,bool);
   void renderModal();
  public:
-  RegionActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b):
+  RegionActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),board(saved.definition.region,saved.marks,saved.definition.region.fillomino?0:12*saved.definition.region.cells()),
-    basePath(boardPath(saved.definition.id)) {}
+    basePath(boardPath(saved.definition.id)),refresh(interval) {}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

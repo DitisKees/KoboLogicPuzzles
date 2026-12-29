@@ -46,7 +46,12 @@ struct Layout {
     return {28,126+i*((h-247)/perPage),w-56,(h-247)/perPage-6};
   }
   Rect wide(int i) const {return {28,169+i*65,w-56,55};}
-  Rect setting(int i) const {return {28,136+i*60,w-56,52};}
+  Rect setting(int i) const {
+    if(h>=700)return {28,126+i*55,w-56,48};
+    const int width=(w-61)/2;
+    return {28+(i%2)*(width+5),126+(i/2)*55,width,48};
+  }
+  Rect settingsHelp() const {return {28,126+(h>=700?8:4)*55,w-56,52};}
   Rect footer(int i) const {int width=(w-56-10)/3;return {28+i*(width+5),h-72,width,44};}
   Rect status() const {return {28,h-122,w-56,44};}
   Rect demo() const {return {28,121,w-56,42};}
@@ -73,16 +78,9 @@ void button(const GfxRenderer& g,Rect r,const std::string& value,bool enabled=tr
   else g.fillRectDither(r.x,r.y,r.w,1,Color::LightGray);
   line(g,r,value);
 }
-std::string status(const LibrarySummary& p) {
-  if(!p.readable) return "Unreadable - retained on SD";
-  if(p.conflict) return "Sync conflict";
-  if(!p.akariProgress.empty()) return p.akariProgress+(p.dirty?" - sync pending":"");
-  if(p.dirty) return p.completed?"Solved - sync pending":"Sync pending";
-  return p.completed?"Solved":p.started?"Started":"Unstarted";
-}
 void entry(const GfxRenderer& g,Rect r,const LibrarySummary& p,bool showRatings=true) {
   g.drawRect(r.x,r.y,r.w,r.h);
-  std::string metadata=p.readable?std::string(gameName(p.game))+(p.game=="galaxies"?(p.galaxyPicture?" (Picture)":" (Classic)"):"")+" | "+std::to_string(p.width)+"x"+std::to_string(p.height)+" | "+status(p)+(p.source.empty()?"":" | "+p.source):status(p);
+  std::string metadata=p.readable?std::string(gameName(p.game))+(p.game=="galaxies"?(p.galaxyPicture?" (Picture)":" (Classic)"):"")+" | "+std::to_string(p.width)+"x"+std::to_string(p.height)+" | "+libraryStatus(p)+(p.source.empty()?"":" | "+p.source):libraryStatus(p);
   const auto ratings=p.readable&&showRatings?puzzleRatings(p):std::string{};
   if(!ratings.empty()) {
     // Separate rating row so title/source/status cannot crowd out the
@@ -104,11 +102,7 @@ void LibraryActivity::reload() {
   updateVisible();
 }
 void LibraryActivity::updateVisible() {
-  visible.clear();
-  for(size_t i=0;i<library.size();++i)
-    if((!library[i].readable||!preferences.hidden(library[i].game)) &&
-       (libraryGame.empty()||library[i].game==libraryGame||!library[i].readable) &&
-       (!preferences.hideSolved || !library[i].completed || library[i].dirty || library[i].conflict || !library[i].readable)) visible.push_back(i);
+  visible=visibleLibrary(library,preferences,libraryGame);
   if(page*perPage>=visible.size()) page=visible.empty()?0:(visible.size()-1)/perPage;
 }
 std::string LibraryActivity::continueId()const {
@@ -196,7 +190,7 @@ void LibraryActivity::onExit() {
 void LibraryActivity::play(bool demo) {
   if(ownsWifi) {WiFi.disconnect(true);WiFi.mode(WIFI_OFF);ownsWifi=false;}
   std::unique_ptr<Activity> activity;
-  if(demo) activity=std::make_unique<PuzzleActivity>(renderer,mappedInput);
+  if(demo) activity=std::make_unique<PuzzleActivity>(renderer,mappedInput,preferences.fullRefreshInterval);
   else {
     SavedBoard b;
     if(!loadBoard(selected,b)) {RenderLock lock(*this);message="Cannot read saved puzzle.";requestUpdate();return;}
@@ -205,14 +199,14 @@ void LibraryActivity::play(bool demo) {
       auto next=preferences;next.lastPlayed=selected;
       if(savePreferences(next))preferences=std::move(next);
     }
-    if(b.definition.shakashaka())activity=std::make_unique<TriangleActivity>(renderer,mappedInput,std::move(b));
-    else if(b.definition.regions())activity=std::make_unique<RegionActivity>(renderer,mappedInput,std::move(b));
-    else if(b.definition.cellLoops())activity=std::make_unique<CellLoopActivity>(renderer,mappedInput,std::move(b));
-    else if(b.definition.linkapix()) activity=std::make_unique<LinkAPixActivity>(renderer,mappedInput,std::move(b));
-    else if(b.definition.galaxies()) activity=std::make_unique<GalaxiesActivity>(renderer,mappedInput,std::move(b));
-    else if(b.definition.slitherlink()) activity=std::make_unique<LoopActivity>(renderer,mappedInput,std::move(b));
-    else if(b.definition.hashi()) activity=std::make_unique<HashiActivity>(renderer,mappedInput,std::move(b));
-    else activity=std::make_unique<PuzzleActivity>(renderer,mappedInput,std::move(b));
+    if(b.definition.shakashaka())activity=std::make_unique<TriangleActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
+    else if(b.definition.regions())activity=std::make_unique<RegionActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
+    else if(b.definition.cellLoops())activity=std::make_unique<CellLoopActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
+    else if(b.definition.linkapix()) activity=std::make_unique<LinkAPixActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
+    else if(b.definition.galaxies()) activity=std::make_unique<GalaxiesActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
+    else if(b.definition.slitherlink()) activity=std::make_unique<LoopActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
+    else if(b.definition.hashi()) activity=std::make_unique<HashiActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
+    else activity=std::make_unique<PuzzleActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
   }
   startActivityForResult(std::move(activity),[this](const ActivityResult&) {
     RenderLock lock(*this);reload(); screen=Screen::Library;message.clear();
@@ -565,6 +559,10 @@ void LibraryActivity::loop() {
         if(savePrefs(std::move(next)) && preferences.removeSyncedSolved)
           message="Only verified solved backups are removed locally.";
       }
+      if(l.setting(7).contains(p)) {
+        RenderLock lock(*this);auto next=preferences;
+        next.fullRefreshInterval=nextFullRefreshInterval(next.fullRefreshInterval);savePrefs(std::move(next));
+      }
       break;
     case Screen::Visibility:
       for(size_t i=0;i<games.size();++i)if(l.gameButton(static_cast<int>(i)).contains(p)){
@@ -690,7 +688,10 @@ void LibraryActivity::render(RenderLock&&) {
     button(renderer,l.setting(4),"Puzzle title language: "+preferences.titleLanguage);
     button(renderer,l.setting(5),"Visible puzzle types");
     button(renderer,l.setting(6),preferences.removeSyncedSolved?"Remove solved after sync: On":"Remove solved after sync: Off");
-    auto help=l.setting(7);help.h/=2;
+    button(renderer,l.setting(7),preferences.fullRefreshInterval==1?"Full refresh: Every update":
+      "Full refresh: Every "+std::to_string(preferences.fullRefreshInterval)+" updates");
+    // Keep connection help clear of the status footer on the A4.
+    auto help=l.settingsHelp();help.h=std::max(0,std::min(help.h,l.status().y-help.y))/2;
     line(renderer,help,"HTTPS: built-in public CA roots (optional SD CA).",SMALL_FONT_ID);
     help.y+=help.h;
     line(renderer,help,"HTTP: trusted LAN only; tokens require HTTPS.",SMALL_FONT_ID);

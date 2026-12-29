@@ -14,8 +14,8 @@ class HashiActivity final : public Activity {
   HashiMode mode=HashiMode::Bridge;
   Dialog dialog=Dialog::None;
   int selected=-1,error=-1;
-  bool candidateGuides=true,overview=false,progressDirty=false,viewDirty=false,saveFailed=false,fullRefresh=true;
-  unsigned edits=0;
+  bool candidateGuides=true,overview=false,progressDirty=false,viewDirty=false,saveFailed=false;
+  RefreshPolicy refresh;
   bool flush();
   void changed(bool);
   int islandAt(const GridView&,Point) const;
@@ -28,9 +28,9 @@ class HashiActivity final : public Activity {
   void renderModal();
   bool enabled(Action) const;
  public:
-  HashiActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b):
+  HashiActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),
-    board(saved.definition.hashiGraph(),saved.definition.solution,saved.marks),basePath(boardPath(saved.definition.id)) {}
+    board(saved.definition.hashiGraph(),saved.definition.solution,saved.marks),basePath(boardPath(saved.definition.id)),refresh(interval) {}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

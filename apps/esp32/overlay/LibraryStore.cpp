@@ -1,4 +1,5 @@
 #include "LibraryStore.h"
+#include "PuzzleProgress.h"
 #include "PuzzleJson.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -93,6 +94,10 @@ bool loadPreferences(Preferences& out) {
     if(!doc["removeSyncedSolved"].is<bool>()) return false;
     next.removeSyncedSolved=doc["removeSyncedSolved"].as<bool>();
   }
+  // Older files default to five display updates. Ignore malformed values
+  // without throwing away other preferences.
+  if(doc["fullRefreshInterval"].is<int>()&&validFullRefreshInterval(doc["fullRefreshInterval"].as<int>()))
+    next.fullRefreshInterval=doc["fullRefreshInterval"].as<int>();
   if(!doc["titleLanguage"].isNull())next.titleLanguage=str(doc["titleLanguage"]);
   next.lastPlayed=str(doc["lastPlayed"]);
   if(!doc["hiddenGames"].isNull()){
@@ -112,9 +117,10 @@ bool loadPreferences(Preferences& out) {
   out=std::move(next);return true;
 }
 bool savePreferences(const Preferences& prefs) {
-  if(!prefs.visibilityValid()||!validTitleLanguage(prefs.titleLanguage)||(!prefs.lastPlayed.empty()&&!safeId(prefs.lastPlayed)))return false;
+  if(!validFullRefreshInterval(prefs.fullRefreshInterval)||!prefs.visibilityValid()||!validTitleLanguage(prefs.titleLanguage)||(!prefs.lastPlayed.empty()&&!safeId(prefs.lastPlayed)))return false;
   JsonDocument doc;doc["version"]=1;doc["hideSolved"]=prefs.hideSolved;
   doc["removeSyncedSolved"]=prefs.removeSyncedSolved;
+  doc["fullRefreshInterval"]=prefs.fullRefreshInterval;
   doc["titleLanguage"]=prefs.titleLanguage;doc["lastPlayed"]=prefs.lastPlayed;
   auto hidden=doc["hiddenGames"].to<JsonArray>();
   for(auto game:games)if(prefs.hidden(game))hidden.add(game);
@@ -272,8 +278,8 @@ bool listBoards(std::vector<LibrarySummary>& out,std::string_view language) {
     out.push_back({id,d.key,d.titleFor(language),d.source,b.origin,d.width,d.height,b.dirty,b.conflict,b.completed,
         b.marks!=blankMarks(b.definition),true,d.game,b.revision,d.difficultyQuarter,d.solvability,d.namedDifficulty,d.namedSolvability,d.loopTiling,d.loopDifficulty,d.galaxy.picture});
     out.back().qualityHundredths=d.qualityHundredths;out.back().complexityPercent=d.complexityPercent;
-    if(d.game=="akari"&&out.back().started&&!b.completed)
-      out.back().akariProgress=d.object.analyze(b.marks).akariProgressLabel();
+    if(out.back().started&&!b.completed&&!b.conflict)
+      out.back().progress=puzzleProgress(d,b.marks).label();
   }
   return true;
 }

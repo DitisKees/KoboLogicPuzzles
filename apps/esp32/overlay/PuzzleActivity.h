@@ -25,9 +25,8 @@ class PuzzleActivity final : public Activity {
   FillAPix::Board checkpoint{};
   bool hasCheckpoint = false;
   bool progressDirty = false, viewDirty = false, saveFailed = false;
-  bool fullRefresh = true;
   bool nonogramStartPending = false;
-  unsigned edits = 0;
+  RefreshPolicy refresh;
   bool saveProgress();
   bool saveView();
   void flush();
@@ -54,11 +53,11 @@ class PuzzleActivity final : public Activity {
   void renderOverview(const GridView& view, const GridView& detail);
   void renderDialog();
  public:
-  PuzzleActivity(GfxRenderer& renderer, MappedInputManager& input)
-     : Activity("Logic Puzzles", renderer, input), puzzle(), basePath(std::string(libraryDir)+"/heart-v1") {}
-  PuzzleActivity(GfxRenderer& renderer, MappedInputManager& input,SavedBoard board)
+  PuzzleActivity(GfxRenderer& renderer, MappedInputManager& input,int interval=defaultFullRefreshInterval)
+     : Activity("Logic Puzzles", renderer, input), puzzle(), basePath(std::string(libraryDir)+"/heart-v1"),refresh(interval) {}
+  PuzzleActivity(GfxRenderer& renderer, MappedInputManager& input,SavedBoard board,int interval=defaultFullRefreshInterval)
      : Activity("Logic Puzzles", renderer, input), saved(std::move(board)), puzzle(saved.definition),
-       basePath(boardPath(saved.definition.id)), downloaded(true) {}
+       basePath(boardPath(saved.definition.id)), downloaded(true),refresh(interval) {}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

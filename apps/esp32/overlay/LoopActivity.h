@@ -14,9 +14,9 @@ class LoopActivity final : public Activity {
   Mode mode=Mode::Draw;
   Dialog dialog=Dialog::None;
   int endpoints=2,trace=-1,error=-1;
-  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false,fullRefresh=true;
+  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false;
   bool active=false,drag=false;Point start{},last{};double startX=0,startY=0;char strokeMark='?';
-  unsigned edits=0;
+  RefreshPolicy refresh;
   bool flush();
   void changed(bool);
   bool enabled(Action) const;
@@ -28,9 +28,9 @@ class LoopActivity final : public Activity {
   void renderBoard(const LoopView&,bool);
   void renderModal();
  public:
-  LoopActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b):
+  LoopActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),board(saved.definition.loop,saved.marks),
-    viewport(saved.definition.loop),basePath(boardPath(saved.definition.id)) {}
+    viewport(saved.definition.loop),basePath(boardPath(saved.definition.id)),refresh(interval) {}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

@@ -13,7 +13,7 @@ const char* label(Action a,bool overview,bool yajilin) {
     case Action::Clear:return "Clear";case Action::Pan:return "Pan";
     case Action::Undo:return "Undo";case Action::Redo:return "Redo";case Action::Clue:return "Rules";
     case Action::Minus:return "-";case Action::Plus:return "+";case Action::Check:return "Check";
-    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";
+    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";case Action::Refresh:return "Refresh screen";
     default:return "";
   }
 }
@@ -87,7 +87,6 @@ void CellLoopActivity::prepareForSleep(){finishStroke();motion.reset();flush();}
 void CellLoopActivity::changed(bool commit) {
   if(!commit)return;
   selected=trace=error=-1;progressDirty=true;status.clear();
-  if(++edits%12==0)fullRefresh=true;
   flush();
 }
 bool CellLoopActivity::enabled(Action a) const {
@@ -96,6 +95,7 @@ bool CellLoopActivity::enabled(Action a) const {
 }
 void CellLoopActivity::action(Action a,const PuzzleLayout& l) {
   if(!enabled(a))return;
+  if(a==Action::Refresh){refresh.requestFull();return;}
   status.clear();
   if(isMode(a)) {
     mode=a==Action::Fill?Mode::Draw:a==Action::Cross?Mode::Mark:a==Action::Clear?Mode::Clear:a==Action::Cycle?Mode::Trace:Mode::Pan;
@@ -422,7 +422,6 @@ void CellLoopActivity::render(RenderLock&&) {
     button(renderer,b.box,label(b.action,overview,g.yajilin),active||(b.action==Action::Overview&&overview),enabled(b.action));
   }
   if(dialog!=Dialog::None)renderModal();
-  renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-  fullRefresh=false;
+  renderer.displayBuffer(refresh.next(overview)?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
 }
 }

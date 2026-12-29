@@ -17,8 +17,8 @@ class LinkAPixActivity final : public Activity {
   Mode mode=Mode::Draw;
   Dialog dialog=Dialog::None;
   int selected=-1,error=-1;
-  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false,fullRefresh=true,previewPending=false;
-  unsigned edits=0;
+  bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false,previewPending=false;
+  RefreshPolicy refresh;
   unsigned long lastPreview=0;
   PuzzleLayout layout() const {return PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),false);}
   int index(Cell c) const{return c.y*board.graph.width+c.x;}
@@ -37,9 +37,9 @@ class LinkAPixActivity final : public Activity {
   void renderBoard(const GridView&,bool);
   void renderModal();
  public:
-  LinkAPixActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b):
+  LinkAPixActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),board(saved.definition.link,saved.marks),
-    stroke(board.graph),basePath(boardPath(saved.definition.id)) {}
+    stroke(board.graph),basePath(boardPath(saved.definition.id)),refresh(interval) {}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

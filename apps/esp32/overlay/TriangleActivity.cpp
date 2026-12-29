@@ -13,7 +13,7 @@ const char* label(Action a,bool overview,bool /*triangle*/) {
     case Action::Clear:return "Clear";case Action::Pan:return "Pan";
     case Action::Undo:return "Undo";case Action::Redo:return "Redo";case Action::Clue:return "Rules";
     case Action::Minus:return "-";case Action::Plus:return "+";case Action::Check:return "Check";
-    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";
+    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";case Action::Refresh:return "Refresh screen";
     default:return "";
   }
 }
@@ -87,7 +87,6 @@ void TriangleActivity::prepareForSleep(){finishStroke();motion.reset();flush();}
 void TriangleActivity::changed(bool commit) {
   if(!commit)return;
   selected=error=-1;progressDirty=true;status.clear();
-  if(++edits%12==0)fullRefresh=true;
   flush();
 }
 bool TriangleActivity::enabled(Action a) const {
@@ -96,6 +95,7 @@ bool TriangleActivity::enabled(Action a) const {
 }
 void TriangleActivity::action(Action a,const PuzzleLayout& l) {
   if(!enabled(a))return;
+  if(a==Action::Refresh){refresh.requestFull();return;}
   status.clear();
   if(isMode(a)) {
     mode=a==Action::Cross?Mode::White:a==Action::Clear?Mode::Clear:a==Action::Cycle?Mode::Cycle:Mode::Pan;
@@ -308,7 +308,6 @@ void TriangleActivity::renderDirection(){
   button(renderer,{b.x+8,b.y+b.h-54,b.w-16,44},"Cancel");
 }
 void TriangleActivity::renderModal() {
-  const auto& g=board.graph;
   if(dialog==Dialog::Direction){renderDirection();return;}
   if(dialog==Dialog::Tools) {
     auto m=ToolsLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
@@ -344,7 +343,7 @@ void TriangleActivity::renderModal() {
   button(renderer,m.buttons[2],"Close");
 }
 void TriangleActivity::render(RenderLock&&) {
-  const auto& g=board.graph;auto l=layout();auto v=view(l,overview);renderer.clearScreen();
+  auto l=layout();auto v=view(l,overview);renderer.clearScreen();
   std::string title=saved.definition.displayTitle().empty()?gameName(saved.definition.game):saved.definition.displayTitle();
   while(!title.empty()&&renderer.getTextWidth(SMALL_FONT_ID,title.c_str())>l.title.w-4){size_t n=title.size()-1;while(n>0&&(static_cast<unsigned char>(title[n])&0xc0)==0x80)--n;title.resize(n);}
   text(renderer,l.title,title.c_str(),true,SMALL_FONT_ID);renderBoard(v,overview);
@@ -365,7 +364,6 @@ void TriangleActivity::render(RenderLock&&) {
     button(renderer,b.box,value.c_str(),active||(b.action==Action::Overview&&overview),enabled(b.action));
   }
   if(dialog!=Dialog::None)renderModal();
-  renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-  fullRefresh=false;
+  renderer.displayBuffer(refresh.next(overview)?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
 }
 }

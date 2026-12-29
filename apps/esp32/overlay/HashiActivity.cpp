@@ -13,7 +13,7 @@ const char* label(Action a,bool overview) {
     case Action::Clear:return "Clear";case Action::Cycle:return "Groups";case Action::Pan:return "Pan";
     case Action::Undo:return "Undo";case Action::Redo:return "Redo";case Action::Clue:return "Island";
     case Action::Minus:return "-";case Action::Plus:return "+";case Action::Check:return "Check";
-    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";
+    case Action::Checkpoint:return "Checkpoint";case Action::Restart:return "Restart";case Action::Fit:return "Fit grid";case Action::Refresh:return "Refresh screen";
     default:return "";
   }
 }
@@ -87,7 +87,6 @@ void HashiActivity::prepareForSleep() {motion.reset();flush();}
 void HashiActivity::changed(bool commit) {
   if(!commit) return;
   error=-1;progressDirty=true;status.clear();
-  if(++edits%12==0) fullRefresh=true;
   flush();
 }
 int HashiActivity::islandAt(const GridView& v,Point p) const {
@@ -120,6 +119,7 @@ bool HashiActivity::enabled(Action a) const {
 }
 void HashiActivity::action(Action a,const PuzzleLayout& l) {
   if(!enabled(a)) return;
+  if(a==Action::Refresh){refresh.requestFull();return;}
   status.clear();
   if(isMode(a)) {mode=modeFor(a);return;}
   if(a==Action::Undo || a==Action::Redo) {changed(a==Action::Undo?board.undo():board.redo());return;}
@@ -404,7 +404,6 @@ void HashiActivity::render(RenderLock&&) {
   for(auto b:l.buttons) button(renderer,b.box,label(b.action,overview),
       (isMode(b.action) && modeFor(b.action)==mode) || (b.action==Action::Overview && overview),enabled(b.action));
   if(dialog!=Dialog::None) renderModal();
-  renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-  fullRefresh=false;
+  renderer.displayBuffer(refresh.next(overview)?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
 }
 }

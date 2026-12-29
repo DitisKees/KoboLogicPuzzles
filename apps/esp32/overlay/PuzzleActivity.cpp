@@ -31,6 +31,7 @@ const char* label(Action action, bool overview,const FillDefinition* definition=
     case Action::Check: return "Check";
     case Action::Tools: return "Tools";
     case Action::Fit: return "Fit grid";
+    case Action::Refresh: return "Refresh screen";
     default: return "";
   }
 }
@@ -230,7 +231,6 @@ void PuzzleActivity::changed(bool committed) {
   if (!committed) return;
   checkTarget=-1;
   progressDirty=true;
-  if (++edits%12==0) fullRefresh=true;
   flush();
 }
 void PuzzleActivity::finishMotion(const PuzzleLayout& layout) {
@@ -301,6 +301,7 @@ void PuzzleActivity::onAction(Action action,const PuzzleLayout& layout) {
     case Action::Check: dialog=Dialog::Check; break;
     case Action::Overview: overview=!overview; break;
     case Action::Tools: dialog=Dialog::Tools; break;
+    case Action::Refresh: refresh.requestFull(); break;
     case Action::Fit: setZoom(fitZoom(layout,false),layout); break;
     case Action::Minus: case Action::Plus:
       setZoom(viewport.zoom+(action==Action::Plus?1:-1),layout);
@@ -1031,7 +1032,6 @@ void PuzzleActivity::render(RenderLock&&) {
     button(renderer,b.box,label(b.action,overview,&puzzle.definition),active,buttonEnabled(b.action));
   }
   if (dialog!=Dialog::None) renderDialog();
-  renderer.displayBuffer(fullRefresh?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
-  fullRefresh=false;
+  renderer.displayBuffer(refresh.next(overview)?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
 }
 }

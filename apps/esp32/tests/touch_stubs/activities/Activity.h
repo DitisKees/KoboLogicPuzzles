@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <string>
 namespace EpdFontFamily {enum Style{REGULAR,BOLD};}
-namespace Color {enum Value{LightGray};}
+namespace Color {enum Value{LightGray,DarkGray};}
 namespace HalDisplay {enum Refresh{FULL_REFRESH,FAST_REFRESH};}
 class GfxRenderer {
  public:
@@ -19,7 +19,8 @@ class GfxRenderer {
   template<class... A>void fillRect(A...)const{}
   template<class... A>void fillRectDither(A...)const{}
   void clearScreen()const{}
-  void displayBuffer(HalDisplay::Refresh)const{}
+  mutable HalDisplay::Refresh lastRefresh=HalDisplay::FAST_REFRESH;
+  void displayBuffer(HalDisplay::Refresh mode)const{lastRefresh=mode;}
 };
 class MappedInputManager {
  public:
@@ -32,6 +33,8 @@ class MappedInputManager {
   bool wasScreenTouchReleased()const{return release;}
   bool wasScreenTouchReleasedAt(int& x,int& y,int& a,int& b)const{x=sx;y=sy;a=ex;b=ey;return single;}
   bool wasReleased(Button)const{return back;}
+  bool wasBackGesture()const{return false;}
+  bool wasScreenLongPress(int&,int&)const{return false;}
 };
 class Activity;
 class RenderLock {public:explicit RenderLock(Activity&){} };

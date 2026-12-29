@@ -56,7 +56,7 @@ jobs:
           /tmp/klp-esp32-tests
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
             -I apps/esp32/tests/touch_stubs -I apps/esp32/tests/response_stubs \
-            apps/esp32/tests/touch_driver.cpp apps/esp32/overlay/HashiActivity.cpp -o /tmp/klp-touch-test
+            apps/esp32/tests/touch_driver.cpp apps/esp32/overlay/{Puzzle,Hashi,Loop,Galaxies,LinkAPix,CellLoop,Region,Triangle}Activity.cpp -o /tmp/klp-touch-test
           /tmp/klp-touch-test
           python3 apps/esp32/check_roots.py
           python3 -m unittest discover -s apps/esp32/tests -p "test_*.py"
@@ -92,6 +92,10 @@ jobs:
             -I ../apps/esp32/tests/response_stubs -I .pio/libdeps/eego_a4-gh_release/ArduinoJson/src \
             ../apps/esp32/tests/response_driver.cpp ../apps/esp32/overlay/PuzzleServer.cpp -o /tmp/klp-response-test
           /tmp/klp-response-test
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I ../apps/esp32/tests/store_stubs -I .pio/libdeps/eego_a4-gh_release/ArduinoJson/src \
+            ../apps/esp32/tests/store_driver.cpp ../apps/esp32/overlay/LibraryStore.cpp -o /tmp/klp-store-test
+          /tmp/klp-store-test
           pio run -e eego_a4-gh_release -j1
           python scripts/build_release_license.py --env eego_a4-gh_release --output dist/LICENSE
       - name: Package firmware and verify partition fit
