@@ -1,5 +1,4 @@
 #include "HashiActivity.h"
-#include "HashiSwipe.h"
 #include <Arduino.h>
 #include <HalStorage.h>
 #include <cstdio>
@@ -219,11 +218,20 @@ void HashiActivity::loop() {
               viewDirty=viewport.panTo(motion.originX,motion.originY,motion.start,motion.last,l.board,board.graph.width,board.graph.height)||viewDirty;flush();
             }
           }
+        } else if(mode==HashiMode::Groups) {
+          if(tapped&&!motion.dragging)tap({tx,ty},l);
         } else {
-          const int edge=mode==HashiMode::Groups?-1:hashiSwipeEdge(board.graph,v,{sx,sy},{ex,ey});
-          if(edge>=0)edit(edge);
-          else if(tapped&&!motion.dragging)tap({tx,ty},l);
-          else if(mode!=HashiMode::Groups)status="Swipe between neighboring islands";
+          const auto flick=motion.flick(board.graph,v,{sx,sy},{ex,ey});
+          switch(flick.kind) {
+            case HashiFlickKind::Edge:edit(flick.edge);break;
+            case HashiFlickKind::Tap:
+              if(tapped)tap({tx,ty},l);
+              else status="Flick farther from the island";
+              break;
+            case HashiFlickKind::NoIsland:status="Start flick on an island";break;
+            case HashiFlickKind::Diagonal:status="Flick straight toward a neighbor";break;
+            case HashiFlickKind::NoNeighbor:status="No visible neighbor in that direction";break;
+          }
         }
         motion.reset();redraw=true;
       } else if(released || tapped || singleRelease) {
@@ -231,10 +239,14 @@ void HashiActivity::loop() {
           if(dialog!=Dialog::None)modalTap({tx,ty},l);
           else if(l.hit({tx,ty})==Action::Home)close=flush();
           else tap({tx,ty},l);
+        } else if(released&&motion.active&&motion.dragging&&mode!=HashiMode::Pan&&mode!=HashiMode::Groups) {
+          status="Swipe cancelled - try again";
         }
         motion.reset();redraw=true;
       } else if(motion.active&&held) {
-        if(mode==HashiMode::Pan||islandAt(v,{hx,hy})!=islandAt(v,motion.start))motion.move({hx,hy});
+        // Observe sub-cell motion too: a directional flick may not leave its
+        // starting island before the controller reports release.
+        if(mode!=HashiMode::Groups||islandAt(v,{hx,hy})!=islandAt(v,motion.start))motion.move({hx,hy});
       }
     }
   }
@@ -387,7 +399,7 @@ void HashiActivity::render(RenderLock&&) {
   } else if(msg.empty() && board.state.closedGroups) msg=std::to_string(board.state.closedGroups)+" closed groups - Check";
   else if(msg.empty() && mode==HashiMode::Groups) msg="Tap an island to highlight its group";
   else if(msg.empty() && mode==HashiMode::Pan) msg="Swipe to pan | "+std::to_string(detail.firstX+1)+","+std::to_string(detail.firstY+1);
-  else if(msg.empty()) msg=selected>=0?"Tap neighboring island to connect":"Tap two islands or drag between them";
+  else if(msg.empty()) msg=selected>=0?"Tap neighboring island to connect":"Tap two islands or flick from one";
   text(renderer,l.status,msg.c_str(),true,SMALL_FONT_ID);
   for(auto b:l.buttons) button(renderer,b.box,label(b.action,overview),
       (isMode(b.action) && modeFor(b.action)==mode) || (b.action==Action::Overview && overview),enabled(b.action));

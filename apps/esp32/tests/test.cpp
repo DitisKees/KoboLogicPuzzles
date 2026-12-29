@@ -35,8 +35,29 @@ void testHashiSwipeAndFtpPaths() {
   assert(hashiSwipeEdge(graph,swipeView,a,{b.x-14,b.y+2})==graph.edgeBetween(0,1));
   assert(hashiSwipeEdge(graph,swipeView,a,{a.x+16,a.y})==graph.edgeBetween(0,1));
   assert(hashiSwipeEdge(graph,swipeView,a,a)==-1);
-  assert(hashiSwipeEdge(graph,swipeView,a,c)==-1);
+  // A directional flick selects the immediate neighbor even when it
+  // overshoots it, rather than trying to connect to the second island.
+  assert(hashiSwipeEdge(graph,swipeView,a,c)==graph.edgeBetween(0,1));
   assert(hashiSwipeEdge(graph,swipeView,a,{b.x,b.y+30})==-1);
+  assert(hashiSwipeEdge(graph,swipeView,a,{a.x+8,a.y+1})==graph.edgeBetween(0,1));
+  assert(hashiFlick(graph,swipeView,a,{a.x+4,a.y+1}).kind==HashiFlickKind::Tap);
+  assert(hashiFlick(graph,swipeView,a,{a.x+10,a.y+10}).kind==HashiFlickKind::Diagonal);
+  assert(hashiFlick(graph,swipeView,a,{a.x,a.y+12}).kind==HashiFlickKind::NoNeighbor);
+  // The actual contact start, not the island center, defines direction.
+  // Even when a flick starts left of center and ends inside that island.
+  GridView large{{0,0,448,192},64,7,3,0,0};
+  Point left{12,32};assert(hashiSwipeEdge(graph,large,left,{24,33})==graph.edgeBetween(0,1));
+  HashiTouchMotion flick;
+  flick.begin(a,{0,0},swipeView);flick.move({a.x+9,a.y+1});
+  assert(flick.flick(graph,swipeView,a,{a.x+1,a.y}).edge==graph.edgeBetween(0,1));
+  // A stale or reset trace cannot turn another contact into a bridge.
+  assert(flick.flick(graph,swipeView,b,b).kind==HashiFlickKind::Tap);
+  flick.reset();assert(flick.flick(graph,swipeView,a,a).kind==HashiFlickKind::Tap);
+  // A missed press still has a raw release pair.
+  assert(flick.flick(graph,swipeView,a,{a.x+8,a.y}).edge==graph.edgeBetween(0,1));
+  // A neighbor outside the viewport is intentionally not edited.
+  GridView clipped{{0,0,40,60},20,2,3,0,0};
+  assert(hashiFlick(graph,clipped,a,{a.x+12,a.y}).kind==HashiFlickKind::NoNeighbor);
   Preferences prefs;
   assert(prefs.setHidden("hashi",true)&&prefs.hidden("hashi")&&prefs.hiddenId("hashi-local-example"));
   assert(!prefs.hidden("nonogram")&&!prefs.hiddenId("nonogram-webpbn-1"));
@@ -503,6 +524,8 @@ void testSlitherlinkStrokeStyle() {
   assert(cross.radius==1.25 && cross.stroke==1 && cross.gap<=2.25);
   assert(LoopCrossGeometry::make({1,1},{1,1},style).radius==0);
   assert(LoopStrokeStyle::forPitch(8,true).wall==2);
+  assert(loopClueInk(0,16)==4&&loopClueInk(2,16)==4);
+  assert(loopClueInk(1,16)==2&&loopClueInk(1,7)==3);
 }
 void testNonogramAutoCross() {
   using namespace klp;

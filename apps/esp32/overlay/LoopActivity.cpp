@@ -291,12 +291,12 @@ void LoopActivity::renderBoard(const LoopView& v,bool miniature) {
     Rect r{x-w/2-1,y-type.height/2-1,w+2,type.height+2};
     if(!v.area.contains({r.x,r.y})||!v.area.contains({r.x+r.w-1,r.y+r.h-1}))continue;
     int pos=x-w/2;
-    for(char c:num) pos+=renderer.drawScaledCodepoint(SMALL_FONT_ID,c,EpdFontFamily::REGULAR,pos,r.y+1+type.height,type.scale)+type.gap;
-    if(board.state.faceState[i]==1) {
-      // Strike satisfied numbers and lighten the unneeded edges; never
-      // automatically place exclusions or reveal the stored solution.
-      renderer.fillRect(r.x,y,r.w,1);
-    } else if(board.state.faceState[i]==2) renderer.drawRect(r.x,r.y,r.w,r.h);
+    const auto state=board.state.faceState[i];
+    const int ink=loopClueInk(state,type.height);
+    // Fade only the glyph's ink. Unlike clearing or dithering its entire
+    // rectangle, this cannot erase a wall or shared edge behind the label.
+    for(char c:num) pos+=renderer.drawScaledCodepoint(SMALL_FONT_ID,c,EpdFontFamily::REGULAR,pos,r.y+1+type.height,type.scale,ink)+type.gap;
+    if(state==2) renderer.drawRect(r.x,r.y,r.w,r.h);
   }
   for(size_t i=0;i<board.graph.vertices.size();++i) {
     auto p=v.screen(board.graph.vertices[i]);int x=static_cast<int>(std::lround(p.x)),y=static_cast<int>(std::lround(p.y));

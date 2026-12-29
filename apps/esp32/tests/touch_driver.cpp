@@ -1,0 +1,62 @@
+// Run the actual A4 HashiActivity loop with touch samples matching the
+// SDK contract, including flicks the reader still classifies as taps.
+#include "../overlay/HashiActivity.h"
+#include <cassert>
+#include <iostream>
+namespace {
+using namespace klp;
+std::string persisted;
+int saves=0;
+}
+namespace klp {
+bool saveBoard(const SavedBoard& b){persisted=b.marks;++saves;return true;}
+bool atomicWrite(const std::string&,const std::string&){return true;}
+std::string boardPath(const std::string& id){return id;}
+}
+int main(){
+  using namespace klp;
+  SavedBoard saved;
+  auto& d=saved.definition;d.game="hashi";d.id="hashi-local-"+std::string(64,'a');d.key=d.id;
+  d.width=d.height=20;d.clues.assign(400,'.');
+  // Four directions plus a second island to the right of the first neighbor.
+  for(Cell c:{Cell{5,5},{2,5},{8,5},{11,5},{5,2},{5,8}})d.clues[c.y*20+c.x]='2';
+  auto graph=d.hashiGraph();assert(graph.islands.size()==6);saved.marks=graph.blank();persisted=saved.marks;
+  const auto find=[&](Cell cell){for(size_t i=0;i<graph.islands.size();++i)if(graph.islands[i].cell()==cell)return static_cast<int>(i);return -1;};
+  const int from=find({5,5}),right=graph.edgeBetween(from,find({8,5})),left=graph.edgeBetween(from,find({2,5})),up=graph.edgeBetween(from,find({5,2})),down=graph.edgeBetween(from,find({5,8}));
+  assert(right>=0&&left>=0&&up>=0&&down>=0);
+  GfxRenderer renderer;MappedInputManager input;HashiActivity activity(renderer,input,saved);activity.onEnter();
+  auto layout=PuzzleLayout::make(552,768);auto view=GridViewport{}.view(layout.board,20,20);
+  Point a=view.cellRect({5,5}).center();
+  auto frame=[&](Point start,Point end,bool press,bool held,bool tap,bool release,bool single){
+    input={press,held,tap,release,single,false,start.x,start.y,end.x,end.y};activity.loop();
+  };
+  auto tap=[&](Point p){frame(p,p,true,true,false,false,false);frame(p,p,false,false,true,true,true);};
+  auto flick=[&](Point start,Point end){frame(start,start,true,true,false,false,false);frame(start,end,false,false,true,true,true);};
+  // 9px toward the neighboring island, never leaving the origin's cell.
+  flick(a,{a.x+9,a.y+1});assert(saves==1&&persisted[right]=='1');
+  // A held peak followed by a rolled-back lift is still exactly one edit.
+  frame(a,a,true,true,false,false,false);frame(a,{a.x+10,a.y},false,true,false,false,false);
+  frame(a,{a.x+1,a.y},false,false,true,true,true);assert(saves==2&&persisted[right]=='2');
+  // Missing the press and flicking past a neighbor cannot skip it.
+  frame(a,view.cellRect({11,5}).center(),false,false,false,true,true);
+  assert(saves==3&&persisted[right]=='.');
+  flick(a,{a.x-9,a.y});assert(saves==4&&persisted[left]=='1');
+  flick(a,{a.x,a.y-9});assert(saves==5&&persisted[up]=='1');
+  flick(a,{a.x,a.y+9});assert(saves==6&&persisted[down]=='1');
+  // Tiny jitter, diagonals and an unverified/multi-contact release cannot edit.
+  flick(a,{a.x+3,a.y+2});assert(saves==6);
+  flick(a,{a.x+12,a.y+12});assert(saves==6);
+  frame(a,a,true,true,false,false,false);frame(a,{a.x+30,a.y},false,true,false,false,false);
+  frame(a,{a.x+30,a.y},false,false,false,true,false);assert(saves==6);
+  // The standard two-island tap interaction still works.
+  // The jitter tap selected the origin; tap it again to deselect, then use
+  // the normal two distinct taps.
+  tap(a);tap(a);tap(view.cellRect({8,5}).center());
+  assert(persisted[right]=='1'&&saves==7);
+  // Pan and group mode never place a bridge, regardless of flick size.
+  for(Action mode:{Action::Pan,Action::Cycle}){
+    for(auto button:layout.buttons)if(button.action==mode)tap(button.box.center());
+    flick(a,{a.x+20,a.y});assert(saves==7);
+  }
+  std::cout<<"Hashi activity directional flick, early lift, taps and cancelled strokes passed\n";
+}

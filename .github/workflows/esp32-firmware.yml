@@ -54,6 +54,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic apps/esp32/tests/test.cpp -o /tmp/klp-esp32-tests
           /tmp/klp-esp32-tests
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I apps/esp32/tests/touch_stubs -I apps/esp32/tests/response_stubs \
+            apps/esp32/tests/touch_driver.cpp apps/esp32/overlay/HashiActivity.cpp -o /tmp/klp-touch-test
+          /tmp/klp-touch-test
           python3 apps/esp32/check_roots.py
           python3 -m unittest discover -s apps/esp32/tests -p "test_*.py"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
