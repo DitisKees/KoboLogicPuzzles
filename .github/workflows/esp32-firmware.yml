@@ -72,6 +72,8 @@ jobs:
           python-version: '3.13'
       - name: Apply pinned extension
         run: python apps/esp32/prepare.py crosspoint-upstream
+      - name: Verify compressed resources against pinned upstream
+        run: python apps/esp32/tests/resource_integration.py crosspoint-upstream
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: false

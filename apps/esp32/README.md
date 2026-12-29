@@ -452,7 +452,29 @@ exceeding the partition still fails the build. The separate `esp32-size-report`
 artifact retains machine-readable byte counts, the linker map and library/source
 file breakdowns for 90 days (subject to repository retention policy). Those
 breakdowns include static RAM; use `size.json` for the actual OTA image size.
-No size-report files are published as firmware release assets. Desktop simulator
+No size-report files are published as firmware release assets.
+
+The A4 build packs all non-English UI string blobs and all upstream
+hyphenation dictionaries losslessly into firmware (raw DEFLATE); English
+and the translation offset tables remain directly accessible in flash.
+No SD resource package, data migration, or network access is required.
+The existing inflater checks the expected decoded length and a build-time
+checksum before exposing a PSRAM-only buffer. UI languages are loaded on
+selection and retained until reboot because the UI borrows string pointers;
+even visiting all 35 languages retains only about 406 KiB on the current pin.
+English remains the startup fallback if allocation fails; a failed picker
+selection leaves the saved language unchanged. At most one hyphenation
+dictionary is decoded in PSRAM, retained across chapters and freed when
+closing the EPUB or changing languages. If a supported dictionary cannot
+be loaded, section creation fails before modifying layout files rather than
+silently caching different pagination. Existing books and layouts need no
+migration. CI compares every translation, dictionary byte, and upstream
+hyphenation test word against the uncompressed pinned source, including
+allocation failure and lifetime checks. The measured OTA image size in CI
+is authoritative; real A4 language switching and EPUB layout should also
+be tested.
+
+Desktop simulator
 builds are no longer maintained. Test touch handling, screen refreshes, SD
 persistence, networking, battery behavior and OTA on a real EEGOREAD A4.
 PR builds supply USB and SD installation artifacts for hardware testing.
