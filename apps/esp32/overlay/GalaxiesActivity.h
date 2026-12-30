@@ -32,6 +32,7 @@ class GalaxiesActivity final : public Activity {
   GalaxiesActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),board(saved.definition.galaxy,saved.marks),core(board.graph.coreOwners()),
     viewport(2*board.graph.width,2*board.graph.height,2),basePath(boardPath(saved.definition.id)),refresh(interval) {}
+  bool isPuzzleBoard() const override {return true;}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

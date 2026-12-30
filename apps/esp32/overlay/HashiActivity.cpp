@@ -79,7 +79,7 @@ void HashiActivity::onEnter() {
        z>=GridViewport::minZoom && z<=GridViewport::maxZoom && x>=0 && y>=0 && x<board.graph.width && y<board.graph.height)
       {viewport.zoom=z;viewport.firstX=x;viewport.firstY=y;}
   }
-  const auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  const auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
   viewport.clamp(l.board,board.graph.width,board.graph.height);requestUpdate();
 }
 void HashiActivity::onExit() {flush();Activity::onExit();}
@@ -186,7 +186,7 @@ void HashiActivity::modalTap(Point p,const PuzzleLayout& l) {
   }
 }
 void HashiActivity::loop() {
-  const auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  const auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
   int px=0,py=0,hx=0,hy=0,tx=0,ty=0,sx=0,sy=0,ex=0,ey=0;
   const bool pressed=mappedInput.wasScreenTouchPressed(px,py),held=mappedInput.isScreenTouchHeld(hx,hy),
     tapped=mappedInput.wasScreenTapped(tx,ty),released=mappedInput.wasScreenTouchReleased(),
@@ -375,7 +375,7 @@ void HashiActivity::renderModal() {
   button(renderer,m.buttons[2],"Close");
 }
 void HashiActivity::render(RenderLock&&) {
-  const auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  const auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
   const auto detail=viewport.view(l.board,board.graph.width,board.graph.height);
   const auto v=viewport.view(l.board,board.graph.width,board.graph.height,overview);
   renderer.clearScreen();

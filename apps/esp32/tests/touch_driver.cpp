@@ -26,7 +26,19 @@ std::string boardPath(const std::string& id){return id;}
 // a non-default interval supplied by the library. No board edits needed.
 static void activityRefresh(Activity& activity,GfxRenderer& renderer,MappedInputManager& input,bool gameSettings=false) {
   using namespace klp;
+  assert(activity.isPuzzleBoard()&&!activity.allowsSideGestures()&&activity.puzzleEdgeMargin()==0);
+  activity.setPuzzleEdgeGestures(true);
+  assert(activity.allowsSideGestures()&&activity.puzzleEdgeMargin()==edgeBand(552));
   input={};activity.onEnter();
+  // Press/release in either reserved band must not commit an edit even
+  // if the global handler is disabled or this stroke is not recognized.
+  for(int x:{edgeBand(552)-1,552-edgeBand(552)}) {
+    const int prior=saves;
+    input={true,true,false,false,false,false,x,380,x,380};activity.loop();
+    input={false,true,false,false,false,false,x,380,x,300};activity.loop();
+    input={false,false,false,true,true,false,x,380,x,300};activity.loop();
+    assert(saves==prior);
+  }
   auto layout=PuzzleLayout::make(552,768);
   auto paint=[&](HalDisplay::Refresh expected){activity.render(RenderLock(activity));assert(renderer.lastRefresh==expected);};
   auto tap=[&](Point p){input={true,true,false,false,false,false,p.x,p.y,p.x,p.y};activity.loop();input={false,false,true,true,true,false,p.x,p.y,p.x,p.y};activity.loop();};
@@ -42,6 +54,8 @@ static void activityRefresh(Activity& activity,GfxRenderer& renderer,MappedInput
   action(Action::Tools);paint(HalDisplay::FAST_REFRESH);
   tap(dialog.buttons.back().box.center());paint(HalDisplay::FULL_REFRESH);
   activity.onExit();
+  activity.setPuzzleEdgeGestures(false);
+  assert(!activity.allowsSideGestures());
 }
 static void testOtherActivities() {
   using namespace klp;
@@ -76,7 +90,7 @@ int main(){
   const auto find=[&](Cell cell){for(size_t i=0;i<graph.islands.size();++i)if(graph.islands[i].cell()==cell)return static_cast<int>(i);return -1;};
   const int from=find({5,5}),right=graph.edgeBetween(from,find({8,5})),left=graph.edgeBetween(from,find({2,5})),up=graph.edgeBetween(from,find({5,2})),down=graph.edgeBetween(from,find({5,8}));
   assert(right>=0&&left>=0&&up>=0&&down>=0);
-  GfxRenderer renderer;MappedInputManager input;HashiActivity activity(renderer,input,saved);activity.onEnter();
+  GfxRenderer renderer;MappedInputManager input;HashiActivity activity(renderer,input,saved);assert(activity.isPuzzleBoard()&&!activity.allowsSideGestures());activity.onEnter();
   auto layout=PuzzleLayout::make(552,768);auto view=GridViewport{}.view(layout.board,20,20);
   Point a=view.cellRect({5,5}).center();
   auto frame=[&](Point start,Point end,bool press,bool held,bool tap,bool release,bool single){

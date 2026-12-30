@@ -44,6 +44,7 @@ class RegionActivity final : public Activity {
   RegionActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),board(saved.definition.region,saved.marks,saved.definition.region.fillomino?0:12*saved.definition.region.cells()),
     basePath(boardPath(saved.definition.id)),refresh(interval) {}
+  bool isPuzzleBoard() const override {return true;}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

@@ -118,10 +118,10 @@ void RegionActivity::action(Action a,const PuzzleLayout& l) {
   }
 }
 PuzzleLayout RegionActivity::layout()const {
-  auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
   if(!board.graph.fillomino) {
     constexpr Action controls[]={Action::Fill,Action::Clear,Action::Pan,Action::Undo,Action::Minus,Action::Plus};
-    int span=l.board.w+PuzzleLayout::gap,y=l.buttons[3].box.y;
+    int span=renderer.getScreenWidth()-2*PuzzleLayout::margin+PuzzleLayout::gap,y=l.buttons[3].box.y;
     for(int i=0;i<8;++i) {
       if(i>=6){l.buttons[i+3]={Action::None,{}};continue;}
       int left=i*span/6,right=(i+1)*span/6-PuzzleLayout::gap;

@@ -66,7 +66,7 @@ bool LoopActivity::flush() {
 }
 void LoopActivity::onEnter() {
   Activity::onEnter();
-  auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
   viewport.zoom=viewport.fit(l.board)*viewport.edgeSize<18?1:0;
   std::string raw;
   if(Storage.readFileToString("KLP",basePath+".checkpoint",maxLoopEdges+16,raw) &&
@@ -167,7 +167,7 @@ void LoopActivity::modalTap(Point p,const PuzzleLayout& l) {
   }
 }
 void LoopActivity::loop() {
-  auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
   if(!active && (mappedInput.wasReleased(MappedInputManager::Button::Back)||mappedInput.wasBackGesture())) {
     bool close=false;{RenderLock lock(*this);if(dialog!=Dialog::None) dialog=Dialog::None;else close=flush();}
     if(close) finish();else requestUpdate();return;
@@ -348,7 +348,7 @@ void LoopActivity::renderModal() {
   button(renderer,m.buttons[2],"Close");
 }
 void LoopActivity::render(RenderLock&&) {
-  auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());auto v=viewport.view(l.board,overview);
+  auto l=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());auto v=viewport.view(l.board,overview);
   renderer.clearScreen();
   std::string title=saved.definition.displayTitle().empty()?"Slitherlink":saved.definition.displayTitle();
   while(!title.empty()&&renderer.getTextWidth(SMALL_FONT_ID,title.c_str())>l.title.w-4){size_t n=title.size()-1;while(n>0&&(static_cast<unsigned char>(title[n])&0xc0)==0x80)--n;title.resize(n);}

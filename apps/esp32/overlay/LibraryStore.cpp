@@ -98,6 +98,7 @@ bool loadPreferences(Preferences& out) {
   // without throwing away other preferences.
   if(doc["fullRefreshInterval"].is<int>()&&validFullRefreshInterval(doc["fullRefreshInterval"].as<int>()))
     next.fullRefreshInterval=doc["fullRefreshInterval"].as<int>();
+  if(doc["edgeGesturesInPuzzles"].is<bool>())next.edgeGesturesInPuzzles=doc["edgeGesturesInPuzzles"].as<bool>();
   if(!doc["titleLanguage"].isNull())next.titleLanguage=str(doc["titleLanguage"]);
   next.lastPlayed=str(doc["lastPlayed"]);
   if(!doc["hiddenGames"].isNull()){
@@ -121,6 +122,7 @@ bool savePreferences(const Preferences& prefs) {
   JsonDocument doc;doc["version"]=1;doc["hideSolved"]=prefs.hideSolved;
   doc["removeSyncedSolved"]=prefs.removeSyncedSolved;
   doc["fullRefreshInterval"]=prefs.fullRefreshInterval;
+  doc["edgeGesturesInPuzzles"]=prefs.edgeGesturesInPuzzles;
   doc["titleLanguage"]=prefs.titleLanguage;doc["lastPlayed"]=prefs.lastPlayed;
   auto hidden=doc["hiddenGames"].to<JsonArray>();
   for(auto game:games)if(prefs.hidden(game))hidden.add(game);

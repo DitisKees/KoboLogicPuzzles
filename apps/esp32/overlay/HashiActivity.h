@@ -31,6 +31,7 @@ class HashiActivity final : public Activity {
   HashiActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),
     board(saved.definition.hashiGraph(),saved.definition.solution,saved.marks),basePath(boardPath(saved.definition.id)),refresh(interval) {}
+  bool isPuzzleBoard() const override {return true;}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

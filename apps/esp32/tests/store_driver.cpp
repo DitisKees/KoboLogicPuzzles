@@ -8,20 +8,21 @@
 using namespace klp;
 int main() {
   const std::string path=std::string(libraryDir)+"/preferences.json";
-  Preferences prefs;assert(loadPreferences(prefs)&&prefs.fullRefreshInterval==5);
-  prefs.titleLanguage="nl";prefs.hideSolved=true;assert(prefs.setHidden("hashi",true));
+  Preferences prefs;assert(loadPreferences(prefs)&&prefs.fullRefreshInterval==5&&!prefs.edgeGesturesInPuzzles);
+  prefs.titleLanguage="nl";prefs.hideSolved=true;prefs.edgeGesturesInPuzzles=true;assert(prefs.setHidden("hashi",true));
   prefs.forGame("nonogram").values[0]="20-40";
   for(int interval:fullRefreshIntervals) {
     prefs.fullRefreshInterval=interval;assert(savePreferences(prefs));
-    Preferences restored;assert(loadPreferences(restored)&&restored.fullRefreshInterval==interval);
+    Preferences restored;assert(loadPreferences(restored)&&restored.fullRefreshInterval==interval&&restored.edgeGesturesInPuzzles);
     assert(restored.titleLanguage=="nl"&&restored.hideSolved&&restored.hidden("hashi")&&restored.forGame("nonogram").values[0]=="20-40");
   }
   JsonDocument doc;assert(!deserializeJson(doc,Storage.files.at(path)));
-  doc.remove("fullRefreshInterval"); // old preference format
+  doc.remove("fullRefreshInterval");doc.remove("edgeGesturesInPuzzles"); // old preference format
   auto storeDoc=[&](){std::string raw;serializeJson(doc,raw);Storage.files[path]=raw;};storeDoc();
-  Preferences migrated;assert(loadPreferences(migrated)&&migrated.fullRefreshInterval==5&&migrated.hidden("hashi"));
+  Preferences migrated;assert(loadPreferences(migrated)&&migrated.fullRefreshInterval==5&&migrated.hidden("hashi")&&!migrated.edgeGesturesInPuzzles);
   doc["fullRefreshInterval"]=12;storeDoc();assert(loadPreferences(migrated)&&migrated.fullRefreshInterval==5&&migrated.titleLanguage=="nl");
   doc["fullRefreshInterval"]="5";storeDoc();assert(loadPreferences(migrated)&&migrated.fullRefreshInterval==5);
+  doc["edgeGesturesInPuzzles"]="true";storeDoc();assert(loadPreferences(migrated)&&!migrated.edgeGesturesInPuzzles);
   prefs.fullRefreshInterval=0;assert(!savePreferences(prefs));
   // Use real stored boards, including an unsynced solution and an existing
   // restored partial board. No progress field should be written to the SD.

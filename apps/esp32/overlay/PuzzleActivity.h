@@ -58,6 +58,7 @@ class PuzzleActivity final : public Activity {
   PuzzleActivity(GfxRenderer& renderer, MappedInputManager& input,SavedBoard board,int interval=defaultFullRefreshInterval)
      : Activity("Logic Puzzles", renderer, input), saved(std::move(board)), puzzle(saved.definition),
        basePath(boardPath(saved.definition.id)), downloaded(true),refresh(interval) {}
+  bool isPuzzleBoard() const override {return true;}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

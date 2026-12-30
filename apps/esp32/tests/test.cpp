@@ -11,6 +11,7 @@
 #include "../overlay/PuzzleUi.h"
 #include "../overlay/FtpPaths.h"
 #include "../overlay/HashiSwipe.h"
+#include "../overlay/EdgeGestures.h"
 #include "../overlay/LoopView.h"
 #include "../overlay/GalaxiesView.h"
 
@@ -1307,7 +1308,55 @@ void testLibraryProgress() {
   assert(libraryStatus(library[1])=="33% - sync pending"&&libraryStatus(library[2])=="Solved - sync pending");
   assert(libraryStatus(library[5])=="Sync conflict"&&libraryStatus(library[0])=="Solved");
 }
+void testEdgeGestures() {
+  using namespace klp;
+  constexpr int w=552,h=768;
+  const auto left=edgeBand(w)-1,right=w-edgeBand(w);
+  assert(classifySideSwipe(left,400,left,300,w,h)==SideSwipe::LeftUp);
+  assert(classifySideSwipe(left,300,left+5,400,w,h)==SideSwipe::LeftDown);
+  assert(classifySideSwipe(right,400,right,300,w,h)==SideSwipe::RightUp);
+  assert(classifySideSwipe(right,300,right-5,400,w,h)==SideSwipe::RightDown);
+  assert(classifySideSwipe(edgeBand(w),400,edgeBand(w),300,w,h)==SideSwipe::None);
+  assert(classifySideSwipe(right-1,400,right-1,300,w,h)==SideSwipe::None);
+  assert(classifySideSwipe(left,100,left,220,w,h)==SideSwipe::None);
+  assert(classifySideSwipe(right,700,right,550,w,h)==SideSwipe::None);
+  assert(classifySideSwipe(left,300,left,320,w,h)==SideSwipe::None);
+  assert(classifySideSwipe(left,300,150,300,w,h)==SideSwipe::None);
+  assert(classifySideSwipe(left,300,left+30,345,w,h)==SideSwipe::None);
+  assert(classifySideSwipe(300,300,300,420,w,h)==SideSwipe::None);
+  assert(classifySideSwipe(-1,300,0,420,w,h)==SideSwipe::None);
+  assert(classifySideSwipe(760,300,760,220,h,w)==SideSwipe::RightUp);
+  const EdgeCapabilities both{true,true,false}, mono{true,false,false}, none{};
+  const std::array<uint8_t,4> bindings{1,2,3,4};
+  for(unsigned i=0;i<4;i++)assert(assignedEdgeAction(static_cast<SideSwipe>(i),bindings,both)==defaultSideActions[i]);
+  assert(assignedEdgeAction(SideSwipe::RightUp,bindings,mono)==EdgeAction::Off);
+  assert(assignedEdgeAction(SideSwipe::LeftUp,bindings,none)==EdgeAction::Off);
+  assert(assignedEdgeAction(SideSwipe::None,bindings,both)==EdgeAction::Off);
+  assert(assignedEdgeAction(SideSwipe::LeftUp,{255,0,0,0},both)==EdgeAction::Off);
+  assert(assignedEdgeAction(SideSwipe::LeftUp,{6,0,0,0},none)==EdgeAction::Refresh);
+  assert((adjustEdgeLight({60,50,false},EdgeAction::Brighter,both)==LightState{65,50,true}));
+  assert((adjustEdgeLight({100,50,false},EdgeAction::Brighter,both)==LightState{100,50,true}));
+  assert((adjustEdgeLight({60,50,false},EdgeAction::Darker,both)==LightState{60,50,false}));
+  assert((adjustEdgeLight({3,50,true},EdgeAction::Darker,both)==LightState{1,50,true}));
+  assert((adjustEdgeLight({60,98,false},EdgeAction::Warmer,both)==LightState{60,100,false}));
+  assert((adjustEdgeLight({60,2,true},EdgeAction::Cooler,both)==LightState{60,0,true}));
+  assert((adjustEdgeLight({60,50,true},EdgeAction::Warmer,mono)==LightState{60,50,true}));
+  assert((adjustEdgeLight({60,50,false},EdgeAction::ToggleLight,both)==LightState{60,50,true}));
+  assert((adjustEdgeLight({60,50,true},EdgeAction::ToggleLight,both)==LightState{60,50,false}));
+  assert((adjustEdgeLight({60,50,false},EdgeAction::Brighter,{true,true,true})==LightState{65,50,false}));
+  assert((adjustEdgeLight({60,50,true},EdgeAction::ToggleLight,{true,true,true})==LightState{60,50,true}));
+  for(int width:{w,h}) {
+    const auto normal=PuzzleLayout::make(width,h), reserved=PuzzleLayout::make(width,h,true,edgeBand(width));
+    assert(normal.board.x==PuzzleLayout::margin);
+    assert(reserved.board.x==edgeBand(width)&&reserved.board.x+reserved.board.w==width-edgeBand(width));
+    for(unsigned i=0;i<normal.buttons.size();i++) {
+      const auto a=normal.buttons[i].box,b=reserved.buttons[i].box;
+      assert(a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h);
+    }
+  }
+}
 int main() {
+  testEdgeGestures();
   testRefreshPolicy();
   testLibraryProgress();
   testVerifiedOta();
