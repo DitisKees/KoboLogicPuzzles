@@ -218,6 +218,19 @@ is removed. All toolbar buttons remain at least 44 pixels high.
   that were truncated in the compact gutter. A small black marker next to the
   grid indicates a row or column that cannot be satisfied with the current marks.
   Check can locate incorrect marks when a solution is available.
+- **Device Settings → Controls → Taps and gestures**: assign each vertical
+  side-edge swipe independently. Defaults: left up/down raises/lowers
+  brightness; right up/down raises/lowers warmth. Each light adjustment changes
+  the level by five percentage points; raising brightness turns on an unlit
+  frontlight (unless a physical slide switch owns it). Lowering brightness
+  stops at 1%; the separate Toggle Frontlight action turns it off. Off and
+  Refresh Screen are also available; unsupported light functions are hidden.
+  Start in the outer 6% of the screen and swipe vertically, away from the top
+  and bottom gesture zones. Settings remain valid after rotating the display.
+- **Puzzle library → Settings → Edge gestures in puzzles** defaults to Off,
+  preserving the entire board for puzzle gestures. Opting in reserves the
+  same 6%-wide strip on each side so light gestures cannot start a puzzle
+  stroke. It also can be changed through the local puzzle web settings.
 - **Refresh screen** (Tools): force a full e-ink refresh without changing any
   marks. Under puzzle library **Settings > Full refresh**, tap to cycle between
   every update, 3, 5 (default), 10, 15 or 20 updates. All puzzle types count

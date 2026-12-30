@@ -236,6 +236,7 @@ struct Preferences {
   CatalogFilters fill,nonogram,hashi,slitherlink,galaxies,linkapix,nurikabe,tapa,heyawake,tents,battleships,akari,masyu,yajilin,shikaku,fillomino,shakashaka;
   bool hideSolved=false,removeSyncedSolved=false;
   int fullRefreshInterval=defaultFullRefreshInterval;
+  bool edgeGesturesInPuzzles=false;
   std::array<bool,games.size()> hiddenGames{};
   bool hidden(std::string_view game)const {
     for(size_t i=0;i<games.size();++i)if(game==games[i])return hiddenGames[i];

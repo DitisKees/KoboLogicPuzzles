@@ -185,7 +185,7 @@ void PuzzleActivity::onEnter() {
       viewport.zoom=z; viewport.firstX=x; viewport.firstY=y; restoredView=true;
     }
   }
-  const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
   if(!loadGridAssists(assists)) {
     notice="Game settings unreadable; defaults in use.";
     dialog=Dialog::Notice;
@@ -356,7 +356,7 @@ void PuzzleActivity::onDialogTap(Point p) {
     if (puzzle.definition.basicGrid() && m.settings.contains(p)) {dialog=Dialog::Settings;return;}
     for (const auto& b:m.buttons) if (b.box.contains(p) && buttonEnabled(b.action)) {
       dialog=Dialog::None;
-      onAction(b.action,PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight()));
+      onAction(b.action,PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin()));
       break;
     }
     return;
@@ -381,7 +381,7 @@ void PuzzleActivity::onDialogTap(Point p) {
       }
       if(saveGridAssists(next)) {
         assists=next;
-        if(nonogram&&i==3){auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());viewport.clamp(boardArea(layout),puzzle.width,puzzle.height);viewDirty=true;flush();}
+        if(nonogram&&i==3){auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());viewport.clamp(boardArea(layout),puzzle.width,puzzle.height);viewDirty=true;flush();}
         if(apply) changed(puzzle.applyAssists(assists,nonogram));
       } else {
         notice="Game settings could not be saved.";
@@ -424,7 +424,7 @@ void PuzzleActivity::onDialogTap(Point p) {
         if (result.firstError!=-1) {
           checkTarget=result.firstError;
           overview=false;
-          const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+          const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
           selected={checkTarget%puzzle.width,checkTarget/puzzle.width};
           viewport.reveal(boardArea(layout),puzzle.width,puzzle.height,selected);
           viewDirty=true; flush();
@@ -448,7 +448,7 @@ void PuzzleActivity::onDialogTap(Point p) {
   }
 }
 void PuzzleActivity::loop() {
-  const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
   int pressX=0,pressY=0,heldX=0,heldY=0,tapX=0,tapY=0,sx=0,sy=0,ex=0,ey=0;
   const bool pressed=mappedInput.wasScreenTouchPressed(pressX,pressY);
   const bool held=mappedInput.isScreenTouchHeld(heldX,heldY);
@@ -982,7 +982,7 @@ void PuzzleActivity::renderDialog() {
   }
 }
 void PuzzleActivity::render(RenderLock&&) {
-  const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
   const auto detail=viewport.view(boardArea(layout),puzzle.width,puzzle.height);
   const auto view=viewport.view(boardArea(layout,overview),puzzle.width,puzzle.height,overview);
   renderer.clearScreen();

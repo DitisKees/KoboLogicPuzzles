@@ -118,7 +118,7 @@ void TriangleActivity::action(Action a,const PuzzleLayout& l) {
   }
 }
 PuzzleLayout TriangleActivity::layout()const {
-  return PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight());
+  return PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
 }
 Rect TriangleActivity::directionBox()const {
   const int w=std::min(renderer.getScreenWidth()-24,320),h=276;

@@ -26,7 +26,7 @@ struct PuzzleLayout {
   static constexpr int margin = 8, gap = 4, headerHeight = 44, buttonHeight = 48;
   Rect title, status, board;
   std::array<Button, 11> buttons{};
-  static PuzzleLayout make(int w, int h, bool includeCycle=true) {
+  static PuzzleLayout make(int w, int h, bool includeCycle=true,int edgeMargin=0) {
     PuzzleLayout result;
     const int usable = w-2*margin;
     const int bottom = h-margin-buttonHeight;
@@ -37,7 +37,8 @@ struct PuzzleLayout {
     result.buttons[2]={Action::Tools,{w-margin-72,margin,72,headerHeight}};
     result.status = {margin,bottom-25,usable,21};
     const int boardTop=margin+headerHeight+gap;
-    result.board = {margin,boardTop,usable,result.status.y-gap-boardTop};
+    const int boardMargin=std::max(margin,std::min(edgeMargin,(w-1)/2));
+    result.board = {boardMargin,boardTop,w-2*boardMargin,result.status.y-gap-boardTop};
     const int span=usable+gap;
     const int count=static_cast<int>(playActions.size())-(includeCycle?0:1);
     int i=0;

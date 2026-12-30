@@ -1,4 +1,5 @@
 #pragma once
+#include "../../../overlay/EdgeGestures.h"
 #include <cstdint>
 #include <string>
 namespace EpdFontFamily {enum Style{REGULAR,BOLD};}
@@ -39,12 +40,17 @@ class MappedInputManager {
 class Activity;
 class RenderLock {public:explicit RenderLock(Activity&){} };
 class Activity {
+  bool puzzleEdgeGestures=false;
  protected:
   GfxRenderer& renderer;
   MappedInputManager& mappedInput;
  public:
   Activity(const char*,GfxRenderer& r,MappedInputManager& i):renderer(r),mappedInput(i){}
   virtual ~Activity()=default;
+  virtual bool isPuzzleBoard() const {return false;}
+  void setPuzzleEdgeGestures(bool enabled){puzzleEdgeGestures=enabled;}
+  bool allowsSideGestures()const{return !isPuzzleBoard()||puzzleEdgeGestures;}
+  int puzzleEdgeMargin()const{return puzzleEdgeGestures?klp::edgeBand(renderer.getScreenWidth()):0;}
   virtual void onEnter(){}
   virtual void onExit(){}
   virtual void prepareForSleep(){}

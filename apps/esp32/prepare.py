@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from upstream_pins import load_pins
 from resource_compression import apply_resource_compression
+from edge_gestures import apply_edge_gestures
 
 HERE = Path(__file__).resolve().parent
 UPSTREAM = load_pins()["crosspoint"]["commit"]
@@ -344,6 +345,7 @@ def main():
     if subprocess.check_output(["git","-C",str(root),"status","--porcelain"],text=True).strip():
         raise SystemExit("Use a clean CrossPoint checkout")
     apply_overlay(root)
+    apply_edge_gestures(root, replace)
     apply_resource_compression(root)
     print(f"Prepared CrossPoint {head} for EEGOREAD A4")
 

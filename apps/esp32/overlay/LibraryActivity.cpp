@@ -47,11 +47,11 @@ struct Layout {
   }
   Rect wide(int i) const {return {28,169+i*65,w-56,55};}
   Rect setting(int i) const {
-    if(h>=700)return {28,126+i*55,w-56,48};
+    if(h>=760)return {28,126+i*55,w-56,48};
     const int width=(w-61)/2;
     return {28+(i%2)*(width+5),126+(i/2)*55,width,48};
   }
-  Rect settingsHelp() const {return {28,126+(h>=700?8:4)*55,w-56,52};}
+  Rect settingsHelp() const {return {28,126+(h>=760?9:5)*55,w-56,52};}
   Rect footer(int i) const {int width=(w-56-10)/3;return {28+i*(width+5),h-72,width,44};}
   Rect status() const {return {28,h-122,w-56,44};}
   Rect demo() const {return {28,121,w-56,42};}
@@ -208,6 +208,7 @@ void LibraryActivity::play(bool demo) {
     else if(b.definition.hashi()) activity=std::make_unique<HashiActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
     else activity=std::make_unique<PuzzleActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
   }
+  activity->setPuzzleEdgeGestures(preferences.edgeGesturesInPuzzles);
   startActivityForResult(std::move(activity),[this](const ActivityResult&) {
     RenderLock lock(*this);reload(); screen=Screen::Library;message.clear();
   });
@@ -563,6 +564,11 @@ void LibraryActivity::loop() {
         RenderLock lock(*this);auto next=preferences;
         next.fullRefreshInterval=nextFullRefreshInterval(next.fullRefreshInterval);savePrefs(std::move(next));
       }
+      if(l.setting(8).contains(p)) {
+        RenderLock lock(*this);auto next=preferences;next.edgeGesturesInPuzzles=!next.edgeGesturesInPuzzles;
+        if(savePrefs(std::move(next))&&preferences.edgeGesturesInPuzzles)
+          message="Side margins reserved for edge gestures.";
+      }
       break;
     case Screen::Visibility:
       for(size_t i=0;i<games.size();++i)if(l.gameButton(static_cast<int>(i)).contains(p)){
@@ -690,6 +696,7 @@ void LibraryActivity::render(RenderLock&&) {
     button(renderer,l.setting(6),preferences.removeSyncedSolved?"Remove solved after sync: On":"Remove solved after sync: Off");
     button(renderer,l.setting(7),preferences.fullRefreshInterval==1?"Full refresh: Every update":
       "Full refresh: Every "+std::to_string(preferences.fullRefreshInterval)+" updates");
+    button(renderer,l.setting(8),preferences.edgeGesturesInPuzzles?"Edge gestures in puzzles: On":"Edge gestures in puzzles: Off");
     // Keep connection help clear of the status footer on the A4.
     auto help=l.settingsHelp();help.h=std::max(0,std::min(help.h,l.status().y-help.y))/2;
     line(renderer,help,"HTTPS: built-in public CA roots (optional SD CA).",SMALL_FONT_ID);

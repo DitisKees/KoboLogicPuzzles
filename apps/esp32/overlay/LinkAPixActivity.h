@@ -20,7 +20,7 @@ class LinkAPixActivity final : public Activity {
   bool overview=false,progressDirty=false,viewDirty=false,saveFailed=false,previewPending=false;
   RefreshPolicy refresh;
   unsigned long lastPreview=0;
-  PuzzleLayout layout() const {return PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),false);}
+  PuzzleLayout layout() const {return PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),false,puzzleEdgeMargin());}
   int index(Cell c) const{return c.y*board.graph.width+c.x;}
   Cell cell(int i) const{return {i%board.graph.width,i/board.graph.width};}
   GridView view(const PuzzleLayout& l,bool all=false) const{return viewport.view(l.board,board.graph.width,board.graph.height,all);}
@@ -40,6 +40,7 @@ class LinkAPixActivity final : public Activity {
   LinkAPixActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),board(saved.definition.link,saved.marks),
     stroke(board.graph),basePath(boardPath(saved.definition.id)),refresh(interval) {}
+  bool isPuzzleBoard() const override {return true;}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

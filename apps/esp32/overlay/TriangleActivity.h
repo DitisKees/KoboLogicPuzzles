@@ -45,6 +45,7 @@ class TriangleActivity final : public Activity {
   TriangleActivity(GfxRenderer& g,MappedInputManager& input,SavedBoard b,int interval=defaultFullRefreshInterval):
     Activity("Logic Puzzles",g,input),saved(std::move(b)),board(saved.definition.triangles,saved.marks),
     basePath(boardPath(saved.definition.id)),refresh(interval) {}
+  bool isPuzzleBoard() const override {return true;}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override;

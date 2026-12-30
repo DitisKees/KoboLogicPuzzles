@@ -33,6 +33,7 @@ constexpr char page[] PROGMEM=R"KLP(<!doctype html>
 <label><input name="hideSolved" type="checkbox"> Hide solved puzzles</label>
 <label><input name="removeSyncedSolved" type="checkbox"> Remove solved downloads after sync</label>
 <small>Only removes puzzles with confirmed solved progress on the configured server. Local checkpoints and views are also removed; server progress is retained.</small>
+<label><input name="edgeGesturesInPuzzles" type="checkbox"> Enable edge gestures in puzzles (reserve side margins)</label>
 <fieldset><legend>Visible puzzle types</legend><div id="visible-games"></div><small>Hidden puzzles remain on the device and continue to sync progress.</small></fieldset>
 <label>Puzzle title language<input name="titleLanguage" maxlength="16" required placeholder="en, nl, original"></label><button>Save library settings</button></form></section>
 <section class="card"><h2>Game options</h2><form id="assists">
@@ -178,15 +179,17 @@ void webSettingsApi(WebServer& s,const WebSession& session,bool save){
     Preferences prefs;if(!loadPreferences(prefs)){failure();return;}
     if(section=="library"){
       if(save){
-        if(!flag(input,"hideSolved")||!flag(input,"removeSyncedSolved")||!input["titleLanguage"].is<const char*>()){invalid();return;}
+        if(!flag(input,"hideSolved")||!flag(input,"removeSyncedSolved")||(!input["edgeGesturesInPuzzles"].isUnbound()&&!flag(input,"edgeGesturesInPuzzles"))||!input["titleLanguage"].is<const char*>()){invalid();return;}
         if(!input["hiddenGames"].is<JsonArrayConst>()){invalid();return;}
         prefs.hiddenGames={};
         for(auto item:input["hiddenGames"].as<JsonArrayConst>())
           if(!item.is<const char*>()||!prefs.setHidden(value(item),true)){invalid();return;}
+        if(input["edgeGesturesInPuzzles"].is<bool>())prefs.edgeGesturesInPuzzles=input["edgeGesturesInPuzzles"].as<bool>();
         prefs.hideSolved=input["hideSolved"].as<bool>();prefs.removeSyncedSolved=input["removeSyncedSolved"].as<bool>();prefs.titleLanguage=trim(value(input["titleLanguage"]));
         if(!validTitleLanguage(prefs.titleLanguage)){invalid();return;}
         if(!savePreferences(prefs)){failure();return;}
       }
+      out["edgeGesturesInPuzzles"]=prefs.edgeGesturesInPuzzles;
       out["hideSolved"]=prefs.hideSolved;out["removeSyncedSolved"]=prefs.removeSyncedSolved;out["titleLanguage"]=prefs.titleLanguage;
       auto hidden=out["hiddenGames"].to<JsonArray>();
       for(auto type:games)if(prefs.hidden(type))hidden.add(type);
