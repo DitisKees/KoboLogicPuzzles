@@ -71,7 +71,8 @@ bool loadGridAssists(GridAssists& out) {
   const auto nonogram=mode.is<bool>() && mode.as<bool>()?NonogramAssistMode::EveryMove:
       parseNonogramAssistMode(str(mode));
   out={nonogram,doc["fillAutoZeros"].as<bool>(),
-       doc["fillAutoMax"].as<bool>(),doc["fillAutoMatched"].as<bool>(),doc["nonogramNumbers"].as<bool>()};
+       doc["fillAutoMax"].as<bool>(),doc["fillAutoMatched"].as<bool>(),doc["nonogramNumbers"].as<bool>(),
+       {doc["logicgridAutoExclude"].as<bool>(),doc["logicgridAutoLast"].as<bool>(),doc["logicgridAutoPropagate"].as<bool>()}};
   return true;
 }
 bool saveGridAssists(const GridAssists& options) {
@@ -80,6 +81,8 @@ bool saveGridAssists(const GridAssists& options) {
   doc["fillAutoZeros"]=options.fillAutoZeros;
   doc["fillAutoMax"]=options.fillAutoMax;
   doc["fillAutoMatched"]=options.fillAutoMatched;doc["nonogramNumbers"]=options.nonogramNumbers;
+  doc["logicgridAutoExclude"]=options.logigram.exclude;doc["logicgridAutoLast"]=options.logigram.last;
+  doc["logicgridAutoPropagate"]=options.logigram.propagate;
   std::string raw;serializeJson(doc,raw);
   return atomicWrite(std::string(libraryDir)+"/assists.json",raw);
 }

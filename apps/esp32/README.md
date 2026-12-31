@@ -416,6 +416,18 @@ returns to the same viewport. Check reveals an incorrect mark. Marks, clue
 checkmarks and the view are saved locally; the existing synced progress
 format remains unchanged.
 
+A horizontal minus denotes no relation. **Tools → Game settings** or the device web settings offers three independent, initially disabled assists:
+
+- **Auto exclude alternatives:** a confirmed match excludes other possibilities in its row and column.
+- **Auto confirm last possibility:** when only one blank remains in an unmatched row or column, mark it as a match.
+- **Auto propagate known relations:** copy known matches and exclusions across category pairs when two items are confirmed to match.
+
+The assists use only entered marks, not the clue text or answer. They fill
+blank cells after a manual Yes or No entry, never overwrite existing marks,
+and can be undone together with the triggering move. Clearing a cell or
+toggling a clue does not trigger auto-fill.
+
+
 ### Monochrome parity and UI consistency (phase 14)
 
 Besides direct game selection, Continue and title language selection:

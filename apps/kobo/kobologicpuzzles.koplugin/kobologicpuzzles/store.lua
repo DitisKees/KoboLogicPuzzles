@@ -1,4 +1,5 @@
 local Board = require("kobologicpuzzles/board")
+local Logigram = require("kobologicpuzzles/logigramboard")
 local Display = require("kobologicpuzzles/displayprofile")
 local Puzzle = require("kobologicpuzzles/puzzle")
 local Viewport = require("kobologicpuzzles/viewport")
@@ -166,6 +167,9 @@ function Store.open(root)
     for _, key in ipairs({ "fillAutoZeros", "fillAutoMax", "fillAutoMatched" }) do
         settings[key] = settings[key] == true
     end
+    for _, setting in ipairs(Logigram.assistSettings) do
+        settings[setting[1]] = settings[setting[1]] == true
+    end
     settings.hideSolved = settings.hideSolved == true
     local hidden = {}
     for _, game in ipairs(Puzzle.games) do
@@ -262,6 +266,10 @@ function Store:clearServerCredential()
 end
 
 function Store:updateSettings(patch)
+    for _, setting in ipairs(Logigram.assistSettings) do
+        local v=patch[setting[1]]
+        if v~=nil and type(v)~="boolean" then return nil,"Invalid Logic Grid assist." end
+    end
     if patch.displayProfile ~= nil and Display.normalize(patch.displayProfile) ~= patch.displayProfile then
         return nil, "Invalid display profile."
     end

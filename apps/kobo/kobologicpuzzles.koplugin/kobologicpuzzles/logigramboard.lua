@@ -71,10 +71,91 @@ function B:gridPosition(index)
 end
 function B:marks() return self.state end
 function B:isComplete() return B.validMarks(self.puzzle,self.state,true) end
-function B:set(i,v)
+-- Input conveniences operate exclusively on the player's marks. No clue
+-- analysis, search or use of the publisher's solution. Gather proposals from
+-- a snapshot, so conflicting inferences cannot overwrite a mark or each other.
+B.assistSettings = {
+    {"logicgridAutoExclude", "Auto exclude alternatives"},
+    {"logicgridAutoLast", "Auto confirm last possibility"},
+    {"logicgridAutoPropagate", "Auto propagate known relations"},
+}
+function B:relationIndex(a,r,b,c)
+    if a>b then a,b,r,c=b,a,c,r end
+    local n,k=self.puzzle.width,self.puzzle.height
+    return ((a-1)*(2*k-a)/2+b-a-1)*n*n+(r-1)*n+c
+end
+function B:withAssists(marks,options)
+    options=options or {}
+    if not (options.logicgridAutoExclude or options.logicgridAutoLast or options.logicgridAutoPropagate) then return marks end
+    local n,k=self.puzzle.width,self.puzzle.height
+    local cells={}
+    for i=1,self.total do cells[i]=marks:sub(i,i) end
+    local hints=marks:sub(self.total+1)
+    while true do
+        local proposals={}
+        local function propose(i,v)
+            if cells[i]~="." then return end
+            if not proposals[i] then proposals[i]=v
+            elseif proposals[i]~=v then proposals[i]="?" end
+        end
+        for pi,pair in ipairs(self.pairs) do
+            local base=(pi-1)*n*n
+            local ry,cy,rb,cb,rl,cl={},{},{},{},{},{}
+            for i=1,n do ry[i]=0;cy[i]=0;rb[i]=0;cb[i]=0 end
+            for r=1,n do for c=1,n do
+                local i=base+(r-1)*n+c
+                if cells[i]=="+" then ry[r]=ry[r]+1;cy[c]=cy[c]+1
+                elseif cells[i]=="." then rb[r]=rb[r]+1;cb[c]=cb[c]+1;rl[r]=i;cl[c]=i end
+            end end
+            if options.logicgridAutoLast then
+                for i=1,n do
+                    if ry[i]==0 and rb[i]==1 then propose(rl[i],"+") end
+                    if cy[i]==0 and cb[i]==1 then propose(cl[i],"+") end
+                end
+            end
+            for r=1,n do for c=1,n do
+                if cells[base+(r-1)*n+c]=="+" and ry[r]==1 and cy[c]==1 then
+                    if options.logicgridAutoExclude then
+                        for j=1,n do propose(base+(r-1)*n+j,"x");propose(base+(j-1)*n+c,"x") end
+                    end
+                    if options.logicgridAutoPropagate then
+                        for other=1,k do if other~=pair[1] and other~=pair[2] then
+                            for v=1,n do
+                                local i=self:relationIndex(pair[1],r,other,v)
+                                local j=self:relationIndex(pair[2],c,other,v)
+                                if cells[i]~="." then propose(j,cells[i]) end
+                                if cells[j]~="." then propose(i,cells[j]) end
+                            end
+                        end end
+                    end
+                end
+            end end
+        end
+        local changed=false
+        -- Reject competing positive proposals within any row or column.
+        for pi=1,#self.pairs do
+            local base=(pi-1)*n*n
+            local ry,cy={},{}
+            for i=1,n do ry[i]=0;cy[i]=0 end
+            for r=1,n do for c=1,n do
+                local i=base+(r-1)*n+c
+                if cells[i]=="+" or proposals[i]=="+" then ry[r]=ry[r]+1;cy[c]=cy[c]+1 end
+            end end
+            for r=1,n do for c=1,n do
+                local i=base+(r-1)*n+c
+                local v=proposals[i]
+                if v=="x" or v=="+" and ry[r]==1 and cy[c]==1 then cells[i]=v;changed=true end
+            end end
+        end
+        if not changed then break end
+    end
+    return table.concat(cells)..hints
+end
+function B:set(i,v,options)
     if self.state:sub(i,i)==v then return false end
     self.undo[#self.undo+1]=self.state;self.redo={}
     self.state=self.state:sub(1,i-1)..v..self.state:sub(i+1)
+    if i<=self.total and v~="." then self.state=self:withAssists(self.state,options) end
     return true
 end
 function B:history(back)

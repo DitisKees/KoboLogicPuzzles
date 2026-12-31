@@ -202,13 +202,17 @@ function Game:buttonLabel(action)
         "Missing board button label: " .. action)
 end
 
+function Game:buttonDisabled(action)
+    return (action == "undo" and #self.board.undo == 0)
+        or (action == "redo" and #self.board.redo == 0)
+        or (action == "minus" and self.zoom == Viewport.minZoom)
+        or (action == "plus" and self.zoom == Viewport.maxZoom)
+end
+
 function Game:paintButtons(bb, frame, full)
     for action, region in pairs(self.buttons) do
         local active = self.mode == action or (action == "overview" and self.overview)
-        local disabled = (action == "undo" and #self.board.undo == 0)
-            or (action == "redo" and #self.board.redo == 0)
-            or (action == "minus" and self.zoom == Viewport.minZoom)
-            or (action == "plus" and self.zoom == Viewport.maxZoom)
+        local disabled = self:buttonDisabled(action)
         local state = active and "active" or disabled and "disabled" or "enabled"
         if full or frame.buttons[action] ~= state then
             local accent = active and self.display.color

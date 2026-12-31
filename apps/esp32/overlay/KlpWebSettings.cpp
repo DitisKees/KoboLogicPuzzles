@@ -42,6 +42,9 @@ constexpr char page[] PROGMEM=R"KLP(<!doctype html>
 <label><input name="fillAutoZeros" type="checkbox"> Fill-a-Pix cross zeros</label>
 <label><input name="fillAutoMax" type="checkbox"> Fill-a-Pix fill maximum clues</label>
 <label><input name="fillAutoMatched" type="checkbox"> Fill-a-Pix cross satisfied clues</label>
+<label><input name="logicgridAutoExclude" type="checkbox"> Logic Grid: exclude alternatives after a match</label>
+<label><input name="logicgridAutoLast" type="checkbox"> Logic Grid: confirm last possibility</label>
+<label><input name="logicgridAutoPropagate" type="checkbox"> Logic Grid: propagate known relations</label>
 <button>Save grid options</button></form><form id="guides"><label><input name="hashiGuides" type="checkbox"> Hashi candidate guides</label><button>Save Hashi options</button></form></section>
 <section class="card"><h2>Catalog filters and offline queue</h2>
 <label>Game<select id="game"></select></label><p id="filter-help"></p><form id="filters">
@@ -217,12 +220,19 @@ void webSettingsApi(WebServer& s,const WebSession& session,bool save){
       const auto mode=value(input["nonogramAutoTrivial"]);
       if(mode!="off"&&mode!="start"&&mode!="every_move"){invalid();return;}
       a={parseNonogramAssistMode(mode),input["fillAutoZeros"].as<bool>(),input["fillAutoMax"].as<bool>(),
-         input["fillAutoMatched"].as<bool>(),input["nonogramNumbers"].as<bool>()};
+         input["fillAutoMatched"].as<bool>(),input["nonogramNumbers"].as<bool>(),a.logigram};
+      const char* logicFlags[]={"logicgridAutoExclude","logicgridAutoLast","logicgridAutoPropagate"};
+      bool* logicValues[]={&a.logigram.exclude,&a.logigram.last,&a.logigram.propagate};
+      for(int i=0;i<3;++i)if(!input[logicFlags[i]].isNull()){
+        if(!flag(input,logicFlags[i])){invalid();return;}*logicValues[i]=input[logicFlags[i]].as<bool>();
+      }
       if(!saveGridAssists(a)){failure();return;}
     }
     out["nonogramAutoTrivial"]=nonogramAssistModeName(a.nonogramAutoTrivial);
     out["fillAutoZeros"]=a.fillAutoZeros;out["fillAutoMax"]=a.fillAutoMax;
     out["fillAutoMatched"]=a.fillAutoMatched;out["nonogramNumbers"]=a.nonogramNumbers;
+    out["logicgridAutoExclude"]=a.logigram.exclude;out["logicgridAutoLast"]=a.logigram.last;
+    out["logicgridAutoPropagate"]=a.logigram.propagate;
   }else if(section=="guides"){
     bool guides=true;
     if(Storage.exists(guidesPath.c_str())){

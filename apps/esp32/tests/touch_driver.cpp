@@ -15,10 +15,11 @@ namespace {
 using namespace klp;
 std::string persisted;
 int saves=0;
+GridAssists storedAssists;
 }
 namespace klp {
-bool loadGridAssists(GridAssists& out){out={};return true;}
-bool saveGridAssists(const GridAssists&){return true;}
+bool loadGridAssists(GridAssists& out){out=storedAssists;return true;}
+bool saveGridAssists(const GridAssists& a){storedAssists=a;return true;}
 bool saveBoard(const SavedBoard& b){persisted=b.marks;++saves;return true;}
 bool atomicWrite(const std::string&,const std::string&){return true;}
 std::string boardPath(const std::string& id){return id;}
@@ -105,9 +106,9 @@ static void testLogigramActivity() {
   auto v=expected.view(area,grid.side());
   tap(v.cellRect({0,0}).center());assert(saves==before+1&&persisted[grid.index({0,0})]=='+');
   tap(v.cellRect({grid.side()-1,grid.side()-1}).center());assert(saves==before+1);
-  const int bottom=768-2*44-10,span=(552-20)/5;
-  const Point plus={10+2*span+span/2,bottom+44+22};
-  const Point fit={10+span+span/2,bottom+44+22};
+  const auto layout=PuzzleLayout::make(552,768);
+  const Point plus=layout.buttons[10].box.center(),fit=layout.buttons[7].box.center();
+  const Point clues=layout.buttons[1].box.center(),tools=layout.buttons[2].box.center();
   tap(plus);expected.zoomBy(area,grid.side(),1);
   v=expected.view(area,grid.side());
   const auto start=v.cellRect({v.firstX+1,v.firstY+1}).center();
@@ -121,12 +122,25 @@ static void testLogigramActivity() {
       tap(v.cellRect({x,y}).center());assert(saves==before+2&&persisted[grid.index({x,y})]=='+');marked=true;
     }
   assert(marked);tap(fit);expected.zoomBy(area,grid.side(),0,true);
-  tap({90,32}); // clues
-  tap({30,54+8+5*32+16}); // first clue, after five category lists
+  tap(clues); // clues
+  tap({30,layout.board.y+8+5*32+16}); // first clue, after five category lists
   assert(persisted.back()=='1'&&saves==before+3);
-  tap({90,32}); // return to same full grid
+  tap(clues); // return to same full grid
   v=expected.view(area,grid.side());
   tap(v.cellRect({0,0}).center());assert(persisted[grid.index({0,0})]=='x');
+  // Use normal Tools > Game settings. Toggling a setting must not change
+  // recorded marks until the next entry, and the assist shares its undo.
+  const auto toolsLayout=ToolsLayout::make(552,768);
+  const auto settings=AssistLayout::make(552,768);
+  const auto prior=persisted;
+  tap(tools);tap(toolsLayout.buttons.back().box.center());tap(settings.toggles[0].center());
+  assert(storedAssists.logigram.exclude&&persisted==prior);
+  tap(settings.close.center());tap(layout.buttons[3].box.center()); // Yes
+  tap(v.cellRect({0,0}).center());
+  assert(persisted[grid.index({0,0})]=='+'&&persisted[grid.index({1,0})]=='x'&&persisted[grid.index({0,1})]=='x');
+  const auto assisted=persisted;
+  tap(layout.buttons[8].box.center());assert(persisted==prior); // Undo
+  tap(tools);tap(toolsLayout.buttons[0].box.center());assert(persisted==assisted);
   activity.onExit();
 }
 int main(){

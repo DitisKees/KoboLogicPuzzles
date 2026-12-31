@@ -1357,6 +1357,31 @@ void testEdgeGestures() {
   }
 }
 void testLogigram() {
+  // The assists depend on marks alone (no publisher answer is passed).
+  klp::Logigram logic;
+  for(int i=0;i<3;++i)logic.categories.push_back({"Category",{"One","Two","Three"}});
+  logic.hints={"Clue"};
+  auto marks=logic.blank(3);marks[0]='+';marks.back()='1';
+  const auto original=marks;
+  logic.applyAssists(3,marks,{});assert(marks==original);
+  logic.applyAssists(3,marks,{true,false,false});
+  assert(marks.substr(0,9)=="+xxx..x.."&&marks.substr(9,18)==std::string(18,'.')&&marks.back()=='1');
+  marks=logic.blank(3);marks[0]=marks[1]='x';
+  logic.applyAssists(3,marks,{false,true,false});
+  assert(marks.substr(0,9)=="xx+......");
+  marks=logic.blank(3);marks[0]=marks[1]=marks[3]=marks[4]='x';
+  logic.applyAssists(3,marks,{false,true,false});
+  assert(marks.substr(0,9)=="xx.xx...."); // competing last possibilities
+  marks=logic.blank(3);marks[0]='+';
+  const int ac2=logic.relationIndex(3,0,0,2,1),ac3=logic.relationIndex(3,0,0,2,2);
+  const int bc2=logic.relationIndex(3,1,0,2,1),bc3=logic.relationIndex(3,1,0,2,2);
+  marks[ac2]='x';marks[ac3]='+';
+  logic.applyAssists(3,marks,{false,false,true});
+  assert(marks[bc2]=='x'&&marks[bc3]=='+'&&marks[1]=='.');
+  marks=logic.blank(3);marks[0]='+';marks[ac3]='+';marks[bc3]='x';
+  logic.applyAssists(3,marks,{true,true,true});
+  assert(marks[ac3]=='+'&&marks[bc3]=='x'); // never overwrite a player's mark
+
   using namespace klp;
   for(int n=2;n<=8;++n)for(int k=2;k<=8;++k){
     const LogigramGrid grid{n,k};

@@ -24,6 +24,15 @@ int main() {
   doc["fullRefreshInterval"]="5";storeDoc();assert(loadPreferences(migrated)&&migrated.fullRefreshInterval==5);
   doc["edgeGesturesInPuzzles"]="true";storeDoc();assert(loadPreferences(migrated)&&!migrated.edgeGesturesInPuzzles);
   prefs.fullRefreshInterval=0;assert(!savePreferences(prefs));
+  // Legacy assist files retain their options; new assists are independently
+  // persisted without changing the existing Nonogram or Fill-a-Pix settings.
+  const std::string assistPath=std::string(libraryDir)+"/assists.json";
+  Storage.files[assistPath]=R"({"version":1,"nonogramAutoTrivial":"every_move","fillAutoZeros":true})";
+  GridAssists assists;assert(loadGridAssists(assists)&&assists.fillAutoZeros&&
+    assists.nonogramAutoTrivial==NonogramAssistMode::EveryMove&&!assists.logigram.exclude&&!assists.logigram.last&&!assists.logigram.propagate);
+  assists.logigram={true,false,true};assert(saveGridAssists(assists));
+  GridAssists readAssists;assert(loadGridAssists(readAssists)&&readAssists.logigram.exclude&&!readAssists.logigram.last&&
+    readAssists.logigram.propagate&&readAssists.fillAutoZeros&&readAssists.nonogramAutoTrivial==NonogramAssistMode::EveryMove);
   // Use real stored boards, including an unsynced solution and an existing
   // restored partial board. No progress field should be written to the SD.
   SavedBoard b;auto& d=b.definition;d.game="nonogram";d.width=d.height=2;
