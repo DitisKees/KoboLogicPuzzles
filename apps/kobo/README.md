@@ -150,6 +150,18 @@ full text. **Clues** opens the separate checklist; return to **Grid** without
 losing the viewport. **Check** highlights and reveals an incorrect mark, and
 undo/redo, marks, clue checkmarks and the viewport work offline.
 
+A horizontal minus denotes no relation. **Settings** in the board (or **Game settings** in the library) offers three independent, initially disabled assists:
+
+- **Auto exclude alternatives:** a confirmed match excludes other possibilities in its row and column.
+- **Auto confirm last possibility:** when only one blank remains in an unmatched row or column, mark it as a match.
+- **Auto propagate known relations:** copy known matches and exclusions across category pairs when two items are confirmed to match.
+
+The assists use only entered marks, not the clue text or answer. They fill
+blank cells after a manual Yes or No entry, never overwrite existing marks,
+and can be undone together with the triggering move. Clearing a cell or
+toggling a clue does not trigger auto-fill.
+
+
 ## Backup and offline puzzles
 
 Set **Settings → Autosave interval** to choose how often changed marks and views save locally in every game. The default is 2 minutes. Returning to the library also saves pending changes. On a device with a frontlight, tap the lightbulb next to **Library** to open KOReader’s frontlight controls.

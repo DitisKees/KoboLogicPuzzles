@@ -10,6 +10,10 @@ local Drawing=require("kobologicpuzzles/drawing")
 local Display=require("kobologicpuzzles/displayprofile")
 local Refresh=require("kobologicpuzzles/refreshpolicy")
 local Game=require("kobologicpuzzles/game")
+local Puzzle=require("kobologicpuzzles/puzzle")
+local Palette=require("kobologicpuzzles/palette")
+local ButtonDialog=require("ui/widget/buttondialog")
+local Logigram=require("kobologicpuzzles/logigramboard")
 local InfoMessage=require("ui/widget/infomessage")
 local G=InputContainer:extend{modal=true,covers_fullscreen=true,disable_double_tap=true}
 local function rect(x,y,w,h) return Geom:new{x=math.floor(x),y=math.floor(y),w=math.floor(w),h=math.floor(h)} end
@@ -45,6 +49,7 @@ function G:resize()
         self.ges_events[event]={GestureRange:new{ges=gesture,range=self.dimen}}
     end
     self.face=Font:getFace("cfont",18);self.small=Font:getFace("cfont",14)
+    self.buttonFace=Font:getFace("cfont",17);self.titleFace=Font:getFace("tfont",21)
     local font=Font:getFace("cfont",16)
     local size=RenderText:sizeUtf8Text(0,false,self.small,"Ag",true)
     self.groupHeight=math.max(24,size.y_top+size.y_bottom+8)
@@ -53,17 +58,26 @@ function G:resize()
         longest=math.max(longest,RenderText:sizeUtf8Text(0,false,font,value,true).x)
     end end
     local w,h=self.dimen.w,self.dimen.h
+    local scale=math.min(w,h)/720
+    local pad=math.max(5,math.floor(9*scale))
+    local button=math.max(32,math.floor(42*scale))
+    local title=math.max(26,math.floor(36*scale))
+    local status=math.max(22,math.floor(29*scale))
+    self.toolbar={pad=pad,button=button,title=title,top=pad+button+title,
+        footer=h-2*(button+pad),status=status}
     self.labelWidth=math.max(50,math.min(math.floor(w*.32)-self.groupHeight,longest+12))
     self.headerHeight=math.min(math.floor(h*.24),math.max(self.groupHeight+50,self.groupHeight+longest+12))
     self:layoutGrid()
+    self:layoutButtons()
 end
 function G:layoutGrid()
     local w,h=self.dimen.w,self.dimen.h
     local side=(self.board.puzzle.height-1)*self.board.puzzle.width
-    local left=self.groupHeight+self.labelWidth+6
+    local t=self.toolbar
+    local left=self.groupHeight+self.labelWidth+t.pad+3
     local header=self.headerHeight
-    local top=44+header
-    local aw,ah=math.max(1,w-left-8),math.max(1,h-top-88-8)
+    local top=t.top+header
+    local aw,ah=math.max(1,w-left-t.pad),math.max(1,t.footer-t.status-top-2)
     local fit=math.max(1,math.min(100,math.floor(math.min(aw,ah)/side)))
     local cell=math.max(1,math.min(aw,ah,math.floor(fit*zoomFactors[self.zoom+1]/100)))
     local cols,rows=math.min(side,math.floor(aw/cell)),math.min(side,math.floor(ah/cell))
@@ -103,11 +117,76 @@ end
 function G:draw(bb,value,r,face,leading,color)
     Game.paintText(bb,value,face or self.face,r,color or BB.COLOR_BLACK,leading,false)
 end
-function G:button(bb,label,r,fn,active)
-    bb:paintBorder(r.x,r.y,r.w,r.h,1,BB.COLOR_BLACK)
-    if active then bb:paintRect(r.x+1,r.y+1,r.w-2,r.h-2,BB.COLOR_GRAY_3) end
-    self:draw(bb,label,r,nil,false,active and BB.COLOR_WHITE or BB.COLOR_BLACK)
-    self.targets[#self.targets+1]={r,fn}
+G.buttonLabels={yes="Yes",no="No",fit="Fit",settings="Settings",prev="Prev",next="Next"}
+function G:buttonLabel(action)
+    if action=="clues" then return self.clues and "Grid" or "Clues" end
+    return Game.buttonLabel(self,action)
+end
+function G:buttonDisabled(action)
+    return action=="undo" and #self.board.undo==0 or action=="redo" and #self.board.redo==0
+        or action=="minus" and self.zoom==0 or action=="plus" and self.zoom==#zoomFactors-1
+        or action=="prev" and self.cluePage==1 or action=="next" and self.cluePage==(self.cluePages or 1)
+end
+function G:layoutButtons()
+    local t,w=self.toolbar,self.dimen.w
+    local pad,button=t.pad,t.button
+    self.buttons={}
+    self.buttons.library=rect(pad,pad,2*button,button)
+    local settingsWidth=math.floor(3.5*button)
+    self.buttons.settings=rect(math.floor((w-settingsWidth)/2),pad,settingsWidth,button)
+    self.buttons.clues=rect(w-pad-3*button,pad,3*button,button)
+    if Device:hasFrontlight() then
+        local left=self.buttons.library.x+self.buttons.library.w+pad
+        local width=math.min(button,self.buttons.settings.x-left)
+        if width>0 then self.buttons.frontlight=rect(left,pad,width,button) end
+    end
+    local function row(actions,y)
+        local step=(w-pad)/#actions
+        for i,action in ipairs(actions) do
+            local x=math.floor((i-1)*step)+pad
+            self.buttons[action]=rect(x,y,math.floor(i*step)-x,button)
+        end
+    end
+    if self.clues then
+        self.buttons.prev=rect(pad,t.footer,math.floor(w/3)-pad,button)
+        self.buttons.next=rect(math.floor(w*2/3),t.footer,w-math.floor(w*2/3)-pad,button)
+        row({"undo","redo","check"},t.footer+button+pad)
+    else
+        row({"yes","no","clear","cycle","fit"},t.footer)
+        row({"undo","redo","minus","plus","check"},t.footer+button+pad)
+    end
+end
+function G:showSettings()
+    local dialog,buttons=nil,{}
+    for _,setting in ipairs(Logigram.assistSettings) do
+        local key,label=setting[1],setting[2]
+        buttons[#buttons+1]={{text=label.."  ·  "..(self.store.settings[key] and "On" or "Off"),
+            callback=function()
+                UIManager:close(dialog)
+                local ok,err=self.store:updateSettings({[key]=not self.store.settings[key]})
+                if ok then self:showSettings() else UIManager:show(InfoMessage:new{text=tostring(err)}) end
+            end}}
+    end
+    buttons[#buttons+1]={{text="Close",callback=function() UIManager:close(dialog) end}}
+    dialog=ButtonDialog:new{title="Logic Grid settings",modal=true,buttons=buttons}
+    UIManager:show(dialog)
+end
+function G:onButton(action)
+    if self:buttonDisabled(action) then return true end
+    if action=="library" then return self:onClose()
+    elseif action=="clues" then self.clues=not self.clues;self.motion=nil;self:layoutButtons();self:refresh()
+    elseif action=="settings" then self:showSettings()
+    elseif action=="frontlight" then
+        local FrontLightWidget=require("ui/widget/frontlightwidget")
+        UIManager:show(FrontLightWidget:new{modal=true})
+    elseif action=="check" then self:checkSolution()
+    elseif action=="fit" then self:zoomBy(0,true)
+    elseif action=="plus" or action=="minus" then self:zoomBy(action=="plus" and 1 or -1)
+    elseif action=="undo" or action=="redo" then self:change(function() return self.board:history(action=="undo") end)
+    elseif action=="prev" or action=="next" then
+        self.cluePage=clamp(self.cluePage+(action=="prev" and -1 or 1),1,self.cluePages or 1);self:refresh()
+    else self.mode=action;self:refresh() end
+    return true
 end
 function G:refresh() UIManager:setDirty(self,"ui") end
 function G:save()
@@ -139,7 +218,7 @@ function G:checkSolution()
             local r,c=self.board:gridPosition(i)
             local l=self:layoutGrid()
             self.row=r-math.floor(l.rows/2);self.column=c-math.floor(l.columns/2)
-            self.error=i;self.focus=i;self.clues=false;self:layoutGrid();self:save();self:refresh();return
+            self.error=i;self.focus=i;self.clues=false;self:layoutButtons();self:layoutGrid();self:save();self:refresh();return
         end
     end
     UIManager:show(InfoMessage:new{text=self.board:isComplete() and "Puzzle solved" or "No incorrect marks so far."})
@@ -149,10 +228,13 @@ function G:paintTo(bb,x,y)
     bb:paintRect(x,y,w,h,BB.COLOR_WHITE)
     self.targets={}
     local p=self.board.puzzle;local n=p.width
-    local top=44;local bottom=h-88
-    self:button(bb,self.clues and "Grid" or "Clues",rect(x,y,w/3,top),function() self.clues=not self.clues;self:refresh() end)
-    self:button(bb,"Check",rect(x+w/3,y,w/3,top),function() self:checkSolution() end)
-    self:button(bb,"Library",rect(x+2*w/3,y,w/3,top),function() self:onClose() end)
+    local t=self.toolbar
+    local top,bottom=t.top,t.footer
+    self.display=Display.resolve(self.store.settings.displayProfile);self.palette=Palette.get(self.display)
+    self:layoutButtons()
+    local title=Puzzle.title(p,self.store.settings.titleLanguage)
+    if self.board:isComplete() then title=title.."  ·  Solved" end
+    self:draw(bb,title,rect(t.pad,t.pad+t.button,w-2*t.pad,t.title),self.titleFace,true)
     if self.clues then
         local lineHeight=math.max(26,Device.screen:scaleBySize(24))
         local items={}
@@ -164,7 +246,7 @@ function G:paintTo(bb,x,y)
         for _,cat in ipairs(p.categories) do add(cat.label..": "..table.concat(cat.values,", ")) end
         for i,hint in ipairs(p.hints) do add(tostring(i)..". "..hint,i) end
         local capacity=math.max(1,math.floor((bottom-top-10)/lineHeight))
-        local pages=math.max(1,math.ceil(#items/capacity));self.cluePage=math.min(pages,self.cluePage)
+        local pages=math.max(1,math.ceil(#items/capacity));self.cluePages=pages;self.cluePage=math.min(pages,self.cluePage)
         for i=1,capacity do
             local entry=items[(self.cluePage-1)*capacity+i]
             if not entry then break end
@@ -175,9 +257,8 @@ function G:paintTo(bb,x,y)
                 self:change(function() return self.board:set(idx,self.board.state:sub(idx,idx)=="1" and "0" or "1") end)
             end} end
         end
-        self:button(bb,"Prev",rect(x,y+bottom,w/3,44),function() self.cluePage=math.max(1,self.cluePage-1);self:refresh() end)
-        self:draw(bb,self.cluePage.." / "..pages,rect(x+w/3,y+bottom,w/3,44))
-        self:button(bb,"Next",rect(x+2*w/3,y+bottom,w/3,44),function() self.cluePage=math.min(pages,self.cluePage+1);self:refresh() end)
+        self:draw(bb,self.cluePage.." / "..pages,rect(x+w/3,y+bottom,w/3,t.button))
+        Game.paintButtons(self,bb,{buttons={}},true)
         return
     end
     local l=self:layoutGrid()
@@ -232,13 +313,13 @@ function G:paintTo(bb,x,y)
         local cat=p.categories[math.floor((row-1)/n)+1]
         local value=cat.values[(row-1)%n+1]
         local ry=gy+r*cell
-        local label=rect(x+groupH+3,ry,self.labelWidth,cell)
+        local label=rect(x+groupH+t.pad,ry,self.labelWidth,cell)
         if valueFace then self:draw(bb,value,label,valueFace) end
         bb:paintBorder(label.x,label.y,label.w,label.h,1,BB.COLOR_BLACK)
         showLabel(label,cat,value)
         if r==0 or (row-1)%n==0 then
             local span=math.min(l.rows-r,n-(row-1)%n)*cell
-            local group=rect(x+3,ry,groupH,span)
+            local group=rect(x+t.pad,ry,groupH,span)
             local category=BB.new(span,groupH,BB.TYPE_BB8)
             category:fill(BB.COLOR_WHITE)
             self:draw(category,cat.label,rect(2,0,math.max(1,span-4),groupH),self.small)
@@ -261,15 +342,17 @@ function G:paintTo(bb,x,y)
                 if (row-1)%n==0 then bb:paintRect(region.x,region.y,cell,heavy,BB.COLOR_BLACK) end
                 if col%n==0 then bb:paintRect(region.x+cell-heavy,region.y,heavy,cell,BB.COLOR_BLACK) end
                 if row%n==0 then bb:paintRect(region.x,region.y+cell-heavy,cell,heavy,BB.COLOR_BLACK) end
-                if mark~="." then
-                    if markFace then self:draw(bb,mark=="+" and "✓" or "×",region,markFace)
+                if mark=="x" then
+                    local width=math.max(1,math.floor(cell*.55))
+                    local thick=math.max(1,math.min(5,math.floor(cell*.07)))
+                    bb:paintRect(region.x+math.floor((cell-width)/2),region.y+math.floor((cell-thick)/2),width,thick,BB.COLOR_BLACK)
+                elseif mark=="+" then
+                    if markFace then self:draw(bb,"✓",region,markFace)
                     else
                         local inset=math.max(1,math.floor(cell/4))
                         local extent=math.max(0,cell-2*inset-1)
                         for i=0,extent do
-                            local mx,my=region.x+inset+i,region.y+inset
-                            if mark=="x" then bb:paintRect(mx,my+i,1,1,BB.COLOR_BLACK) end
-                            bb:paintRect(mx,my+extent-i,1,1,BB.COLOR_BLACK)
+                            bb:paintRect(region.x+inset+i,region.y+inset+extent-i,1,1,BB.COLOR_BLACK)
                         end
                     end
                 end
@@ -277,20 +360,13 @@ function G:paintTo(bb,x,y)
             end
         end
     end
-    local modes={{"Cycle","cycle"},{"Yes","+"},{"No","x"},{"Clear","."},{"Undo","undo"},{"Redo","redo"}}
-    for i,item in ipairs(modes) do local mode=item[2]
-        self:button(bb,item[1],rect(x+(i-1)*w/6,y+bottom,w/6,44),function()
-            if mode=="undo" or mode=="redo" then self:change(function() return self.board:history(mode=="undo") end)
-            else self.mode=mode;self:refresh() end
-        end,self.mode==mode)
-    end
-    self:button(bb,"−",rect(x,y+bottom+44,w/5,44),function() self:zoomBy(-1) end)
-    self:button(bb,"Fit",rect(x+w/5,y+bottom+44,w/5,44),function() self:zoomBy(0,true) end)
-    self:button(bb,"+",rect(x+2*w/5,y+bottom+44,w/5,44),function() self:zoomBy(1) end)
-    self:draw(bb,self.board:isComplete() and "Solved!" or "Swipe to pan",rect(x+3*w/5,y+bottom+44,2*w/5,44))
+    self:draw(bb,self.board:isComplete() and "Solved!" or "Swipe to pan",
+        rect(t.pad,t.footer-t.status,w-2*t.pad,t.status),self.small)
+    Game.paintButtons(self,bb,{buttons={}},true)
 end
 function G:onTap(_,gesture)
     local x,y=gesture.pos.x,gesture.pos.y
+    for action,r in pairs(self.buttons) do if hit(r,x,y) then return self:onButton(action) end end
     for _,t in ipairs(self.targets or {}) do if hit(t[1],x,y) then t[2]();return true end end
     if not self.clues then
         local l=self.layout
@@ -301,7 +377,9 @@ function G:onTap(_,gesture)
                 self.focus=index
                 self:change(function()
                     local mode=self.mode
-                    return self.board:set(index,mode=="cycle" and ({["."]="+",["+"]="x",x="."})[self.board.state:sub(index,index)] or mode)
+                    local mark=mode=="cycle" and ({["."]="+",["+"]="x",x="."})[self.board.state:sub(index,index)]
+                        or ({yes="+",no="x",clear="."})[mode]
+                    return self.board:set(index,mark,self.store.settings)
                 end)
             end
         end
@@ -311,7 +389,7 @@ end
 function G:onPan(_,gesture)
     if not self.clues and not self.motion then
         local start=gesture.start_pos or (gesture.relative and {x=gesture.pos.x-gesture.relative.x,y=gesture.pos.y-gesture.relative.y})
-        if start and start.y>=44 and start.y<self.dimen.h-88 then
+        if start and start.y>=self.toolbar.top and start.y<self.toolbar.footer-self.toolbar.status then
             self.motion={x=start.x,y=start.y,row=self.row,column=self.column,
                 live=Refresh.livePan(Display.resolve(self.store.settings.displayProfile))}
         end

@@ -26,10 +26,9 @@ struct LogigramGrid {
 };
 struct LogigramLayout {
   static Rect area(int w,int h,int edgeMargin=0) {
-    constexpr int margin=10,top=54;
-    const int edge=std::max(margin,edgeMargin);
+    const auto layout=PuzzleLayout::make(w,h,true,edgeMargin);
     const int left=std::min(w/3,std::max(88,w*28/100)),header=std::min(h*24/100,std::max(85,w*28/100));
-    return {edge+left,top+header,w-2*edge-left-2,h-2*44-margin-top-header-2};
+    return {layout.board.x+left,layout.board.y+header,layout.board.w-left-2,layout.board.h-header-2};
   }
 };
 struct LogigramViewport {

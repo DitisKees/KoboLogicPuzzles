@@ -9,6 +9,11 @@ class LogigramActivity final : public Activity {
   RefreshPolicy refresh;
   LogigramViewport viewport;
   TouchMotion motion;
+  GridAssists assists;
+  enum class Dialog {None,Tools,Settings};
+  Dialog dialog=Dialog::None;
+  int cluePages=1;
+  bool enabled(int action) const;
   Rect gridArea() const;
   bool viewDirty=false;
   std::vector<std::pair<Rect,int>> targets;

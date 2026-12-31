@@ -13,13 +13,24 @@ void text(const GfxRenderer& g,Rect r,const char* value,bool center,int font) {
   const int shownWidth=g.getTextWidth(font,displayed.c_str());
   g.drawText(font,r.x+(center?(r.w-shownWidth)/2:2),r.y+(r.h-height)/2,displayed.c_str(),true,EpdFontFamily::REGULAR);
 }
-void button(const GfxRenderer& g,Rect r,const char* value,bool active,bool) {
-  if(active)g.fillRect(r.x,r.y,r.w,r.h);else g.drawRect(r.x,r.y,r.w,r.h);
-  const int width=g.getTextWidth(SMALL_FONT_ID,value),height=g.getLineHeight(SMALL_FONT_ID);
-  if(width<=r.w-2&&height<=r.h)g.drawText(SMALL_FONT_ID,r.x+(r.w-width)/2,r.y+(r.h-height)/2,value,!active,EpdFontFamily::REGULAR);
+void button(const GfxRenderer& g,Rect r,const char* value,bool active=false,bool enabled=true) {
+  if(active)g.fillRect(r.x,r.y,r.w,r.h);
+  else if(enabled)g.drawRect(r.x,r.y,r.w,r.h);
+  else {
+    g.fillRectDither(r.x,r.y,r.w,1,Color::LightGray);
+    g.fillRectDither(r.x,r.y+r.h-1,r.w,1,Color::LightGray);
+    g.fillRectDither(r.x,r.y,1,r.h,Color::LightGray);
+    g.fillRectDither(r.x+r.w-1,r.y,1,r.h,Color::LightGray);
+  }
+  int font=UI_10_FONT_ID;
+  if(g.getTextWidth(font,value)>r.w-4||g.getLineHeight(font)>r.h)font=SMALL_FONT_ID;
+  const int width=g.getTextWidth(font,value),height=g.getLineHeight(font);
+  if(width<=r.w-2&&height<=r.h)g.drawText(font,r.x+(r.w-width)/2,r.y+(r.h-height)/2,value,!active,EpdFontFamily::REGULAR);
 }
 constexpr int gridAction=10000,checkAction=10001,backAction=10002,prevAction=10003,nextAction=10004,
   cycleAction=10005,yesAction=10006,noAction=10007,clearAction=10008,undoAction=10009,redoAction=10010,minusAction=10011,fitAction=10012,plusAction=10013,
+  toolsAction=10014,settingsAction=10015,dialogClose=10016,refreshAction=10017,
+  excludeAction=10018,lastAction=10019,propagateAction=10020,
   labelAction=20000,categoryAction=21000;
 }
 Rect LogigramActivity::gridArea() const {
@@ -27,6 +38,7 @@ Rect LogigramActivity::gridArea() const {
 }
 void LogigramActivity::onEnter() {
   Activity::onEnter();
+  if(!loadGridAssists(assists))status="Game settings unreadable; defaults in use";
   std::string raw;
   if(Storage.readFileToString("KLP",boardPath(saved.definition.id)+".view",64,raw)) {
     int z,x,y;char extra;
@@ -53,13 +65,38 @@ void LogigramActivity::commit(std::string next) {
   const bool solved=saved.definition.logigram.validMarks(saved.definition.width,saved.definition.solution,next,true);
   saved.updateMarks(std::move(next),solved);saveFailed=!saveBoard(saved);
 }
+bool LogigramActivity::enabled(int action) const {
+  if(action==undoAction)return !undo.empty();
+  if(action==redoAction)return !redo.empty();
+  if(action==minusAction)return viewport.zoom>0;
+  if(action==plusAction)return viewport.zoom<LogigramViewport::maxZoom;
+  if(action==prevAction)return page>0;
+  if(action==nextAction)return page+1<cluePages;
+  return true;
+}
 void LogigramActivity::tapped(int action) {
+  if(!enabled(action))return;
   const auto& d=saved.definition;const auto& g=d.logigram;const int n=d.width;
+  if(action==toolsAction){dialog=Dialog::Tools;return;}
+  if(action==settingsAction){dialog=Dialog::Settings;return;}
+  if(action==dialogClose){dialog=Dialog::None;return;}
+  if(action==refreshAction){dialog=Dialog::None;refresh.requestFull();return;}
+  if(action==excludeAction||action==lastAction||action==propagateAction){
+    GridAssists next;
+    if(!loadGridAssists(next)){status="Game settings unreadable";dialog=Dialog::None;return;}
+    bool& option=action==excludeAction?next.logigram.exclude:action==lastAction?next.logigram.last:next.logigram.propagate;
+    option=!option;
+    if(saveGridAssists(next))assists=next;
+    else {status="Game settings could not be saved";dialog=Dialog::None;}
+    return;
+  }
+  dialog=Dialog::None;
   if(action==gridAction){clues=!clues;return;}
   const LogigramGrid grid{n,d.height};
   if(action==prevAction){page=std::max(0,page-1);return;}
   if(action==nextAction){++page;return;}
   if(action==minusAction||action==plusAction||action==fitAction){
+    clues=false;
     viewport.zoomBy(gridArea(),grid.side(),action==plusAction?1:-1,action==fitAction,grid.position(focus));
     viewDirty=true;flush();return;
   }
@@ -69,7 +106,7 @@ void LogigramActivity::tapped(int action) {
     status=g.categories[index/n].label+": "+g.categories[index/n].values[index%n];return;
   }
   if(action==checkAction) {
-    error=-1;status="No incorrect marks";
+    clues=false;error=-1;status="No incorrect marks";
     for(int i=0;i<g.cells(n);++i)if(saved.marks[i]!='.'&&saved.marks[i]!=d.solution[i]) {
       error=i;focus=i;viewport.reveal(gridArea(),grid.side(),grid.position(i));viewDirty=true;flush();clues=false;status="Incorrect mark highlighted";break;
     }
@@ -85,7 +122,10 @@ void LogigramActivity::tapped(int action) {
   if(action<0||action>=static_cast<int>(saved.marks.size()))return;
   auto next=saved.marks;
   if(action>=g.cells(n))next[action]=next[action]=='1'?'0':'1';
-  else {focus=action;next[action]=mode=='c'?(next[action]=='.'?'+':next[action]=='+'?'x':'.'):mode;}
+  else {
+    focus=action;next[action]=mode=='c'?(next[action]=='.'?'+':next[action]=='+'?'x':'.'):mode;
+    if(next[action]!=saved.marks[action]&&next[action]!='.')g.applyAssists(n,next,assists.logigram);
+  }
   commit(std::move(next));
 }
 void LogigramActivity::loop() {
@@ -102,16 +142,16 @@ void LogigramActivity::loop() {
     const auto v=viewport.view(area,side);
     // A drag beginning in the grid takes precedence over the SDK tap/back
     // classifier, even if the release lies in the toolbar.
-    const int margin=std::max(10,puzzleEdgeMargin());
-    const Rect panRegion={margin,54,area.x-margin+v.bounds.w,v.bounds.h+area.y-54};
-    auto canPan=[&](Point p){return !clues&&panRegion.contains(p);};
+    const auto layout=PuzzleLayout::make(renderer.getScreenWidth(),renderer.getScreenHeight(),true,puzzleEdgeMargin());
+    const Rect panRegion={layout.board.x,layout.board.y,area.x-layout.board.x+v.bounds.w,v.bounds.h+area.y-layout.board.y};
+    auto canPan=[&](Point p){return dialog==Dialog::None&&!clues&&panRegion.contains(p);};
     auto tap=[&](Point p){
       for(const auto& t:targets)if(t.first.contains(p)){
         if(t.second==backAction)close=flush();else tapped(t.second);
         return;
       }
       Cell c;
-      if(!clues&&v.hit(p,c)){
+      if(dialog==Dialog::None&&!clues&&v.hit(p,c)){
         const int index=LogigramGrid{saved.definition.width,saved.definition.height}.index(c);
         if(index>=0)tapped(index);
       }
@@ -133,7 +173,9 @@ void LogigramActivity::loop() {
         if(viewport.pan(area,side,motion.start,motion.last,motion.originX,motion.originY)){viewDirty=true;flush();}
       }else if(tappedScreen)tap({tx,ty});
       motion.reset();redraw=true;
-    }else if(back||backGesture){close=flush();redraw=true;}
+    }else if(back||backGesture){
+      if(dialog!=Dialog::None)dialog=Dialog::None;else close=flush();redraw=true;
+    }
     else if(tappedScreen){tap({tx,ty});motion.reset();redraw=true;}
     else if(motion.active&&held)motion.move({hx,hy});
   }
@@ -142,12 +184,17 @@ void LogigramActivity::loop() {
 void LogigramActivity::render(RenderLock&&) {
   renderer.clearScreen();targets.clear();
   const auto& d=saved.definition;const auto& g=d.logigram;const int n=d.width;
-  const int w=renderer.getScreenWidth(),h=renderer.getScreenHeight(),margin=10,bar=44,top=bar+margin,bottom=h-2*bar-margin;
-  auto control=[&](Rect r,const char* caption,int action,bool active=false){button(renderer,r,caption,active,true);targets.emplace_back(r,action);};
+  const int w=renderer.getScreenWidth(),h=renderer.getScreenHeight();
+  const auto layout=PuzzleLayout::make(w,h,true,puzzleEdgeMargin());
+  const int margin=PuzzleLayout::margin,top=layout.board.y,bottom=layout.status.y;
+  auto control=[&](Rect r,const char* caption,int action,bool active=false){
+    button(renderer,r,caption,active,enabled(action));targets.emplace_back(r,action);
+  };
   auto label=[&](Rect r,const std::string& value,bool center=true){text(renderer,r,value.c_str(),center,SMALL_FONT_ID);};
-  control({margin,margin,(w-2*margin)/3,bar},clues?"Grid":"Clues",gridAction);
-  control({w/3,margin,w/3,bar},"Check",checkAction);
-  control({2*w/3,margin,w/3-margin,bar},"Library",backAction);
+  label(layout.title,d.displayTitle().empty()?"Logic Grid":d.displayTitle());
+  control(layout.buttons[0].box,"Library",backAction);
+  control(layout.buttons[1].box,clues?"Grid":"Clues",gridAction);
+  control(layout.buttons[2].box,"Tools",toolsAction);
   if(clues) {
     std::vector<std::pair<std::string,int>> lines;
     auto wrap=[&](const std::string& value,int id){
@@ -162,16 +209,18 @@ void LogigramActivity::render(RenderLock&&) {
     for(const auto& cat:g.categories){std::string values=cat.label+": ";for(size_t i=0;i<cat.values.size();++i){if(i)values+=", ";values+=cat.values[i];}wrap(values,-1);}
     for(size_t i=0;i<g.hints.size();++i)wrap(std::to_string(i+1)+". "+g.hints[i],g.cells(n)+i);
     const int lineHeight=32,capacity=std::max(1,(bottom-top-10)/lineHeight),pages=std::max(1,(static_cast<int>(lines.size())+capacity-1)/capacity);
-    page=std::clamp(page,0,pages-1);
+    cluePages=pages;page=std::clamp(page,0,pages-1);
     for(int i=0;i<capacity&&page*capacity+i<static_cast<int>(lines.size());++i) {
       const auto& line=lines[page*capacity+i];Rect r={margin,top+8+i*lineHeight,w-2*margin,lineHeight};
       const bool checked=line.second>=0&&saved.marks[line.second]=='1';
       label(r,(checked?"[x] ":"")+line.first,false);
       if(line.second>=0)targets.emplace_back(r,line.second);
     }
-    control({margin,bottom,w/3-margin,bar},"Prev",prevAction);
-    label({w/3,bottom,w/3,bar},std::to_string(page+1)+" / "+std::to_string(pages));
-    control({2*w/3,bottom,w/3-margin,bar},"Next",nextAction);
+    control(layout.buttons[3].box,"Prev",prevAction);
+    control(layout.buttons[10].box,"Next",nextAction);
+    control(layout.buttons[8].box,"Undo",undoAction);
+    control(layout.buttons[9].box,"Redo",redoAction);
+    label(layout.status,std::to_string(page+1)+" / "+std::to_string(pages));
   } else {
     const LogigramGrid grid{n,d.height};
     const auto area=gridArea();
@@ -229,24 +278,49 @@ void LogigramActivity::render(RenderLock&&) {
         if(row%n==n-1)renderer.fillRect(region.x,region.y+cell-thick,cell,thick);
         if(error==index)renderer.drawRect(region.x,region.y,cell,cell,std::min(4,thick+1));
         const int inset=std::max(2,cell/4),x1=region.x+inset,y1=region.y+inset,x2=region.x+cell-inset-1,y2=region.y+cell-inset-1;
-        if(x2>=x1&&y2>=y1){
-          if(saved.marks[index]=='+'){
+        if(saved.marks[index]=='x'){
+          const int length=std::max(1,cell*55/100),weight=std::max(1,std::min(5,cell*7/100));
+          renderer.fillRect(region.x+(cell-length)/2,region.y+(cell-weight)/2,length,weight);
+        }else if(x2>=x1&&y2>=y1&&saved.marks[index]=='+'){
             renderer.drawLine(x1,(y1+y2)/2,(x1+x2)/2,y2,2,true);
             renderer.drawLine((x1+x2)/2,y2,x2,y1,2,true);
-          }else if(saved.marks[index]=='x'){
-            renderer.drawLine(x1,y1,x2,y2,2,true);renderer.drawLine(x1,y2,x2,y1,2,true);
-          }
         }
       }
     }
-    const char* names[]={"Cycle","Yes","No","Clear","Undo","Redo"};
-    const char modes[]={'c','+','x','.','u','r'};
-    for(int i=0;i<6;++i)control({margin+i*(w-2*margin)/6,bottom,(w-2*margin)/6,bar},names[i],cycleAction+i,mode==modes[i]);
-    const int span=(w-2*margin)/5;
-    control({margin,bottom+bar,span,bar},"-",minusAction);
-    control({margin+span,bottom+bar,span,bar},"Fit",fitAction);
-    control({margin+2*span,bottom+bar,span,bar},"+",plusAction);
-    label({margin+3*span,bottom+bar,2*span,bar},(saveFailed||viewDirty)?"Save failed":saved.completed?"Solved!":status.empty()?"Swipe to pan":status);
+    const char* names[]={"Yes","No","Clear","Cycle","Fit","Undo","-","+"};
+    const int actions[]={yesAction,noAction,clearAction,cycleAction,fitAction,undoAction,minusAction,plusAction};
+    const char modes[]={'+','x','.','c',' ',' ',' ',' '};
+    for(int i=0;i<8;++i)control(layout.buttons[3+i].box,names[i],actions[i],mode==modes[i]);
+    label(layout.status,(saveFailed||viewDirty)?"Save failed":saved.completed?"Solved!":status.empty()?"Swipe to pan":status);
+  }
+  // Match the native puzzle tools and game-settings dialogs, not the
+  // full-width edge-to-edge buttons of the first Logic Grid implementation.
+  if(dialog==Dialog::Tools){
+    targets.clear();
+    const auto m=ToolsLayout::make(w,h);
+    renderer.fillRect(m.box.x,m.box.y,m.box.w,m.box.h,false);
+    renderer.drawRect(m.box.x,m.box.y,m.box.w,m.box.h,2);
+    label({m.box.x+12,m.box.y+4,m.box.w-24,30},"Puzzle tools");
+    control(m.buttons[0].box,"Redo",redoAction);
+    control(m.buttons[1].box,"Check",checkAction);
+    control(m.buttons[2].box,clues?"Grid":"Clues",gridAction);
+    control(m.buttons[3].box,"Fit grid",fitAction);
+    control({m.buttons[4].box.x,m.buttons[4].box.y,m.box.w-24,m.buttons[4].box.h},"Refresh screen",refreshAction);
+    control(m.buttons.back().box,"Game settings",settingsAction);
+    control(m.close,"Close",dialogClose);
+  }else if(dialog==Dialog::Settings){
+    targets.clear();
+    const auto m=AssistLayout::make(w,h);
+    renderer.fillRect(m.box.x,m.box.y,m.box.w,m.box.h,false);
+    renderer.drawRect(m.box.x,m.box.y,m.box.w,m.box.h,2);
+    label({m.box.x+12,m.box.y+4,m.box.w-24,30},"Logic Grid settings");
+    const char* names[]={"Auto exclude alternatives","Auto confirm last possibility","Auto propagate known relations"};
+    const bool flags[]={assists.logigram.exclude,assists.logigram.last,assists.logigram.propagate};
+    for(int i=0;i<3;++i){
+      auto caption=std::string(names[i])+(flags[i]?" - On":" - Off");
+      control(m.toggles[i],caption.c_str(),excludeAction+i);
+    }
+    control(m.close,"Close",dialogClose);
   }
   renderer.displayBuffer(refresh.next(false)?HalDisplay::FULL_REFRESH:HalDisplay::FAST_REFRESH);
 }

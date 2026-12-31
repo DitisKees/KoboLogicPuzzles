@@ -977,6 +977,10 @@ function LogicPuzzles:gameSettings(game)
         toggle("fillAutoZeros", "Auto cross zeros")
         toggle("fillAutoMax", "Auto fill full neighborhoods")
         toggle("fillAutoMatched", "Auto cross matched clues")
+    elseif game == "logicgrid" then
+        for _, setting in ipairs(require("kobologicpuzzles/logigramboard").assistSettings) do
+            toggle(setting[1],setting[2])
+        end
     end
     dialog = ButtonDialog:new{
         title = Puzzle.gameNames[game] .. " settings",

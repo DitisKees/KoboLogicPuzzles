@@ -2170,6 +2170,15 @@ local function testGameUI()
         assert(not assert(Store.open(plugin.store.root)).settings[option[2]])
     end
     UI:close(UI:getTopmostVisibleWidget())
+    plugin:gameSettings("logicgrid")
+    for _, setting in ipairs(require("kobologicpuzzles/logigramboard").assistSettings) do
+        assert(not plugin.store.settings[setting[1]])
+        settingsButton(UI:getTopmostVisibleWidget(), setting[2]).callback()
+        assert(assert(Store.open(plugin.store.root)).settings[setting[1]])
+        settingsButton(UI:getTopmostVisibleWidget(), setting[2]).callback()
+        assert(not assert(Store.open(plugin.store.root)).settings[setting[1]])
+    end
+    UI:close(UI:getTopmostVisibleWidget())
 
     assert(plugin.store:download(smallPuzzle(1)))
     plugin:showGame(1)
@@ -5583,6 +5592,42 @@ do
     assert(b:set(5,"1") and b:history(true) and b:marks()=="....0")
 end
 
+-- Auto-fill conveniences must not use the publisher answer, overwrite
+-- manual entries, change clue flags, or split an assisted move into undo steps.
+do
+    local B=require("kobologicpuzzles/logigramboard")
+    local p={width=3,height=3,hints={"Fixture"}}
+    local b=B:new(p)
+    local blank=b:marks()
+    assert(b:set(1,"+",{logicgridAutoExclude=true}))
+    assert(b:marks():sub(1,9)=="+xxx..x.." and b:marks():sub(10)==blank:sub(10))
+    local assisted=b:marks()
+    assert(b:history(true) and b:marks()==blank)
+    assert(b:history(false) and b:marks()==assisted)
+    assert(b:set(2,".",{logicgridAutoExclude=true}) and b:marks():sub(2,2)==".")
+    b=B:new(p)
+    assert(b:set(1,"x",{logicgridAutoLast=true}))
+    assert(b:set(2,"x",{logicgridAutoLast=true}))
+    assert(b:marks():sub(1,9)=="xx+......")
+    b=B:new(p)
+    local marks="xx.xx...."..blank:sub(10)
+    assert(b:withAssists(marks,{logicgridAutoLast=true})==marks)
+    b=B:new(p)
+    local ac2=b:relationIndex(1,1,3,2)
+    local ac3=b:relationIndex(1,1,3,3)
+    local bc2=b:relationIndex(2,1,3,2)
+    local bc3=b:relationIndex(2,1,3,3)
+    assert(b:set(1,"+"))
+    assert(b:set(ac2,"x"))
+    assert(b:set(ac3,"+",{logicgridAutoPropagate=true}))
+    assert(b:marks():sub(bc2,bc2)=="x" and b:marks():sub(bc3,bc3)=="+" and b:marks():sub(2,2)==".")
+    b=B:new(p);assert(b:set(1,"+"));assert(b:set(ac3,"+"))
+    assert(b:set(bc3,"x",{logicgridAutoExclude=true,logicgridAutoLast=true,logicgridAutoPropagate=true}))
+    assert(b:marks():sub(ac3,ac3)=="+" and b:marks():sub(bc3,bc3)=="x")
+    local before=b:marks()
+    assert(b:set(b.total+1,"1",{logicgridAutoExclude=true,logicgridAutoLast=true,logicgridAutoPropagate=true}))
+    assert(b:marks()==before:sub(1,-2).."1")
+end
 -- Full triangular Logigram layout keeps the original pair-major storage.
 do
     local B=require("kobologicpuzzles/logigramboard")
@@ -5621,6 +5666,21 @@ do
     UI:show(game);UI:forceRePaint()
     local side=(p.height-1)*p.width
     assert(game.layout.columns==side and game.layout.rows==side)
+    assert(game.buttons.library.x==game.toolbar.pad and game.buttons.library.y==game.toolbar.pad)
+    assert(game.buttons.library.x<game.buttons.settings.x and game.buttons.settings.x<game.buttons.clues.x)
+    local function tapButton(action)
+        local r=assert(game.buttons[action])
+        game:onTap(nil,{pos={x=r.x+r.w/2,y=r.y+r.h/2}});UI:forceRePaint()
+    end
+    tapButton("settings")
+    local dialog=UI:getTopmostVisibleWidget()
+    assert(dialog.title=="Logic Grid settings")
+    dialog.buttons[1][1].callback()
+    assert(store.settings.logicgridAutoExclude)
+    UI:getTopmostVisibleWidget().buttons[1][1].callback()
+    assert(not store.settings.logicgridAutoExclude)
+    UI:getTopmostVisibleWidget().buttons[4][1].callback()
+    assert(UI:getTopmostVisibleWidget()==game)
     local function tap(row,col)
         local l=game.layout
         return game:onTap(nil,{pos={x=l.gridX+(col-game.column+.5)*l.cell,y=l.gridY+(row-game.row+.5)*l.cell}})
@@ -5630,7 +5690,10 @@ do
     local previous=board:marks()
     tap(side,side);assert(board:marks()==previous)
     UI:forceRePaint()
+    tapButton("no");tap(1,2);UI:forceRePaint()
+    assert(board:marks():sub(board:gridIndex(1,2),board:gridIndex(1,2))=="x")
     device.screen.bb:writePNG(home.."/logigram-fit.png")
+    tapButton("undo");tapButton("cycle");assert(board:marks()==previous)
     game:zoomBy(3);UI:forceRePaint()
     assert(game.layout.columns<side and game.layout.rows<side)
     game:pan(-10000,-10000);UI:forceRePaint()
@@ -5649,14 +5712,14 @@ do
     board:set(wrong,"+");game.dirty=true;assert(game:save())
     game:checkSolution();assert(game.error==wrong and game.row==1 and game.column==1)
     game:zoomBy(0,true);UI:forceRePaint()
-    game:onTap(nil,{pos={x=10,y=10}});UI:forceRePaint()
+    tapButton("clues")
     assert(game.clues)
     for _,target in ipairs(game.targets) do
         local r=target[1]
-        if r.y>44 and r.y<game.dimen.h-88 then target[2]();break end
+        if r.y>game.toolbar.top and r.y<game.toolbar.footer then target[2]();break end
     end
     assert(board:marks():sub(-1)=="1")
-    game:onTap(nil,{pos={x=10,y=10}});UI:forceRePaint()
+    tapButton("clues")
     assert(not game.clues and game.layout.columns==side and game.layout.rows==side)
     local rotation=device.screen:getRotationMode()
     device.screen:setRotationMode(device.screen.DEVICE_ROTATED_CLOCKWISE)

@@ -104,6 +104,7 @@ struct GridAssists {
   NonogramAssistMode nonogramAutoTrivial=NonogramAssistMode::Off;
   bool fillAutoZeros=false, fillAutoMax=false, fillAutoMatched=false;
   bool nonogramNumbers=false;
+  LogigramAssists logigram{};
 };
 struct LineClues {
   bool complete=false, impossible=false;
