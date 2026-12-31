@@ -8,6 +8,7 @@
 #include "../overlay/CellLoopActivity.h"
 #include "../overlay/RegionActivity.h"
 #include "../overlay/TriangleActivity.h"
+#include "../overlay/LogigramActivity.h"
 #include <cassert>
 #include <iostream>
 namespace {
@@ -79,6 +80,55 @@ static void testOtherActivities() {
   d.game="shakashaka";d.width=3;d.height=2;d.triangles={3,2,{-2,-2,1,-2,-2,1}};b.marks=d.triangles.blank();
   TriangleActivity triangle(renderer,input,b,3);activityRefresh(triangle,renderer,input);
 }
+static void testLogigramActivity() {
+  using namespace klp;
+  GfxRenderer renderer;MappedInputManager input;
+  SavedBoard saved;auto& d=saved.definition;d.game="logicgrid";d.width=4;d.height=5;
+  for(int a=0;a<d.height;++a)d.logigram.categories.push_back({"Category "+std::to_string(a),{"One","Two","Three","Four"}});
+  d.logigram.hints={"A sample clue"};d.solution="";
+  for(int a=0;a<10;++a)d.solution+="+xxxx+xxxx+xxxx+";
+  assert(d.valid());saved.marks=d.logigram.blank(d.width);
+  LogigramActivity activity(renderer,input,saved,3);activity.onEnter();
+  LogigramGrid grid{d.width,d.height};
+  const auto area=LogigramLayout::area(552,768);
+  LogigramViewport expected;
+  auto paint=[&](){activity.render(RenderLock(activity));};
+  auto tap=[&](Point p){input={true,true,false,false,false,false,p.x,p.y,p.x,p.y};activity.loop();
+    input={false,false,true,true,true,false,p.x,p.y,p.x,p.y};activity.loop();paint();};
+  auto drag=[&](Point p,Point q){
+    input={true,true,false,false,false,false,p.x,p.y,p.x,p.y};activity.loop();
+    // Deliberately report the release as a tap as well.
+    input={false,false,true,true,true,false,p.x,p.y,q.x,q.y};activity.loop();paint();
+  };
+  paint();
+  const int before=saves;
+  auto v=expected.view(area,grid.side());
+  tap(v.cellRect({0,0}).center());assert(saves==before+1&&persisted[grid.index({0,0})]=='+');
+  tap(v.cellRect({grid.side()-1,grid.side()-1}).center());assert(saves==before+1);
+  const int bottom=768-2*44-10,span=(552-20)/5;
+  const Point plus={10+2*span+span/2,bottom+44+22};
+  const Point fit={10+span+span/2,bottom+44+22};
+  tap(plus);expected.zoomBy(area,grid.side(),1);
+  v=expected.view(area,grid.side());
+  const auto start=v.cellRect({v.firstX+1,v.firstY+1}).center();
+  const Point end={start.x-v.cell*2,start.y-v.cell*2};
+  drag(start,end);expected.pan(area,grid.side(),start,end,v.firstX,v.firstY);
+  assert(saves==before+1);
+  v=expected.view(area,grid.side());
+  bool marked=false;
+  for(int y=v.firstY;y<v.firstY+v.rows&&!marked;++y)for(int x=v.firstX;x<v.firstX+v.columns&&!marked;++x)
+    if(grid.index({x,y})>0&&grid.index({x,y})!=grid.index({0,0})){
+      tap(v.cellRect({x,y}).center());assert(saves==before+2&&persisted[grid.index({x,y})]=='+');marked=true;
+    }
+  assert(marked);tap(fit);expected.zoomBy(area,grid.side(),0,true);
+  tap({90,32}); // clues
+  tap({30,54+8+5*32+16}); // first clue, after five category lists
+  assert(persisted.back()=='1'&&saves==before+3);
+  tap({90,32}); // return to same full grid
+  v=expected.view(area,grid.side());
+  tap(v.cellRect({0,0}).center());assert(persisted[grid.index({0,0})]=='x');
+  activity.onExit();
+}
 int main(){
   using namespace klp;
   SavedBoard saved;
@@ -137,5 +187,6 @@ int main(){
   tap(ToolsLayout::make(552,768).buttons.back().box.center());paint(HalDisplay::FULL_REFRESH);
   assert(saves==7);
   testOtherActivities();
+  testLogigramActivity();
   std::cout<<"Hashi gestures and refresh controls for every puzzle activity passed\n";
 }

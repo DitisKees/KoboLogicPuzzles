@@ -51,6 +51,24 @@ function B:new(p,marks)
     for a=1,p.height-1 do for b=a+1,p.height do o.pairs[#o.pairs+1]={a,b} end end
     return o
 end
+-- Triangular presentation, without changing the publisher's pair-major marks.
+-- Rows are categories 1..k-1, columns are categories k..2.
+function B:gridIndex(row,column)
+    local n,k=self.puzzle.width,self.puzzle.height
+    local side=(k-1)*n
+    if row<1 or column<1 or row>side or column>side then return nil end
+    local a,b=math.floor((row-1)/n)+1,k-math.floor((column-1)/n)
+    if a>=b then return nil end
+    local pair=(a-1)*(2*k-a)/2+b-a-1
+    return pair*n*n+(row-1)%n*n+(column-1)%n+1
+end
+function B:gridPosition(index)
+    local n,k=self.puzzle.width,self.puzzle.height
+    local pair=self.pairs[math.floor((index-1)/(n*n))+1]
+    if not pair or index<1 or index>self.total then return nil end
+    return (pair[1]-1)*n+math.floor((index-1)%(n*n)/n)+1,
+        (k-pair[2])*n+(index-1)%n+1
+end
 function B:marks() return self.state end
 function B:isComplete() return B.validMarks(self.puzzle,self.state,true) end
 function B:set(i,v)

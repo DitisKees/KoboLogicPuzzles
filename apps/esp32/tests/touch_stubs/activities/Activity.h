@@ -1,6 +1,7 @@
 #pragma once
 #include "../../../overlay/EdgeGestures.h"
 #include <cstdint>
+#include <array>
 #include <string>
 namespace EpdFontFamily {enum Style{REGULAR,BOLD};}
 namespace Color {enum Value{LightGray,DarkGray};}
@@ -14,6 +15,10 @@ class GfxRenderer {
   bool getCodepointMetrics(int,int,EpdFontFamily::Style,int32_t& a,int& top)const{a=96;top=10;return true;}
   int drawScaledCodepoint(int,int,EpdFontFamily::Style,int,int,int,int=4)const{return 6;}
   template<class... A>void drawText(A...)const{}
+  template<class... A>void drawTextRotated90CW(A...)const{}
+  std::string truncatedText(int,const char* s,int w)const{return std::string(s).substr(0,w>0?static_cast<size_t>(w/6):0);}
+  std::array<int,4> getClipRect()const{return {0,0,getScreenWidth(),getScreenHeight()};}
+  void setClipRect(int,int,int,int)const{}
   template<class... A>void drawPixel(A...)const{}
   template<class... A>void drawLine(A...)const{}
   template<class... A>void drawRect(A...)const{}

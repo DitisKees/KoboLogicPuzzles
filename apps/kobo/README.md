@@ -139,6 +139,17 @@ The home server can import both games from Puzzle Team. Download a board from th
 
 Both games support zoom, pan, overview, undo, redo, checkpoints, and offline **Check**. The app saves the marks and view as you play.
 
+## Play Logic Grid (Logigram)
+
+Open **Deduction → Logic Grid**. The traditional triangular grid shows all
+category pairs with fixed row and rotated column labels. Use **Cycle**, **Yes**,
+**No**, or **Clear** to mark cells. Swipe or drag to pan, use **−** / **+** or
+pinch/spread to zoom, and **Fit** to see the entire grid. On LCD/OLED the grid
+follows the drag when the color LCD profile is active. Tap a label to read its
+full text. **Clues** opens the separate checklist; return to **Grid** without
+losing the viewport. **Check** highlights and reveals an incorrect mark, and
+undo/redo, marks, clue checkmarks and the viewport work offline.
+
 ## Backup and offline puzzles
 
 Set **Settings → Autosave interval** to choose how often changed marks and views save locally in every game. The default is 2 minutes. Returning to the library also saves pending changes. On a device with a frontlight, tap the lightbulb next to **Library** to open KOReader’s frontlight controls.

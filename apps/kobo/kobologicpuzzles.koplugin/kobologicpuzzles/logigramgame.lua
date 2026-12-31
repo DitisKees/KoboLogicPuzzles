@@ -6,9 +6,11 @@ local UIManager=require("ui/uimanager")
 local Font=require("ui/font")
 local RenderText=require("ui/rendertext")
 local BB=require("ffi/blitbuffer")
+local Drawing=require("kobologicpuzzles/drawing")
+local Display=require("kobologicpuzzles/displayprofile")
+local Refresh=require("kobologicpuzzles/refreshpolicy")
 local Game=require("kobologicpuzzles/game")
 local InfoMessage=require("ui/widget/infomessage")
-local ButtonDialog=require("ui/widget/buttondialog")
 local G=InputContainer:extend{modal=true,covers_fullscreen=true,disable_double_tap=true}
 local function rect(x,y,w,h) return Geom:new{x=math.floor(x),y=math.floor(y),w=math.floor(w),h=math.floor(h)} end
 local function hit(r,x,y) return x>=r.x and y>=r.y and x<r.x+r.w and y<r.y+r.h end
@@ -26,16 +28,77 @@ local function wrap(str,face,width)
     end
     return lines
 end
+local zoomFactors={100,150,225,330,500,700}
+local function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end
 function G:init()
-    self.pair=math.max(1,math.min(#self.board.pairs,tonumber(self.record.row) or 1))
-    self.row=self.pair;self.column=1;self.zoom=0;self.cluePage=1;self.mode="cycle"
+    self.zoom=clamp(math.floor(tonumber(self.record.zoom) or 0),0,#zoomFactors-1)
+    self.row=math.max(1,math.floor(tonumber(self.record.row) or 1))
+    self.column=math.max(1,math.floor(tonumber(self.record.column) or 1))
+    self.cluePage=1;self.mode="cycle"
     self.key_events={Close={{"Back"},{"Esc"}}}
     self:resize()
 end
 function G:resize()
     self.dimen=rect(0,0,Device.screen:getWidth(),Device.screen:getHeight())
-    self.ges_events={Tap={GestureRange:new{ges="tap",range=self.dimen}},Swipe={GestureRange:new{ges="swipe",range=self.dimen}}}
+    self.ges_events={}
+    for event,gesture in pairs({Tap="tap",Swipe="swipe",Pan="pan",PanRelease="pan_release",Pinch="pinch",Spread="spread"}) do
+        self.ges_events[event]={GestureRange:new{ges=gesture,range=self.dimen}}
+    end
     self.face=Font:getFace("cfont",18);self.small=Font:getFace("cfont",14)
+    local font=Font:getFace("cfont",16)
+    local size=RenderText:sizeUtf8Text(0,false,self.small,"Ag",true)
+    self.groupHeight=math.max(24,size.y_top+size.y_bottom+8)
+    local longest=0
+    for _,cat in ipairs(self.board.puzzle.categories) do for _,value in ipairs(cat.values) do
+        longest=math.max(longest,RenderText:sizeUtf8Text(0,false,font,value,true).x)
+    end end
+    local w,h=self.dimen.w,self.dimen.h
+    self.labelWidth=math.max(50,math.min(math.floor(w*.32)-self.groupHeight,longest+12))
+    self.headerHeight=math.min(math.floor(h*.24),math.max(self.groupHeight+50,self.groupHeight+longest+12))
+    self:layoutGrid()
+end
+function G:layoutGrid()
+    local w,h=self.dimen.w,self.dimen.h
+    local side=(self.board.puzzle.height-1)*self.board.puzzle.width
+    local left=self.groupHeight+self.labelWidth+6
+    local header=self.headerHeight
+    local top=44+header
+    local aw,ah=math.max(1,w-left-8),math.max(1,h-top-88-8)
+    local fit=math.max(1,math.min(100,math.floor(math.min(aw,ah)/side)))
+    local cell=math.max(1,math.min(aw,ah,math.floor(fit*zoomFactors[self.zoom+1]/100)))
+    local cols,rows=math.min(side,math.floor(aw/cell)),math.min(side,math.floor(ah/cell))
+    self.column=clamp(self.column,1,side-cols+1)
+    self.row=clamp(self.row,1,side-rows+1)
+    self.layout={gridX=left,gridY=top,cell=cell,columns=cols,rows=rows,side=side,header=header}
+    return self.layout
+end
+function G:zoomBy(delta,fit)
+    local l=self:layoutGrid()
+    local r,c=self.row+math.floor(l.rows/2),self.column+math.floor(l.columns/2)
+    if self.zoom==0 then r,c=self.row,self.column end
+    if self.focus then
+        local fr,fc=self.board:gridPosition(self.focus)
+        if fr and fr>=self.row and fr<self.row+l.rows and fc>=self.column and fc<self.column+l.columns then
+            r,c=fr,fc
+        end
+    end
+    self.zoom=fit and 0 or clamp(self.zoom+delta,0,#zoomFactors-1)
+    self:layoutGrid()
+    self.row=fit and 1 or r-math.floor(self.layout.rows/2)
+    self.column=fit and 1 or c-math.floor(self.layout.columns/2)
+    self:layoutGrid();self:save();self:refresh()
+end
+function G:pan(dx,dy,originRow,originColumn,preview)
+    local l=self:layoutGrid()
+    local oldRow,oldColumn=self.row,self.column
+    local function step(v)
+        return v<0 and -math.floor(-v/l.cell+.5) or math.floor(v/l.cell+.5)
+    end
+    self.focus=nil
+    self.column=(originColumn or self.column)-step(dx);self.row=(originRow or self.row)-step(dy)
+    self:layoutGrid()
+    if not preview then self:save() end
+    if oldRow~=self.row or oldColumn~=self.column then self:refresh() end
 end
 function G:draw(bb,value,r,face,leading,color)
     Game.paintText(bb,value,face or self.face,r,color or BB.COLOR_BLACK,leading,false)
@@ -48,15 +111,14 @@ function G:button(bb,label,r,fn,active)
 end
 function G:refresh() UIManager:setDirty(self,"ui") end
 function G:save()
-    self.row=self.pair
     local ok=self.store:saveGame(self.board,self,self.dirty==true)
     if ok then self.dirty=false end
     return ok
 end
 function G:flushForBattery() return self:save() end
-function G:onSuspend() self:save() end
-function G:onResume() self:resize();self:refresh() end
-function G:onSetDimensions() self:resize();self:refresh() end
+function G:onSuspend() self.motion=nil;self:save() end
+function G:onResume() self.motion=nil;self:resize();self:refresh() end
+function G:onSetDimensions() self.motion=nil;self:resize();self:refresh() end
 function G:onClose()
     if self:save() then UIManager:close(self,"full");self.onExit() else UIManager:show(InfoMessage:new{text="Could not save progress."}) end
     return true
@@ -68,34 +130,16 @@ function G:change(fn)
         if not was and self.board:isComplete() then UIManager:show(InfoMessage:new{text="Puzzle solved",timeout=2}) end
     end
 end
-function G:choosePair()
-    local cats=self.board.puzzle.categories
-    local buttons,dialog={},nil
-    for a=1,#cats-1 do
-        local first=a
-        buttons[#buttons+1]={{text=cats[a].label,callback=function()
-            UIManager:close(dialog)
-            local secondButtons,second={},nil
-            for i,pair in ipairs(self.board.pairs) do
-                if pair[1]==first then
-                    local index=i
-                    secondButtons[#secondButtons+1]={{text=cats[pair[2]].label,callback=function()
-                        self.pair=index;self:save();UIManager:close(second);self:refresh()
-                    end}}
-                end
-            end
-            second=ButtonDialog:new{title=cats[first].label.." / …",buttons=secondButtons};UIManager:show(second)
-        end}}
-    end
-    dialog=ButtonDialog:new{title="Choose first category",buttons=buttons};UIManager:show(dialog)
-end
 function G:checkSolution()
+    self.error=nil
     local s,m=self.board.solution,self.board.state
     for i=1,self.board.total do
         local c=m:sub(i,i)
         if c~="." and c~=s:sub(i,i) then
-            self.pair=math.floor((i-1)/self.board.puzzle.width^2)+1
-            self.error=i;self.clues=false;self:refresh();return
+            local r,c=self.board:gridPosition(i)
+            local l=self:layoutGrid()
+            self.row=r-math.floor(l.rows/2);self.column=c-math.floor(l.columns/2)
+            self.error=i;self.focus=i;self.clues=false;self:layoutGrid();self:save();self:refresh();return
         end
     end
     UIManager:show(InfoMessage:new{text=self.board:isComplete() and "Puzzle solved" or "No incorrect marks so far."})
@@ -136,27 +180,101 @@ function G:paintTo(bb,x,y)
         self:button(bb,"Next",rect(x+2*w/3,y+bottom,w/3,44),function() self.cluePage=math.min(pages,self.cluePage+1);self:refresh() end)
         return
     end
-    local pair=self.board.pairs[self.pair];local a,b=p.categories[pair[1]],p.categories[pair[2]]
-    self:button(bb,a.label.." / "..b.label.." ("..self.pair.."/"..#self.board.pairs..")",rect(x,y+top,w,44),function() self:choosePair() end)
-    local legendH=math.min(28,math.floor((bottom-top-44)/(2*n+2)))
-    local yy=y+top+48
-    for i,value in ipairs(b.values) do self:draw(bb,i..": "..value,rect(x+8,yy+(i-1)*legendH,w-16,legendH),self.small,true) end
-    yy=yy+n*legendH+4
-    local labelW=math.floor(w*0.36)
-    local cell=math.floor(math.min((w-labelW-12)/n,(y+bottom-yy-32)/(n+1)))
-    for c=1,n do self:draw(bb,tostring(c),rect(x+labelW+(c-1)*cell,yy,cell,cell),self.small) end
-    for r=1,n do
-        self:draw(bb,a.values[r],rect(x+4,yy+r*cell,labelW-8,cell),self.small,true)
-        for c=1,n do
-            local index=(self.pair-1)*n*n+(r-1)*n+c
-            local mark=self.board.state:sub(index,index)
-            local region=rect(x+labelW+(c-1)*cell,yy+r*cell,cell,cell)
-            self:button(bb,mark=="." and "" or mark=="+" and "✓" or "×",region,function()
-                self:change(function()
-                    local mode=self.mode
-                    return self.board:set(index,mode=="cycle" and ({["."]="+",["+"]="x",x="."})[self.board.state:sub(index,index)] or mode)
-                end)
-            end,self.error==index)
+    local l=self:layoutGrid()
+    local gx,gy,cell=x+l.gridX,y+l.gridY,l.cell
+    local function fitFace(sample,available,maxSize)
+        for size=maxSize,4,-1 do
+            local face=Font:getFace("cfont",size)
+            local metrics=RenderText:sizeUtf8Text(0,false,face,sample,true)
+            if metrics.y_top+metrics.y_bottom<=available and (sample=="Ag" or metrics.x<=available) then
+                return face
+            end
+        end
+    end
+    local valueFace=fitFace("Ag",cell-3,16)
+    local markFace=fitFace("✓",math.floor(cell*.64),32)
+    local function showLabel(r,cat,value)
+        self.targets[#self.targets+1]={r,function()
+            UIManager:show(InfoMessage:new{text=cat.label..": "..value})
+        end}
+    end
+    -- Fixed, readable row and column headers travel with the visible cells.
+    -- Rotated column labels are rendered into one small reusable strip.
+    local groupH=self.groupHeight
+    local strip=BB.new(l.header-groupH,cell,BB.TYPE_BB8)
+    for c=0,l.columns-1 do
+        local col=self.column+c
+        local cat=p.categories[p.height-math.floor((col-1)/n)]
+        local value=cat.values[(col-1)%n+1]
+        local cx=gx+c*cell
+        local header=rect(cx,y+top+groupH,cell,l.header-groupH)
+        if valueFace then
+            strip:fill(BB.COLOR_WHITE)
+            self:draw(strip,value,rect(2,0,l.header-groupH-4,cell),valueFace)
+            local rotated=strip:rotatedCopy(90)
+            bb:blitFrom(rotated,header.x,header.y)
+            rotated:free()
+        end
+        bb:paintBorder(header.x,header.y,header.w,header.h,1,BB.COLOR_BLACK)
+        showLabel(header,cat,value)
+        if c==0 or (col-1)%n==0 then
+            local span=math.min(l.columns-c,n-(col-1)%n)*cell
+            local group=rect(cx,y+top,span,groupH)
+            self:draw(bb,cat.label,group,self.small)
+            self.targets[#self.targets+1]={group,function()
+                UIManager:show(InfoMessage:new{text=cat.label..": "..table.concat(cat.values,", ")})
+            end}
+        end
+    end
+    strip:free()
+    for r=0,l.rows-1 do
+        local row=self.row+r
+        local cat=p.categories[math.floor((row-1)/n)+1]
+        local value=cat.values[(row-1)%n+1]
+        local ry=gy+r*cell
+        local label=rect(x+groupH+3,ry,self.labelWidth,cell)
+        if valueFace then self:draw(bb,value,label,valueFace) end
+        bb:paintBorder(label.x,label.y,label.w,label.h,1,BB.COLOR_BLACK)
+        showLabel(label,cat,value)
+        if r==0 or (row-1)%n==0 then
+            local span=math.min(l.rows-r,n-(row-1)%n)*cell
+            local group=rect(x+3,ry,groupH,span)
+            local category=BB.new(span,groupH,BB.TYPE_BB8)
+            category:fill(BB.COLOR_WHITE)
+            self:draw(category,cat.label,rect(2,0,math.max(1,span-4),groupH),self.small)
+            local rotated=category:rotatedCopy(90)
+            bb:blitFrom(rotated,group.x,group.y);rotated:free();category:free()
+            bb:paintBorder(group.x,group.y,group.w,group.h,1,BB.COLOR_BLACK)
+            self.targets[#self.targets+1]={group,function()
+                UIManager:show(InfoMessage:new{text=cat.label..": "..table.concat(cat.values,", ")})
+            end}
+        end
+        for c=0,l.columns-1 do
+            local col=self.column+c
+            local index=self.board:gridIndex(row,col)
+            if index then
+                local mark=self.board.state:sub(index,index)
+                local region=rect(gx+c*cell,ry,cell,cell)
+                bb:paintBorder(region.x,region.y,cell,cell,1,BB.COLOR_BLACK)
+                local heavy=math.min(3,math.max(1,math.floor(cell/4)))
+                if (col-1)%n==0 then bb:paintRect(region.x,region.y,heavy,cell,BB.COLOR_BLACK) end
+                if (row-1)%n==0 then bb:paintRect(region.x,region.y,cell,heavy,BB.COLOR_BLACK) end
+                if col%n==0 then bb:paintRect(region.x+cell-heavy,region.y,heavy,cell,BB.COLOR_BLACK) end
+                if row%n==0 then bb:paintRect(region.x,region.y+cell-heavy,cell,heavy,BB.COLOR_BLACK) end
+                if mark~="." then
+                    if markFace then self:draw(bb,mark=="+" and "✓" or "×",region,markFace)
+                    else
+                        local inset=math.max(1,math.floor(cell/4))
+                        local extent=math.max(0,cell-2*inset-1)
+                        for i=0,extent do
+                            local mx,my=region.x+inset+i,region.y+inset
+                            if mark=="x" then bb:paintRect(mx,my+i,1,1,BB.COLOR_BLACK) end
+                            bb:paintRect(mx,my+extent-i,1,1,BB.COLOR_BLACK)
+                        end
+                    end
+                end
+                if self.error==index then Drawing.errorFrame(bb,region.x,region.y,cell,cell,BB.COLOR_BLACK) end
+            end
         end
     end
     local modes={{"Cycle","cycle"},{"Yes","+"},{"No","x"},{"Clear","."},{"Undo","undo"},{"Redo","redo"}}
@@ -166,18 +284,70 @@ function G:paintTo(bb,x,y)
             else self.mode=mode;self:refresh() end
         end,self.mode==mode)
     end
-    self:button(bb,"Prev pair",rect(x,y+bottom+44,w/3,44),function() self.pair=math.max(1,self.pair-1);self:save();self:refresh() end)
-    self:draw(bb,self.board:isComplete() and "Solved!" or "Tap to mark",rect(x+w/3,y+bottom+44,w/3,44))
-    self:button(bb,"Next pair",rect(x+2*w/3,y+bottom+44,w/3,44),function() self.pair=math.min(#self.board.pairs,self.pair+1);self:save();self:refresh() end)
+    self:button(bb,"−",rect(x,y+bottom+44,w/5,44),function() self:zoomBy(-1) end)
+    self:button(bb,"Fit",rect(x+w/5,y+bottom+44,w/5,44),function() self:zoomBy(0,true) end)
+    self:button(bb,"+",rect(x+2*w/5,y+bottom+44,w/5,44),function() self:zoomBy(1) end)
+    self:draw(bb,self.board:isComplete() and "Solved!" or "Swipe to pan",rect(x+3*w/5,y+bottom+44,2*w/5,44))
 end
 function G:onTap(_,gesture)
-    for _,t in ipairs(self.targets or {}) do if hit(t[1],gesture.pos.x,gesture.pos.y) then t[2]();return true end end
+    local x,y=gesture.pos.x,gesture.pos.y
+    for _,t in ipairs(self.targets or {}) do if hit(t[1],x,y) then t[2]();return true end end
+    if not self.clues then
+        local l=self.layout
+        local r,c=math.floor((y-l.gridY)/l.cell),math.floor((x-l.gridX)/l.cell)
+        if r>=0 and r<l.rows and c>=0 and c<l.columns then
+            local index=self.board:gridIndex(self.row+r,self.column+c)
+            if index then
+                self.focus=index
+                self:change(function()
+                    local mode=self.mode
+                    return self.board:set(index,mode=="cycle" and ({["."]="+",["+"]="x",x="."})[self.board.state:sub(index,index)] or mode)
+                end)
+            end
+        end
+    end
+    return true
+end
+function G:onPan(_,gesture)
+    if not self.clues and not self.motion then
+        local start=gesture.start_pos or (gesture.relative and {x=gesture.pos.x-gesture.relative.x,y=gesture.pos.y-gesture.relative.y})
+        if start and start.y>=44 and start.y<self.dimen.h-88 then
+            self.motion={x=start.x,y=start.y,row=self.row,column=self.column,
+                live=Refresh.livePan(Display.resolve(self.store.settings.displayProfile))}
+        end
+    end
+    local motion=self.motion
+    if motion and motion.live then
+        self:pan(gesture.pos.x-motion.x,gesture.pos.y-motion.y,motion.row,motion.column,true)
+    end
+    return true
+end
+function G:onPanRelease(_,gesture)
+    if self.motion then
+        local start=self.motion;self.motion=nil
+        self:pan(gesture.pos.x-start.x,gesture.pos.y-start.y,start.row,start.column)
+    end
     return true
 end
 function G:onSwipe(_,gesture)
-    local delta=gesture.direction=="west" and 1 or gesture.direction=="east" and -1 or 0
-    if self.clues then self.cluePage=math.max(1,self.cluePage+delta)
-    else self.pair=math.max(1,math.min(#self.board.pairs,self.pair+delta));self:save() end
-    self:refresh();return true
+    local motion=self.motion;self.motion=nil
+    local dirs={west={-1,0},east={1,0},north={0,-1},south={0,1},
+        northwest={-1,-1},northeast={1,-1},southwest={-1,1},southeast={1,1}}
+    local d=dirs[gesture.direction]
+    if not d then return true end
+    if self.clues then
+        local delta=(d[1]<0 or d[2]<0) and 1 or -1
+        self.cluePage=math.max(1,self.cluePage+delta);self:refresh()
+    else
+        local start,last=motion or gesture.pos,gesture.end_pos
+        if start and last then self:pan(last.x-start.x,last.y-start.y,motion and motion.row,motion and motion.column)
+        else
+            local distance=gesture.distance or self.layout.cell*3
+            self:pan(d[1]*distance,d[2]*distance,motion and motion.row,motion and motion.column)
+        end
+    end
+    return true
 end
+function G:onPinch() self.motion=nil;if not self.clues then self:zoomBy(-1) end;return true end
+function G:onSpread() self.motion=nil;if not self.clues then self:zoomBy(1) end;return true end
 return G

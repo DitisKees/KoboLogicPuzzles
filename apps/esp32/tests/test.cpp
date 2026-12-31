@@ -14,6 +14,7 @@
 #include "../overlay/EdgeGestures.h"
 #include "../overlay/LoopView.h"
 #include "../overlay/GalaxiesView.h"
+#include "../overlay/LogigramView.h"
 
 void testHashiSwipeAndFtpPaths() {
   using namespace klp;
@@ -1356,6 +1357,41 @@ void testEdgeGestures() {
   }
 }
 void testLogigram() {
+  using namespace klp;
+  for(int n=2;n<=8;++n)for(int k=2;k<=8;++k){
+    const LogigramGrid grid{n,k};
+    const int total=k*(k-1)/2*n*n;
+    std::vector<bool> seen(total,false);
+    int count=0;
+    for(int r=0;r<grid.side();++r)for(int c=0;c<grid.side();++c){
+      int index=grid.index({c,r});
+      if(r/n>=k-1-c/n){assert(index<0);continue;}
+      assert(index>=0&&index<total&&!seen[index]);seen[index]=true;++count;
+      const auto original=grid.position(index);
+      assert(original.x==c&&original.y==r);
+    }
+    assert(count==total&&grid.index({-1,0})<0&&grid.index({grid.side(),0})<0);
+    int pair=0;
+    for(int a=0;a<k-1;++a)for(int b=a+1;b<k;++b,++pair)
+      for(int r=0;r<n;++r)for(int c=0;c<n;++c)
+        assert(grid.index({(k-1-b)*n+c,a*n+r})==pair*n*n+r*n+c);
+    for(auto screen:{Point{552,768},Point{768,552}}){
+      const auto area=LogigramLayout::area(screen.x,screen.y,26);
+      LogigramViewport v;
+      const auto fit=v.view(area,grid.side());
+      assert(fit.columns==grid.side()&&fit.rows==grid.side()&&fit.firstX==0&&fit.firstY==0);
+      v.zoomBy(area,grid.side(),5);
+      const auto zoom=v.view(area,grid.side());
+      assert(zoom.cell>=fit.cell&&zoom.bounds.x+zoom.bounds.w<=area.x+area.w&&zoom.bounds.y+zoom.bounds.h<=area.y+area.h);
+      const auto dest=grid.position(total-1);
+      v.reveal(area,grid.side(),dest);assert(v.view(area,grid.side()).contains(dest));
+      v.pan(area,grid.side(),{100,100},{10000,10000},v.firstX,v.firstY);
+      assert(v.firstX==0&&v.firstY==0);
+      v.zoomBy(area,grid.side(),0,true);
+      assert(v.zoom==0&&v.firstX==0&&v.firstY==0);
+    }
+  }
+
   klp::FillDefinition d;d.game="logicgrid";d.width=2;d.height=2;
   d.logigram.categories={{"Person",{"A","B"}},{"Pet",{"Cat","Dog"}}};
   d.logigram.hints={"A has dog."};d.solution="x++x";

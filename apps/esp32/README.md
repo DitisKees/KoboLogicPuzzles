@@ -408,6 +408,14 @@ without consulting the optional answer. Tools provides Check, Checkpoint,
 Restart, Redo and Fit; Overview, Pan and zoom use the same layout as the
 other grid games. The server's native `.x1234` cell encoding is preserved.
 
+**Logic Grid (Logigram):** All category pairs are displayed in a traditional
+triangular grid with sticky row and rotated column labels. Swipe or drag to
+pan; tap cells in Cycle, Yes, No or Clear mode. Use − / + to zoom and Fit
+to return to the whole puzzle. Clues opens the paged checklist and Grid
+returns to the same viewport. Check reveals an incorrect mark. Marks, clue
+checkmarks and the view are saved locally; the existing synced progress
+format remains unchanged.
+
 ### Monochrome parity and UI consistency (phase 14)
 
 Besides direct game selection, Continue and title language selection:
