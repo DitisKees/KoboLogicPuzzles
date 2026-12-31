@@ -125,3 +125,35 @@ dotnet run --project apps/server -- personal-collections --source mindgames --ga
 ```
 
 The PZL reader uses the main stored puzzle table (not the test table) without executing publisher code. Mindgames uses the non-overlapping small square editions; its given-count header and published solution are checked. Imports are bounded by the same exact proof budget and skip ambiguous or invalid boards.
+
+### Logic Grid (Logigram)
+
+Logic Grid imports require a complete publisher-supplied answer. They do not use
+the generator or solvability backfill. The source solution is converted into
+pairwise matches, checked for a complete one-to-one mapping, and downloaded for
+offline checking. This structural validation is not a proof that the clues
+have a unique logical solution.
+
+Automatic feeds: Logiquiz (NL), LogicPuzzle.io (logic-grid and Zebra daily/archive),
+Logic Dogs (daily/archive), Multi-ZebraLogic (EN/NL houses, 2x3 and 4x5, train/val/test),
+and MysteryZebra. The PDF-only ThePuzzleLabs and Puzzle Baron are not enabled:
+their answer formats need separate verified extraction.
+
+The worker makes at most one concurrent request per publisher host, with a
+persisted minimum interval of 60 seconds by default (minimum configurable 30).
+HTTP 429, 503 and 403 pause the publisher for at least that interval and honor
+Retry-After; other failures use a six-hour retry. Disable sources using the
+normal `CatalogRefresh__Sources__logiquiz`, `logicpuzzle-io`, `logicdogs`,
+`multi-zebra-logic`, or `mysteryzebra` configuration keys. Set
+`LogicGridCollections__RequestIntervalSeconds` higher for a more conservative rate.
+Daily and archive feeds are checkpointed independently; datasets are fetched in
+pages of at most 50. Source titles and clues stay in their original language.
+
+The content ID includes normalized story, clues, language, category values and
+the supplied answer, independent of title, clue order, publisher and category
+display order. Exact matches merge attributions without replacing the original
+layout or progress. Translations, paraphrases and differing clues are deliberately
+not automatically merged.
+
+Width means values per category; height means category count. The Logic Grid
+variant filter is the original clue language (en or nl).

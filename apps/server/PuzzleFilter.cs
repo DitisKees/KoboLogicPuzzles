@@ -32,6 +32,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
     internal string[]? GalaxiesDifficulties { get; init; }
     internal string[]? GalaxiesSolvabilities { get; init; }
     internal bool? GalaxiesPicture { get; init; }
+    internal string[]? LogigramLanguages { get; init; }
     internal string[]? NurikabeDifficulties { get; init; }
     internal string[]? NurikabeSolvabilities { get; init; }
     internal string[]? PlacementDifficulties { get; init; }
@@ -66,7 +67,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         if (!TryParseGame(game, out var kind))
             return null;
         if (kind != PuzzleGame.Slitherlink && (tiling is not null || tilingFilter is not null) ||
-            kind != PuzzleGame.Galaxies && (variant is not null || variantFilter is not null) ||
+            kind is not (PuzzleGame.Galaxies or PuzzleGame.Logicgrid) && (variant is not null || variantFilter is not null) ||
             !TryChoices(source, sourceFilter, value => ValidSource(kind, value), out var sources))
             return null;
         if (kind == PuzzleGame.FillAPix)
@@ -80,6 +81,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         }
         var dimensions = kind switch
         {
+            PuzzleGame.Logicgrid => Enumerable.Range(2, 7).ToArray(),
             PuzzleGame.Nurikabe => Dimensions[..50],
             PuzzleGame.Tents or PuzzleGame.Battleships => Dimensions[..PlacementBoard.MaxDimension],
             PuzzleGame.LinkAPix => Enumerable.Range(1, LinkAPixBoard.MaxDimension).ToArray(),
@@ -94,7 +96,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
 
         if (sizeFilter is not null)
         {
-            if (kind is not (PuzzleGame.Hashi or PuzzleGame.Slitherlink or PuzzleGame.Nurikabe or PuzzleGame.Galaxies or PuzzleGame.Tents or PuzzleGame.Battleships or PuzzleGame.LinkAPix or PuzzleGame.Shikaku or PuzzleGame.Shakashaka or PuzzleGame.Akari or PuzzleGame.Masyu or PuzzleGame.Tapa or PuzzleGame.Yajilin or PuzzleGame.Heyawake or PuzzleGame.Fillomino) || widths is not null || heights is not null ||
+            if (kind is not (PuzzleGame.Hashi or PuzzleGame.Slitherlink or PuzzleGame.Nurikabe or PuzzleGame.Galaxies or PuzzleGame.Tents or PuzzleGame.Battleships or PuzzleGame.LinkAPix or PuzzleGame.Shikaku or PuzzleGame.Shakashaka or PuzzleGame.Akari or PuzzleGame.Masyu or PuzzleGame.Tapa or PuzzleGame.Yajilin or PuzzleGame.Heyawake or PuzzleGame.Fillomino or PuzzleGame.Logicgrid) || widths is not null || heights is not null ||
                 !TrySelect(null, sizeFilter, kind == PuzzleGame.Hashi ? HashiSizes : dimensions, Integer, true, out widths))
                 return null;
             heights = widths;
@@ -151,7 +153,17 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
             { PlacementDifficulties = levels, PlacementSolvabilities = logic, Sources = sources, SquareOnly = sizeFilter is not null };
         }
 
-        if (ImportedGrid.Games.Contains(kind))
+        if (kind == PuzzleGame.Logicgrid)
+        {
+            if (solvability is not null || solvabilityFilter is not null ||
+                !TryChoices(difficulty, difficultyFilter, value => PlacementBoard.Difficulties.Contains(value) || value == "unknown", out var levels) ||
+                !TryChoices(variant, variantFilter, value => value is "en" or "nl", out var languages))
+                return null;
+            return new PuzzleFilter(kind, widths, heights, null, null)
+            { ImportedGridDifficulties = levels, LogigramLanguages = languages, Sources = sources, SquareOnly = sizeFilter is not null };
+        }
+
+        if (ImportedGrid.StoredGames.Contains(kind))
         {
             if (!TryChoices(difficulty, difficultyFilter, PlacementBoard.Difficulties.Contains, out var levels) ||
                 !TryChoices(solvability, solvabilityFilter, PlacementBoard.Solvabilities.Contains, out var logic))
@@ -181,6 +193,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         PuzzleGame.Nonogram => value is "webpbn" or "world-at-play" or "sen-ltd" or "janko" or "grandgames" or ImportedGrid.PuzzleTeam ||
             PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.LinkAPix => LinkSources.Valid(value),
+        PuzzleGame.Logicgrid => LogigramCollections.Sources.Contains(value),
         _ when LogicGrid.Games.Contains(game) => value is "local" or "janko" or "grandgames" or "puzzlekit" or ImportedGrid.PuzzleTeam || PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.Akari => value is "local" or "janko" or "grandgames" or "puzzlekit" or ImportedGrid.PuzzleTeam or AkariGeneration.Source || PersonalSource.All.Any(item => item.Slug == value),
         PuzzleGame.Hashi => value is "bridges" or "sen-ltd" or "janko" or "grandgames" or ImportedGrid.PuzzleTeam ||
@@ -341,6 +354,7 @@ public sealed record PuzzleFilter(PuzzleGame Game, int[]? Widths, int[]? Heights
         ImportedGridDefinition grid => Matches(grid.Width, grid.Height, null, null) &&
             (ImportedGridDifficulties is null || ImportedGridDifficulties.Contains(grid.Metadata.Difficulty)) &&
             (ImportedGridSolvabilities is null || ImportedGridSolvabilities.Contains(grid.Metadata.Solvability)) &&
+            (LogigramLanguages is null || grid.Metadata.Language is { } lang && LogigramLanguages.Contains(lang)) &&
             grid.Metadata.Attributions.Any(attribution => IncludesSource(attribution.Source)),
         PlacementDefinition placement => Matches(placement.Width, placement.Height, null, null) &&
             (PlacementDifficulties is null || PlacementDifficulties.Contains(placement.Metadata.Difficulty)) &&

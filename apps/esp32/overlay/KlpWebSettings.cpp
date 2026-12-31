@@ -59,7 +59,7 @@ constexpr char page[] PROGMEM=R"KLP(<!doctype html>
 <button>Save filters for this game</button></form></section></div>
 <p id="status" role="status" aria-live="polite"></p></main>
 <script>
-const $=id=>document.getElementById(id), games={'fill-a-pix':'Fill-a-Pix',nonogram:'Nonogram',hashi:'Hashi',slitherlink:'Slitherlink',galaxies:'Galaxies','link-a-pix':'Link-a-Pix',nurikabe:'Nurikabe',tapa:'Tapa',heyawake:'Heyawake',tents:'Tents',battleships:'Battleships',akari:'Akari',masyu:'Masyu',yajilin:'Yajilin',shikaku:'Shikaku',fillomino:'Fillomino',shakashaka:'Shakashaka'};
+const $=id=>document.getElementById(id), games={'fill-a-pix':'Fill-a-Pix',nonogram:'Nonogram',hashi:'Hashi',slitherlink:'Slitherlink',galaxies:'Galaxies','link-a-pix':'Link-a-Pix',nurikabe:'Nurikabe',tapa:'Tapa',heyawake:'Heyawake',tents:'Tents',battleships:'Battleships',akari:'Akari',masyu:'Masyu',yajilin:'Yajilin',shikaku:'Shikaku',fillomino:'Fillomino',shakashaka:'Shakashaka',logicgrid:'Logic Grid'};
 for(const [id,name] of Object.entries(games)) {
  $('game').add(new Option(name,id));
  const label=document.createElement('label'), box=document.createElement('input');box.type='checkbox';box.value=id;

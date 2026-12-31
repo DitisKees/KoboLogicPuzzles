@@ -19,7 +19,7 @@ public sealed partial class PuzzleStore
         ("galaxies", "SELECT id FROM galaxies_puzzles"),
         ("placement", "SELECT id FROM placement_puzzles"),
         ("link-a-pix", "SELECT id FROM link_a_pix_puzzles"),
-        ("imported-grid", "SELECT id FROM imported_grid_puzzles"),
+        ("imported-grid", "SELECT id FROM imported_grid_puzzles WHERE game <> 'logicgrid'"),
         ("webpbn", "SELECT 'nonogram-webpbn-' || c.id AS id FROM catalog c WHERE c.active = 1 AND NOT EXISTS (SELECT 1 FROM puzzles p WHERE p.id = c.id)"),
         ("grandgames", "SELECT id FROM fill_a_pix_puzzles WHERE active = 1 AND definition IS NULL AND source = 'grandgames'"),
     ];

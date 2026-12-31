@@ -7,9 +7,9 @@
 #include <cmath>
 
 namespace klp {
-inline bool supportedGame(const std::string& game) {return game=="fill-a-pix" || game=="nonogram" || game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix" || shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game);}
-inline const char* gameName(const std::string& game) {return game=="shakashaka"?"Shakashaka":game=="shikaku"?"Shikaku":game=="fillomino"?"Fillomino":game=="masyu"?"Masyu":game=="yajilin"?"Yajilin":game=="tents"?"Tents and Trees":game=="battleships"?"Battleships":game=="akari"?"Akari (Light Up)":game=="nurikabe"?"Nurikabe":game=="tapa"?"Tapa":game=="heyawake"?"Heyawake":game=="link-a-pix"?"Link-a-Pix":game=="galaxies"?"Galaxies":game=="slitherlink"?"Slitherlink":game=="hashi"?"Hashi":game=="nonogram"?"Nonogram":"Fill-a-Pix";}
-inline constexpr std::array<const char*,17> games={"fill-a-pix","nonogram","hashi","slitherlink","galaxies","link-a-pix","nurikabe","tapa","heyawake","tents","battleships","akari","masyu","yajilin","shikaku","fillomino","shakashaka"};
+inline bool supportedGame(const std::string& game) {return game=="logicgrid" || game=="fill-a-pix" || game=="nonogram" || game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix" || shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game);}
+inline const char* gameName(const std::string& game) {return game=="logicgrid"?"Logic Grid":game=="shakashaka"?"Shakashaka":game=="shikaku"?"Shikaku":game=="fillomino"?"Fillomino":game=="masyu"?"Masyu":game=="yajilin"?"Yajilin":game=="tents"?"Tents and Trees":game=="battleships"?"Battleships":game=="akari"?"Akari (Light Up)":game=="nurikabe"?"Nurikabe":game=="tapa"?"Tapa":game=="heyawake"?"Heyawake":game=="link-a-pix"?"Link-a-Pix":game=="galaxies"?"Galaxies":game=="slitherlink"?"Slitherlink":game=="hashi"?"Hashi":game=="nonogram"?"Nonogram":"Fill-a-Pix";}
+inline constexpr std::array<const char*,18> games={"fill-a-pix","nonogram","hashi","slitherlink","galaxies","link-a-pix","nurikabe","tapa","heyawake","tents","battleships","akari","masyu","yajilin","shikaku","fillomino","shakashaka","logicgrid"};
 inline bool validOrder(const std::string& value) {
   return value=="newest" || value=="oldest" || value=="random" || value=="balanced";
 }
@@ -64,18 +64,19 @@ inline bool normalizeFilter(FilterField field,std::string input,std::string& res
   return result.size()<=512;
 }
 inline bool normalizeGameFilter(const std::string& game,FilterField field,std::string input,std::string& result) {
-  if((smallShading(game)||cellLoopGame(game)||game=="fillomino")&&(field==FilterField::Width||field==FilterField::Height)) {
+  if((game=="logicgrid"||smallShading(game)||cellLoopGame(game)||game=="fillomino")&&(field==FilterField::Width||field==FilterField::Height)) {
     if(!normalizeFilter(field,input,result))return false;
     size_t i=0;
     while(i<result.size()) {
       size_t end=result.find_first_of(",-",i);
-      int n=std::atoi(result.c_str()+i);if(n<2||n>12)return false;
+      int n=std::atoi(result.c_str()+i);if(n<2||n>(game=="logicgrid"?8:12))return false;
       if(end==std::string::npos)break;
       i=end+1;
     }
     return true;
   }
-  if((game!="hashi" && game!="slitherlink" && game!="galaxies" && game!="link-a-pix" && !shadingGame(game) && !objectGame(game) && !cellLoopGame(game) && !regionGame(game) && !triangleGame(game)) || (field!=FilterField::Difficulty && field!=FilterField::Solvability))
+  if(game=="logicgrid"&&field==FilterField::Solvability){result.clear();return trim(input).empty();}
+  if((game!="logicgrid" && game!="hashi" && game!="slitherlink" && game!="galaxies" && game!="link-a-pix" && !shadingGame(game) && !objectGame(game) && !cellLoopGame(game) && !regionGame(game) && !triangleGame(game)) || (field!=FilterField::Difficulty && field!=FilterField::Solvability))
     return normalizeFilter(field,input,result);
   if(input.size()>512) return false;
   input=trim(input);result.clear();
@@ -88,7 +89,7 @@ inline bool normalizeGameFilter(const std::string& game,FilterField field,std::s
         if(term!="easy" && term!="normal" && term!="tricky" && term!="hard") return false;
       } else if(!validLoopTiling(term)) return false;
     } else if(field==FilterField::Difficulty) {
-      if(term!="easy" && term!="medium" && term!="hard" && term!="expert") return false;
+      if(term!="easy" && term!="medium" && term!="hard" && term!="expert" && !(game=="logicgrid"&&term=="unknown")) return false;
     } else if(term!="basic_logic" && term!="advanced_logic" && term!="bounded_lookahead" && term!="requires_search" && (term!="unknown" || game=="nurikabe")) return false;
     if(!result.empty()) result+=',';
     result+=term;
@@ -111,6 +112,10 @@ inline const std::vector<std::pair<std::string,std::string>>& ratingOptions(std:
     {"compass-dodecagonal","Compass-Dodecagonal"},{"hats","Hats"},{"spectres","Spectres"},{"altair","Altair"},
     {"snowflake","Snowflake"},{"laves","Laves"},{"rhombille","Rhombille"},{"septistar","Septistar"}
   };
+  if(game=="logicgrid") {
+    static const std::vector<std::pair<std::string,std::string>> levels={{"easy","Easy"},{"medium","Medium"},{"hard","Hard"},{"expert","Expert"},{"unknown","Unknown"}},none;
+    return difficulty?levels:none;
+  }
   if(game=="fill-a-pix" || (game=="nonogram"&&difficulty)) {static const std::vector<std::pair<std::string,std::string>> none;return none;}
   if(game=="slitherlink") return difficulty?loopDifficulty:tilings;
   if(game=="nurikabe"&&!difficulty) {static const std::vector<std::pair<std::string,std::string>> logic(hashi.begin(),hashi.end()-1);return logic;}
@@ -212,7 +217,7 @@ struct CatalogFilters {
   int queue=0;  // Opt in, never silently consume scarce SD/library capacity.
   bool valid(const std::string& game) const {
     if(!supportedGame(game) || !validOrder(order) || queue<0 || queue>20) return false;
-    if(!variant.empty() && (game!="galaxies" || (variant!="picture" && variant!="classic"))) return false;
+    if(!variant.empty() && !(game=="galaxies"&&(variant=="picture"||variant=="classic")) && !(game=="logicgrid"&&(variant=="nl"||variant=="en")))return false;
     if(game=="fill-a-pix" && (!values[2].empty() || !values[3].empty())) return false;
     for(size_t i=0;i<values.size();++i) {
       std::string normalized;
@@ -221,7 +226,7 @@ struct CatalogFilters {
     return true;
   }
   std::string value(size_t i,const std::string& game="") const {
-    if(i<2 && values[i].empty()) return (smallShading(game)||cellLoopGame(game)||game=="fillomino")?"2-12":"1-"+std::to_string(maxGridSide);
+    if(i<2 && values[i].empty()) return game=="logicgrid"?"2-8":(smallShading(game)||cellLoopGame(game)||game=="fillomino")?"2-12":"1-"+std::to_string(maxGridSide);
     return values[i];
   }
 };
@@ -233,7 +238,7 @@ inline bool validTitleLanguage(std::string_view code) {
   return true;
 }
 struct Preferences {
-  CatalogFilters fill,nonogram,hashi,slitherlink,galaxies,linkapix,nurikabe,tapa,heyawake,tents,battleships,akari,masyu,yajilin,shikaku,fillomino,shakashaka;
+  CatalogFilters fill,nonogram,hashi,slitherlink,galaxies,linkapix,nurikabe,tapa,heyawake,tents,battleships,akari,masyu,yajilin,shikaku,fillomino,shakashaka,logicgrid;
   bool hideSolved=false,removeSyncedSolved=false;
   int fullRefreshInterval=defaultFullRefreshInterval;
   bool edgeGesturesInPuzzles=false;
@@ -257,7 +262,7 @@ struct Preferences {
   std::string firstVisible()const {for(auto game:games)if(!hidden(game))return game;return games[0];}
   std::string titleLanguage="en";
   std::string lastPlayed;
-  CatalogFilters& forGame(const std::string& game) {return game=="shakashaka"?shakashaka:game=="shikaku"?shikaku:game=="fillomino"?fillomino:game=="masyu"?masyu:game=="yajilin"?yajilin:game=="tents"?tents:game=="battleships"?battleships:game=="akari"?akari:game=="nurikabe"?nurikabe:game=="tapa"?tapa:game=="heyawake"?heyawake:game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
-  const CatalogFilters& forGame(const std::string& game) const {return game=="shakashaka"?shakashaka:game=="shikaku"?shikaku:game=="fillomino"?fillomino:game=="masyu"?masyu:game=="yajilin"?yajilin:game=="tents"?tents:game=="battleships"?battleships:game=="akari"?akari:game=="nurikabe"?nurikabe:game=="tapa"?tapa:game=="heyawake"?heyawake:game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
+  CatalogFilters& forGame(const std::string& game) {return game=="logicgrid"?logicgrid:game=="shakashaka"?shakashaka:game=="shikaku"?shikaku:game=="fillomino"?fillomino:game=="masyu"?masyu:game=="yajilin"?yajilin:game=="tents"?tents:game=="battleships"?battleships:game=="akari"?akari:game=="nurikabe"?nurikabe:game=="tapa"?tapa:game=="heyawake"?heyawake:game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
+  const CatalogFilters& forGame(const std::string& game) const {return game=="logicgrid"?logicgrid:game=="shakashaka"?shakashaka:game=="shikaku"?shikaku:game=="fillomino"?fillomino:game=="masyu"?masyu:game=="yajilin"?yajilin:game=="tents"?tents:game=="battleships"?battleships:game=="akari"?akari:game=="nurikabe"?nurikabe:game=="tapa"?tapa:game=="heyawake"?heyawake:game=="link-a-pix"?linkapix:game=="galaxies"?galaxies:game=="slitherlink"?slitherlink:game=="hashi"?hashi:game=="nonogram"?nonogram:fill;}
 };
 }

@@ -58,7 +58,7 @@ public sealed partial class PuzzleStore
                 UNION ALL
                 SELECT p.id, p.game, coalesce(json_extract(p.definition, '$.metadata.attributions[0].source'), 'unknown'),
                     coalesce(json_extract(p.definition, '$.metadata.solvability'), 'unknown') <> 'unknown'
-                FROM imported_grid_puzzles p
+                FROM imported_grid_puzzles p WHERE p.game <> 'logicgrid'
             ), facts AS MATERIALIZED (
                 SELECT b.id, b.game, b.fallback_source,
                     CASE WHEN b.rated = 0 THEN 'missing'

@@ -107,6 +107,7 @@ public sealed partial class PuzzleStore
                 AND ($height IS NULL OR p.height IN (SELECT value FROM json_each($height)))
                 AND ($difficulty IS NULL OR json_extract(p.definition, '$.metadata.difficulty') IN (SELECT value FROM json_each($difficulty)))
                 AND ($logic IS NULL OR json_extract(p.definition, '$.metadata.solvability') IN (SELECT value FROM json_each($logic)))
+                AND ($language IS NULL OR json_extract(p.definition, '$.metadata.language') IN (SELECT value FROM json_each($language)))
                 AND ($source IS NULL OR EXISTS (SELECT 1 FROM json_each(p.definition, '$.metadata.attributions') a
                     WHERE json_extract(a.value, '$.source') IN (SELECT value FROM json_each($source))))
             """;
@@ -120,6 +121,7 @@ public sealed partial class PuzzleStore
         command.Parameters.AddWithValue("$height", FilterValues(filter.Heights));
         command.Parameters.AddWithValue("$difficulty", FilterValues(filter.ImportedGridDifficulties));
         command.Parameters.AddWithValue("$logic", FilterValues(filter.ImportedGridSolvabilities));
+        command.Parameters.AddWithValue("$language", FilterValues(filter.LogigramLanguages));
         command.Parameters.AddWithValue("$source", FilterValues(filter.Sources));
         command.Parameters.AddWithValue("$limit", limit);
         ApplyCatalogOrdering(command, filter, "p.catalog_rank DESC, p.id DESC");

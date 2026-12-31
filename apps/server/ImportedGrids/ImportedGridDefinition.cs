@@ -8,7 +8,7 @@ public sealed record GridAttribution(string Source, string SourceName, string So
     string Author, string Cadence, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? License = null);
 
 public sealed record GridMetadata(string Difficulty, string Solvability, IReadOnlyList<GridAttribution> Attributions,
-    bool Unique, string ContentHash);
+    bool Unique, string ContentHash, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Language = null);
 
 public abstract record ImportedGridDefinition(string Id, int Width, int Height, string Title, int[] Clues,
     GridMetadata Metadata, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Solution)
@@ -80,6 +80,7 @@ internal static class ImportedGrid
     internal const string PuzzleTeam = "puzzle-team";
     internal static readonly PuzzleGame[] ArchiveGames = [PuzzleGame.Shikaku, PuzzleGame.Shakashaka];
     internal static readonly PuzzleGame[] Games = [.. ArchiveGames, PuzzleGame.Akari, .. LogicGrid.Games];
+    internal static readonly PuzzleGame[] StoredGames = [.. Games, PuzzleGame.Logicgrid];
 
     internal static string Slug(PuzzleGame game) => game switch
     {
@@ -91,11 +92,12 @@ internal static class ImportedGrid
         PuzzleGame.Yajilin => "yajilin",
         PuzzleGame.Heyawake => "heyawake",
         PuzzleGame.Fillomino => "fillomino",
+        PuzzleGame.Logicgrid => "logicgrid",
 
         _ => throw new ArgumentOutOfRangeException(nameof(game)),
     };
 
-    internal static string Title(PuzzleGame game) => game switch { PuzzleGame.Shikaku => "Shikaku", PuzzleGame.Shakashaka => "Shakashaka", PuzzleGame.Akari => "Akari", PuzzleGame.Masyu => "Masyu", PuzzleGame.Tapa => "Tapa", PuzzleGame.Yajilin => "Yajilin", PuzzleGame.Heyawake => "Heyawake", PuzzleGame.Fillomino => "Fillomino", _ => throw new ArgumentOutOfRangeException(nameof(game)) };
+    internal static string Title(PuzzleGame game) => game switch { PuzzleGame.Shikaku => "Shikaku", PuzzleGame.Shakashaka => "Shakashaka", PuzzleGame.Akari => "Akari", PuzzleGame.Masyu => "Masyu", PuzzleGame.Tapa => "Tapa", PuzzleGame.Yajilin => "Yajilin", PuzzleGame.Heyawake => "Heyawake", PuzzleGame.Fillomino => "Fillomino", PuzzleGame.Logicgrid => "Logic Grid", _ => throw new ArgumentOutOfRangeException(nameof(game)) };
 
     internal static PuzzleId Id(PuzzleGame game, int width, int height, int[] clues) => PuzzleId.FromImportedGrid(game,
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<object[]>([Slug(game), 1, width, height, clues]))));

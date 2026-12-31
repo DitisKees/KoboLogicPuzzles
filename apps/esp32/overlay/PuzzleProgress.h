@@ -14,6 +14,7 @@ struct ProgressCounts {
 // Called with validated, canonical saved marks. Fixed givens and partial
 // paths use the same semantics as their corresponding Kobo board rules.
 inline ProgressCounts puzzleProgress(const FillDefinition& d,std::string_view marks) {
+  if(d.logicgrid()) {int done=std::count(marks.begin(),marks.end(),'+');return {done,d.height*(d.height-1)/2*d.width};}
   if(d.hashi()) {
     const auto graph=d.hashiGraph();int sum=0,placed=0;
     for(auto island:graph.islands)sum+=island.clue;

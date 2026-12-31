@@ -1355,7 +1355,19 @@ void testEdgeGestures() {
     }
   }
 }
+void testLogigram() {
+  klp::FillDefinition d;d.game="logicgrid";d.width=2;d.height=2;
+  d.logigram.categories={{"Person",{"A","B"}},{"Pet",{"Cat","Dog"}}};
+  d.logigram.hints={"A has dog."};d.solution="x++x";
+  assert(d.valid());assert(klp::blankMarks(d)=="....0");
+  assert(klp::validBoardMarks(d,"x++x1",true));
+  assert(klp::validBoardMarks(d,".++.0",true));
+  assert(!klp::validBoardMarks(d,"++++0",true));
+  assert(!klp::validBoardMarks(d,"x++xx"));
+  assert(klp::safeId("logicgrid-"+std::string(64,'a')));
+}
 int main() {
+  testLogigram();
   testEdgeGestures();
   testRefreshPolicy();
   testLibraryProgress();
