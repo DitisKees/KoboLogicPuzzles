@@ -89,6 +89,7 @@ public static class Server
         foreach (var game in ImportedGrid.StoredGames)
             services.AddSingleton<IPuzzleProvider>(provider => new ImportedGridProvider(provider.GetRequiredService<PuzzleStore>(), game));
         services.AddHostedService<LogigramCollections>();
+        services.AddHostedService<LogigramPdfCollections>();
         services.AddHttpClient("logicgrid", http =>
         {
             http.Timeout = TimeSpan.FromSeconds(45);

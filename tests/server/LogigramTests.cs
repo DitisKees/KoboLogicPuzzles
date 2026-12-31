@@ -62,6 +62,6 @@ public sealed class LogigramTests
         var puzzle = Assert.Single(LogigramCollections.ParseLogiquiz(literal));
         Assert.Equal("x++x",puzzle.Solution);
         Assert.Equal("nl",puzzle.Metadata.Language);
-        Assert.Throws<JsonException>(() => LogigramCollections.ParseLogiquiz(literal.Replace("};","}; alert(1);")));
+        Assert.ThrowsAny<JsonException>(() => LogigramCollections.ParseLogiquiz(literal.Replace("};","}; alert(1);")));
     }
 }

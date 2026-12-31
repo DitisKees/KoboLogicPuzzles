@@ -7,14 +7,17 @@ namespace KoboLogicPuzzles.Server.ImportedGrids;
 internal sealed partial class LogigramCollections(PuzzleStore store, IHttpClientFactory clients, IConfiguration config,
     TimeProvider time, RefreshActivity activity, ILogger<LogigramCollections> logger) : BackgroundService
 {
-    internal static readonly string[] Sources = ["logiquiz", "logicpuzzle-io", "logicdogs", "multi-zebra-logic", "mysteryzebra"];
+    internal static readonly string[] Sources = ["logiquiz", "logicpuzzle-io", "logicdogs", "multi-zebra-logic", "mysteryzebra", LogigramPdfCollections.Labs, LogigramPdfCollections.Baron];
     private const string Game = "logicgrid";
+
+    internal static TimeSpan RequestInterval(IConfiguration configuration) =>
+        TimeSpan.FromSeconds(Math.Max(30, configuration.GetValue("LogicGridCollections:RequestIntervalSeconds", 60)));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!config.GetValue("CatalogRefresh:Enabled", true)) return;
         // Never start multiple requests to the same publisher, including across processes.
-        var interval = TimeSpan.FromSeconds(Math.Max(30, config.GetValue("LogicGridCollections:RequestIntervalSeconds", 60)));
+        var interval = RequestInterval(config);
         await Task.Delay(TimeSpan.FromSeconds(15), time, stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {

@@ -136,15 +136,27 @@ have a unique logical solution.
 
 Automatic feeds: Logiquiz (NL), LogicPuzzle.io (logic-grid and Zebra daily/archive),
 Logic Dogs (daily/archive), Multi-ZebraLogic (EN/NL houses, 2x3 and 4x5, train/val/test),
-and MysteryZebra. The PDF-only ThePuzzleLabs and Puzzle Baron are not enabled:
-their answer formats need separate verified extraction.
+MysteryZebra, ThePuzzleLabs (Easy, Medium, Hard, Expert and Einstein PDF packs),
+and Puzzle Baron (rolling free public 4x4 to 4x7 logic puzzles). The PDF importers
+read native text and answer checkmarks with PdfPig; no OCR, generator or solver.
+Einstein uses the existing expert difficulty filter while retaining its original
+tier in the source title and ID. Puzzle Baron does not publish a difficulty grade
+in its PDFs, so it remains unknown.
 
-The worker makes at most one concurrent request per publisher host, with a
+ThePuzzleLabs discovers linked packs weekly and imports each pack only once.
+Puzzle Baron checks the free listing twice daily and follows its advertised
+PDF link and public solution form. No puzzle IDs are guessed and no paid
+archive is accessed. Both sources keep durable queues and retry individual
+failed jobs without restarting the archive; malformed/incomplete publisher
+answers are rejected, not derived or filled in. The Puzzle Baron PDF draft is
+checkpointed before fetching its answer. The dashboard reports queue completion.
+
+The worker makes at most one concurrent request per publisher (including all Puzzle Baron requests), with a
 persisted minimum interval of 60 seconds by default (minimum configurable 30).
 HTTP 429, 503 and 403 pause the publisher for at least that interval and honor
-Retry-After; other failures use a six-hour retry. Disable sources using the
+Retry-After; other failures use a six-hour retry (seven days for malformed PDF or answer data). Disable sources using the
 normal `CatalogRefresh__Sources__logiquiz`, `logicpuzzle-io`, `logicdogs`,
-`multi-zebra-logic`, or `mysteryzebra` configuration keys. Set
+`multi-zebra-logic`, `mysteryzebra`, `thepuzzlelabs`, or `puzzlebaron` configuration keys. Set
 `LogicGridCollections__RequestIntervalSeconds` higher for a more conservative rate.
 Daily and archive feeds are checkpointed independently; datasets are fetched in
 pages of at most 50. Source titles and clues stay in their original language.

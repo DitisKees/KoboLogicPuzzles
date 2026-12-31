@@ -16,6 +16,7 @@
     <None Update="Galaxies/*.LICENSE" CopyToPublishDirectory="PreserveNewest" />
     <None Update="LICENSE" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="AngleSharp" Version="1.11.0" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
   </ItemGroup>
 </Project>

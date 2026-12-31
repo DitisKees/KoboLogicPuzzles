@@ -158,6 +158,17 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
                 attempts.GetValueOrDefault(RefreshActivity.Key("logicgrid", feed.Source, feed.Edition))?.SuccessfulAt));
         }
 
+        foreach (var publisher in LogigramPdfCollections.Publishers)
+        {
+            var progress = store.LogigramPdfProgress(publisher.Source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            feeds.Add(new(publisher.Source, publisher.Name, "logicgrid", catalogRefresh ? "automatic" : "disabled", publisher.Edition,
+                attempts.GetValueOrDefault(RefreshActivity.Key("logicgrid", publisher.Source, publisher.Edition))?.SuccessfulAt,
+                Progress: $"{progress.Completed}/{progress.Total} {(publisher.Source == LogigramPdfCollections.Labs ? "packs" : "puzzles")} completed; {progress.Retrying} waiting for retry"));
+            var (limited, next) = store.ReadExtraCollectionRefresh(LogigramPdfCollections.ScheduleKey(publisher.Source));
+            if (limited != 0 && next > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+                pauses[publisher.Source] = DateTimeOffset.FromUnixTimeMilliseconds(next);
+        }
+
         var reported = feeds.Select(feed => (feed.Game, feed.Source)).ToHashSet();
         foreach (var source in catalog.Where(row => row.SourceKind == "collection" && row.Total > 0 && !reported.Contains((row.Game, row.Source))))
             feeds.Add(new(source.Source, source.SourceName, source.Game, "manual", Result: "Imported"));
