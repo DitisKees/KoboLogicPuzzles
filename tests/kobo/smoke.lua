@@ -1978,6 +1978,7 @@ local function testHomeUI()
     UI:forceRePaint()
     nonogramButton, hashiButton = homeButton(plugin, "nonogram"), homeButton(plugin, "hashi")
     assert(nonogramButton.dimen.x < hashiButton.dimen.x and nonogramButton.dimen.y == hashiButton.dimen.y)
+    assert(homeButton(plugin, "logicgrid"), "Logic Grid must be available on the home screen")
     screen.bb:writePNG(home .. "/home-landscape.png")
 
     -- Scroll only the game list; all three actions stay in the same place and remain tappable.
@@ -5570,5 +5571,16 @@ do
 end
 print("Offline title translation regression checks passed.")
 
-print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)
+do
+    local B=require("kobologicpuzzles/logigramboard")
+    local p={width=2,height=2,categories={{label="Person",values={"A","B"}},{label="Pet",values={"Cat","Dog"}}},
+        hints={"A has dog."},story="",solution="x++x"}
+    assert(B.validPuzzle(p))
+    local b=B:new(p)
+    assert(b:marks()=="....0")
+    assert(B.validMarks(p,".++.1",true))
+    assert(not B.validMarks(p,"++++1",true))
+    assert(b:set(5,"1") and b:history(true) and b:marks()=="....0")
+end
 
+print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)

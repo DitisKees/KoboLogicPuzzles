@@ -1,4 +1,5 @@
 #pragma once
+#include "Logigram.h"
 #include "GridMarks.h"
 #include "Hashi.h"
 #include "Loop.h"
@@ -172,6 +173,8 @@ struct FillDefinition {
   CellLoopGraph cellLoop{};
   RegionGrid region{};
   TriangleGrid triangles{};
+  Logigram logigram{};
+  bool logicgrid() const {return game=="logicgrid";}
   bool shakashaka() const {return triangleGame(game); }
   bool regions() const {return regionGame(game); }
   bool cellLoops() const {return cellLoopGame(game);}
@@ -188,6 +191,7 @@ struct FillDefinition {
   bool valid() const {
     if(difficultyQuarter!=0 && (difficultyQuarter<4 || difficultyQuarter>20)) return false;
     if(solvability<0 || solvability>6) return false;
+    if(logicgrid())return logigram.valid(width,height,solution);
     if(shakashaka())return triangles.width==width&&triangles.height==height&&triangles.valid()&&(solution.empty()||triangles.validMarks(solution,true));
     if(regions())return region.width==width&&region.height==height&&region.fillomino==(game=="fillomino")&&region.valid()&&(solution.empty()||region.validMarks(solution,true));
     if(cellLoops())return cellLoop.width==width&&cellLoop.height==height&&cellLoop.yajilin==(game=="yajilin")&&cellLoop.valid()&&(solution.empty()||cellLoop.validMarks(solution,true));

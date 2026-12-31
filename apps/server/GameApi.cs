@@ -50,7 +50,7 @@ internal static class GameApi
                 ["battleships"] = battleshipsSources,
                 ["link-a-pix"] = linkSources,
             };
-            foreach (var game in ImportedGrid.Games)
+            foreach (var game in ImportedGrid.StoredGames)
             {
                 var slug = ImportedGrid.Slug(game);
                 var gameSources = Sources(slug);

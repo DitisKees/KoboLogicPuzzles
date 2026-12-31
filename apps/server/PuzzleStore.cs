@@ -6,7 +6,7 @@ namespace KoboLogicPuzzles.Server;
 
 public sealed partial class PuzzleStore(string databasePath)
 {
-    private const int SchemaVersion = 20;
+    private const int SchemaVersion = 21;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connectionString = new SqliteConnectionStringBuilder
     {
@@ -429,6 +429,8 @@ public sealed partial class PuzzleStore(string databasePath)
             command.CommandText = "ALTER TABLE solvability_analysis ADD COLUMN applied INTEGER NOT NULL DEFAULT 0";
             command.ExecuteNonQuery();
         }
+        if (version < 21)
+            InitializeLogigramPdf(command);
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
         command.ExecuteNonQuery();
         transaction.Commit();

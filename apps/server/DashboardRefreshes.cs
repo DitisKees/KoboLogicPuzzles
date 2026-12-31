@@ -150,6 +150,25 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
         foreach (var game in new[] { "nurikabe", "slitherlink", "battleships" })
             Bundled(game, "puzzle-square-jp", PersonalEnabled("puzzle-square-jp"), puzzleSquare);
 
+        foreach (var feed in LogigramCollections.Feeds())
+        {
+            var name = feed.Source switch { "logiquiz" => "Logiquiz", "logicdogs" => "Logic Dogs", "logicpuzzle-io" => "LogicPuzzle.io",
+                "multi-zebra-logic" => "Multi-ZebraLogic", _ => "MysteryZebra" };
+            feeds.Add(new(feed.Source, name, "logicgrid", catalogRefresh ? "automatic" : "disabled", feed.Edition,
+                attempts.GetValueOrDefault(RefreshActivity.Key("logicgrid", feed.Source, feed.Edition))?.SuccessfulAt));
+        }
+
+        foreach (var publisher in LogigramPdfCollections.Publishers)
+        {
+            var progress = store.LogigramPdfProgress(publisher.Source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            feeds.Add(new(publisher.Source, publisher.Name, "logicgrid", catalogRefresh ? "automatic" : "disabled", publisher.Edition,
+                attempts.GetValueOrDefault(RefreshActivity.Key("logicgrid", publisher.Source, publisher.Edition))?.SuccessfulAt,
+                Progress: $"{progress.Completed}/{progress.Total} {(publisher.Source == LogigramPdfCollections.Labs ? "packs" : "puzzles")} completed; {progress.Retrying} waiting for retry"));
+            var (limited, next) = store.ReadExtraCollectionRefresh(LogigramPdfCollections.ScheduleKey(publisher.Source));
+            if (limited != 0 && next > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+                pauses[publisher.Source] = DateTimeOffset.FromUnixTimeMilliseconds(next);
+        }
+
         var reported = feeds.Select(feed => (feed.Game, feed.Source)).ToHashSet();
         foreach (var source in catalog.Where(row => row.SourceKind == "collection" && row.Total > 0 && !reported.Contains((row.Game, row.Source))))
             feeds.Add(new(source.Source, source.SourceName, source.Game, "manual", Result: "Imported"));
@@ -162,7 +181,7 @@ internal sealed class DashboardRefreshes(PuzzleStore store, IConfiguration confi
         {
             if (!(feed.Mode == "manual" && feed.Result == "Imported") && !activity.Allowed(feed.Source))
                 feed = feed with { Mode = "disabled" };
-            var edition = feed.Source is "puzzle-team" or PersonalSource.KrazyDad || feed.Source == "graycell" && feed.Game == "link-a-pix"
+            var edition = feed.Game == "logicgrid" || feed.Source is "puzzle-team" or PersonalSource.KrazyDad || feed.Source == "graycell" && feed.Game == "link-a-pix"
                 ? feed.Edition : null;
             var key = RefreshActivity.Key(feed.Game, feed.Source, edition);
             var attempt = attempts.GetValueOrDefault(key);

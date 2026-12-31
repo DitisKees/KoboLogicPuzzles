@@ -86,8 +86,17 @@ public static class Server
             http.DefaultRequestHeaders.UserAgent.ParseAdd("KoboLogicPuzzles/1.0");
         }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
         services.AddSingleton<IPuzzleProvider, LinkAPixPuzzleProvider>();
-        foreach (var game in ImportedGrid.Games)
+        foreach (var game in ImportedGrid.StoredGames)
             services.AddSingleton<IPuzzleProvider>(provider => new ImportedGridProvider(provider.GetRequiredService<PuzzleStore>(), game));
+        services.AddHostedService<LogigramCollections>();
+        services.AddHostedService<LogigramPdfCollections>();
+        services.AddHttpClient("logicgrid", http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(45);
+            http.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KoboLogicPuzzles/1.0");
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false,
+            UseCookies = false, AutomaticDecompression = System.Net.DecompressionMethods.All });
         services.AddSingleton<AkariGeneration>();
         services.AddHostedService<AkariInventoryWorker>();
         services.AddSingleton<PuzzleTeamImporter>();

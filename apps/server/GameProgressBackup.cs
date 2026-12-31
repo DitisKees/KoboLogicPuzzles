@@ -118,7 +118,7 @@ public sealed class GameProgressBackup(PuzzleStore store, PuzzleLibrary library,
 
     private async Task ValidateMarks(PuzzleId id, string marks, bool completed, CancellationToken cancellationToken)
     {
-        var definition = await providers.GetDefinitionAsync(id, false, cancellationToken)
+        var definition = await providers.GetDefinitionAsync(id, id.Game == PuzzleGame.Logicgrid, cancellationToken)
             ?? throw new ArgumentException($"Puzzle {id} is unavailable and its progress could not be backed up.");
         var valid = definition switch
         {

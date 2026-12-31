@@ -13,7 +13,7 @@ Store.defaultAutosaveMinutes = 2
 Store.maxAutosaveMinutes = 60
 Store.targetKeys = { nonogram = "target", hashi = "hashiTarget", ["fill-a-pix"] = "fillAPixTarget", slitherlink = "slitherlinkTarget", nurikabe = "nurikabeTarget", galaxies = "galaxiesTarget",
     tents = "tentsTarget", battleships = "battleshipsTarget", ["link-a-pix"] = "linkAPixTarget",
-    shikaku = "shikakuTarget", shakashaka = "shakashakaTarget", akari = "akariTarget", masyu = "masyuTarget", tapa = "tapaTarget", yajilin = "yajilinTarget", heyawake = "heyawakeTarget", fillomino = "fillominoTarget" }
+    shikaku = "shikakuTarget", shakashaka = "shakashakaTarget", akari = "akariTarget", masyu = "masyuTarget", tapa = "tapaTarget", yajilin = "yajilinTarget", heyawake = "heyawakeTarget", fillomino = "fillominoTarget", logicgrid = "logicgridTarget" }
 
 function Store.validAutosaveMinutes(value)
     return type(value) == "number" and value >= 1 and value <= Store.maxAutosaveMinutes and value == math.floor(value)

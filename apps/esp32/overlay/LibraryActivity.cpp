@@ -6,6 +6,7 @@
 #include "LinkAPixActivity.h"
 #include "CellLoopActivity.h"
 #include "RegionActivity.h"
+#include "LogigramActivity.h"
 #include "TriangleActivity.h"
 #include <Arduino.h>
 #include <WiFi.h>
@@ -23,7 +24,7 @@ std::string nextGame(const std::string& game,const Preferences& prefs) {
 constexpr int perPage=5;
 // A direct picker avoids seventeen sequential server requests when moving
 // between games. Keep the original cycle shortcut for existing users.
-constexpr std::array<const char*,18> pickerGames={"","nonogram","fill-a-pix","nurikabe","tapa","heyawake","shakashaka","hashi","slitherlink","link-a-pix","masyu","yajilin","galaxies","shikaku","fillomino","tents","battleships","akari"};
+constexpr std::array<const char*,19> pickerGames={"","nonogram","fill-a-pix","nurikabe","tapa","heyawake","shakashaka","hashi","slitherlink","link-a-pix","masyu","yajilin","galaxies","shikaku","fillomino","tents","battleships","akari","logicgrid"};
 
 std::vector<std::string> visibleGames(const Preferences& prefs,bool catalog) {
   std::vector<std::string> result;
@@ -139,7 +140,7 @@ void LibraryActivity::editFilter(int field) {
     "Offline queue target 0-20 (0=off)"};
   const auto initial=field==5?std::to_string(f.queue):f.values[static_cast<size_t>(field)];
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer,mappedInput,
-    (smallShading(game)||cellLoopGame(game)||game=="fillomino")&&field<2?(field==0?"Width 2-12 (blank=any)":"Height 2-12 (blank=any)"):prompts[field],initial,field==5?2:512,InputType::Text),
+    game=="logicgrid"&&field<2?(field==0?"Values per category (2-8)":"Categories (2-8)"):(smallShading(game)||cellLoopGame(game)||game=="fillomino")&&field<2?(field==0?"Width 2-12 (blank=any)":"Height 2-12 (blank=any)"):prompts[field],initial,field==5?2:512,InputType::Text),
     [this,field](const ActivityResult& r) {
       if(r.isCancelled) return;
       const auto* key=std::get_if<KeyboardResult>(&r.data);
@@ -199,7 +200,8 @@ void LibraryActivity::play(bool demo) {
       auto next=preferences;next.lastPlayed=selected;
       if(savePreferences(next))preferences=std::move(next);
     }
-    if(b.definition.shakashaka())activity=std::make_unique<TriangleActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
+    if(b.definition.logicgrid())activity=std::make_unique<LogigramActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
+    else if(b.definition.shakashaka())activity=std::make_unique<TriangleActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
     else if(b.definition.regions())activity=std::make_unique<RegionActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
     else if(b.definition.cellLoops())activity=std::make_unique<CellLoopActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
     else if(b.definition.linkapix()) activity=std::make_unique<LinkAPixActivity>(renderer,mappedInput,std::move(b),preferences.fullRefreshInterval);
@@ -591,11 +593,13 @@ void LibraryActivity::loop() {
     }
     case Screen::Filters:
       if(l.top(1).contains(p)) {openNetwork(Task::Sources);return;}
+      if(game=="logicgrid" && l.demo().contains(p)) {RenderLock lock(*this);auto next=preferences;auto& v=next.forGame(game).variant;v=v.empty()?"nl":v=="nl"?"en":"";savePrefs(std::move(next));break;}
       if(game=="galaxies" && l.demo().contains(p)) {RenderLock lock(*this);auto next=preferences;auto& v=next.forGame(game).variant;v=v.empty()?"picture":v=="picture"?"classic":"";savePrefs(std::move(next));break;}
       for(int i=0;i<5;++i) {
         if(!l.row(i).contains(p)) continue;
         if(i==4) {openNetwork(Task::Sources);return;}
-        if((i==3 && game!="fill-a-pix") || (i==2 && (game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game)))) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
+        if(i==3&&game=="logicgrid")break;
+        if((i==3 && game!="fill-a-pix") || (i==2 && (game=="logicgrid" || game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game)))) {RenderLock lock(*this);screen=i==2?Screen::Difficulty:Screen::Solvability;sourcePage=0;message.clear();break;}
         if(i<2 || game!="fill-a-pix") {editFilter(i);return;}
       }
       if(l.footer(0).contains(p)) {
@@ -706,10 +710,11 @@ void LibraryActivity::render(RenderLock&&) {
     const auto& f=preferences.forGame(game);
     button(renderer,l.top(1),"Sources",!busy);
     line(renderer,l.headline(),std::string(gameName(game))+" filters",UI_12_FONT_ID,true);
+    if(game=="logicgrid") button(renderer,l.demo(),"Language: "+(f.variant.empty()?std::string("Any"):f.variant=="nl"?"Dutch":"English"));
     if(game=="galaxies") button(renderer,l.demo(),"Variant: "+(f.variant.empty()?std::string("Any"):f.variant=="picture"?"Picture only":"Classic only"));
-    const char* labels[]={"Width","Height",(game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game))?"Difficulty":"Difficulty (1-5)",game=="slitherlink"?"Tiling":"Solvability","Sources"};
+    const char* labels[]={game=="logicgrid"?"Values per category":"Width",game=="logicgrid"?"Categories":"Height",(game=="logicgrid" || game=="hashi" || game=="slitherlink" || game=="galaxies" || game=="link-a-pix"||shadingGame(game)||objectGame(game)||cellLoopGame(game)||regionGame(game)||triangleGame(game))?"Difficulty":"Difficulty (1-5)",game=="slitherlink"?"Tiling":"Solvability","Sources"};
     for(int i=0;i<5;++i) {
-      const bool enabled=i<2 || i==4 || game!="fill-a-pix";
+      const bool enabled=(i<2 || i==4 || game!="fill-a-pix")&&!(game=="logicgrid"&&i==3);
       const auto r=l.row(i);
       if(enabled) {
         renderer.drawRect(r.x,r.y,r.w,r.h);
@@ -717,7 +722,7 @@ void LibraryActivity::render(RenderLock&&) {
         std::string summary=f.values[i];
         if(i==4)summary=namedSelection(summary,sourcesGame==game?sources:std::vector<std::pair<std::string,std::string>>{});
         else if(i==3||(i==2&&game!="nonogram"))summary=namedSelection(summary,ratingOptions(game,i==2));
-        else if(summary.empty())summary=i<2?((smallShading(game)||cellLoopGame(game)||game=="fillomino")?"Any (2-12)":"Any (1-50)"):"Any";
+        else if(summary.empty())summary=i<2?(game=="logicgrid"?"Any (2-8)":(smallShading(game)||cellLoopGame(game)||game=="fillomino")?"Any (2-12)":"Any (1-50)"):"Any";
         line(renderer,{r.x,r.y+r.h/2,r.w,r.h/2},summary,SMALL_FONT_ID);
       }
     }

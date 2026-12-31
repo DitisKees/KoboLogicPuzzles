@@ -1,3 +1,4 @@
+local LogigramGame = require("kobologicpuzzles/logigramgame")
 local Battery = require("kobologicpuzzles/battery")
 local Device = require("device")
 local Board = require("kobologicpuzzles/board")
@@ -41,7 +42,7 @@ local _ = require("gettext")
 local LogicPuzzles = WidgetContainer:extend{ name = "kobologicpuzzles", is_doc_only = false }
 local gameWidgets = { nonogram = Game, hashi = HashiGame, ["fill-a-pix"] = FillAPixGame, slitherlink = SlitherlinkGame, nurikabe = NurikabeGame, galaxies = GalaxiesGame,
     tents = PlacementGame, battleships = PlacementGame, ["link-a-pix"] = LinkGame,
-    shikaku = ShikakuGame, shakashaka = ShakashakaGame, akari = AkariGame, masyu = LogicGame, tapa = LogicGame, yajilin = LogicGame, heyawake = LogicGame, fillomino = LogicGame }
+    shikaku = ShikakuGame, shakashaka = ShakashakaGame, akari = AkariGame, masyu = LogicGame, tapa = LogicGame, yajilin = LogicGame, heyawake = LogicGame, fillomino = LogicGame, logicgrid = LogigramGame }
 
 local function notice(text)
     UIManager:show(InfoMessage:new{ text = text })
@@ -563,10 +564,12 @@ function LogicPuzzles:filterOptions(game, key)
         if key == "difficulty" then return Slitherlink.difficulties, Slitherlink.difficultyNames end
         if key == "tiling" then return Slitherlink.tilings, Slitherlink.tilingNames end
     end
+    if game == "logicgrid" and key == "variant" then return {"en","nl"}, {en="English",nl="Dutch"} end
+    if game == "logicgrid" and key == "difficulty" then return {"easy","medium","hard","expert","unknown"}, {easy="Easy",medium="Medium",hard="Hard",expert="Expert",unknown="Unknown"} end
     if game == "galaxies" and key == "variant" then return Puzzle.galaxiesVariants, Puzzle.galaxiesVariantNames end
     if key == "source" then
         labels = {}
-        if Puzzle.isImportedGrid(game) and game ~= "akari" and not Puzzle.isLogicGrid(game) then labels["puzzle-team"] = "Puzzle Team" end
+        if Puzzle.isImportedGrid(game) and game ~= "akari" and game ~= "logicgrid" and not Puzzle.isLogicGrid(game) then labels["puzzle-team"] = "Puzzle Team" end
         if game == "slitherlink" then labels.loopy = Puzzle.sourceLabel(game, "loopy", "Loopy") end
         if game == "nonogram" then labels.webpbn = "WebPBN" end
         if game == "hashi" then labels.bridges = Puzzle.sourceLabel(game, "bridges") end
@@ -649,10 +652,12 @@ function LogicPuzzles:filterSettings(game, onChange)
         or game == "fill-a-pix" and { "width", "height", "source" }
         or game == "slitherlink" and { "tiling", "source", "width", "height", "difficulty" }
         or game == "galaxies" and { "variant", "source", "width", "height", "difficulty", "solvability" }
+        or game == "logicgrid" and { "variant", "source", "width", "height", "difficulty" }
         or (game == "nurikabe" or game == "link-a-pix" or Puzzle.isPlacement(game) or Puzzle.isImportedGrid(game)) and { "source", "width", "height", "difficulty", "solvability" }
         or { "width", "difficulty", "height", "solvability", "source" }
     local titles = { size = "Grid size", width = "Width", height = "Height", difficulty = "Difficulty", solvability = "Solvability",
         tiling = "Tiling", source = "Source", variant = "Puzzle type" }
+    if game == "logicgrid" then titles.width, titles.height, titles.variant = "Values per category", "Categories", "Language" end
     if game == "slitherlink" then titles.width, titles.height = "Nominal width", "Nominal height" end
     local choices = {}
     for _, key in ipairs(keys) do

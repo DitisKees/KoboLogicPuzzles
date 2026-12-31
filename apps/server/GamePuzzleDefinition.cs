@@ -27,6 +27,7 @@ namespace KoboLogicPuzzles.Server;
 [JsonDerivedType(typeof(YajilinDefinition), "yajilin")]
 [JsonDerivedType(typeof(HeyawakeDefinition), "heyawake")]
 [JsonDerivedType(typeof(FillominoDefinition), "fillomino")]
+[JsonDerivedType(typeof(LogigramDefinition), "logicgrid")]
 public abstract record GamePuzzleDefinition(string Id, int Width, int Height)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

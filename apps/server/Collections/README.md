@@ -125,3 +125,47 @@ dotnet run --project apps/server -- personal-collections --source mindgames --ga
 ```
 
 The PZL reader uses the main stored puzzle table (not the test table) without executing publisher code. Mindgames uses the non-overlapping small square editions; its given-count header and published solution are checked. Imports are bounded by the same exact proof budget and skip ambiguous or invalid boards.
+
+### Logic Grid (Logigram)
+
+Logic Grid imports require a complete publisher-supplied answer. They do not use
+the generator or solvability backfill. The source solution is converted into
+pairwise matches, checked for a complete one-to-one mapping, and downloaded for
+offline checking. This structural validation is not a proof that the clues
+have a unique logical solution.
+
+Automatic feeds: Logiquiz (NL), LogicPuzzle.io (logic-grid and Zebra daily/archive),
+Logic Dogs (daily/archive), Multi-ZebraLogic (EN/NL houses, 2x3 and 4x5, train/val/test),
+MysteryZebra, ThePuzzleLabs (Easy, Medium, Hard, Expert and Einstein PDF packs),
+and Puzzle Baron (rolling free public 4x4 to 4x7 logic puzzles). The PDF importers
+read native text and answer checkmarks with PdfPig; no OCR, generator or solver.
+Einstein uses the existing expert difficulty filter while retaining its original
+tier in the source title and ID. Puzzle Baron does not publish a difficulty grade
+in its PDFs, so it remains unknown.
+
+ThePuzzleLabs discovers linked packs weekly and imports each pack only once.
+Puzzle Baron checks the free listing twice daily and follows its advertised
+PDF link and public solution form. No puzzle IDs are guessed and no paid
+archive is accessed. Both sources keep durable queues and retry individual
+failed jobs without restarting the archive; malformed/incomplete publisher
+answers are rejected, not derived or filled in. The Puzzle Baron PDF draft is
+checkpointed before fetching its answer. The dashboard reports queue completion.
+
+The worker makes at most one concurrent request per publisher (including all Puzzle Baron requests), with a
+persisted minimum interval of 60 seconds by default (minimum configurable 30).
+HTTP 429, 503 and 403 pause the publisher for at least that interval and honor
+Retry-After; other failures use a six-hour retry (seven days for malformed PDF or answer data). Disable sources using the
+normal `CatalogRefresh__Sources__logiquiz`, `logicpuzzle-io`, `logicdogs`,
+`multi-zebra-logic`, `mysteryzebra`, `thepuzzlelabs`, or `puzzlebaron` configuration keys. Set
+`LogicGridCollections__RequestIntervalSeconds` higher for a more conservative rate.
+Daily and archive feeds are checkpointed independently; datasets are fetched in
+pages of at most 50. Source titles and clues stay in their original language.
+
+The content ID includes normalized story, clues, language, category values and
+the supplied answer, independent of title, clue order, publisher and category
+display order. Exact matches merge attributions without replacing the original
+layout or progress. Translations, paraphrases and differing clues are deliberately
+not automatically merged.
+
+Width means values per category; height means category count. The Logic Grid
+variant filter is the original clue language (en or nl).

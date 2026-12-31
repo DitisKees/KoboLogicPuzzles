@@ -63,7 +63,7 @@ constexpr size_t hashiDefinitionCap=100000,hashiProgressCap=80000;
 size_t definitionCap(std::string_view game) {
   return game=="slitherlink"?maxLoopDefinitionBytes:game=="galaxies"?maxGalaxyDefinitionBytes:
       game=="link-a-pix"?maxLinkDefinitionBytes:game=="hashi"?hashiDefinitionCap:
-      game=="shikaku"?maxRegionDefinitionBytes:32000;
+      game=="shikaku"?maxRegionDefinitionBytes:game=="logicgrid"?96000:32000;
 }
 class PsramAllocator final:public ArduinoJson::Allocator {
  public:
@@ -94,7 +94,8 @@ bool decodeDefinition(JsonVariantConst v,FillDefinition& d,bool& lowMemory) {
   if(!supportedGame(d.game) || v["schemaVersion"]!=1 || !v["width"].is<int>() || !v["height"].is<int>()) return false;
   d.id=str(v["id"]); d.key=str(v["progressKey"]); d.width=v["width"].as<int>(); d.height=v["height"].as<int>();
   if(!identityMatches(d.id,d.key,d.game) || !validDimensions(d.width,d.height)) return false;
-  if(d.shakashaka()) {
+  if(d.logicgrid()) {if(!decodeLogigram(v,d.logigram)||!v["solution"].is<const char*>())return false;}
+  else if(d.shakashaka()) {
     auto& g=d.triangles;g.width=d.width;g.height=d.height;
     auto values=v["clues"].as<JsonArrayConst>();if(values.size()!=static_cast<size_t>(d.width*d.height))return false;
     for(auto c:values){if(!c.is<int>())return false;g.clues.push_back(c.as<int>());}
@@ -367,7 +368,7 @@ bool PuzzleServer::catalog(const std::string& game,const CatalogFilters& filters
   if(game=="nonogram" || game=="hashi") path+="&includeCollections=true";
   for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i,game).empty())
     path+="&"+std::string(filterName(game,i))+"="+urlEncode(filters.value(i,game));
-  if(game=="galaxies" && !filters.variant.empty()) path+="&variant="+filters.variant;
+  if((game=="galaxies"||game=="logicgrid") && !filters.variant.empty()) path+="&variant="+filters.variant;
   if(!cursor.beforeId.empty())
     path+="&beforeId="+urlEncode(cursor.beforeId)+"&orderCursor="+urlEncode(cursor.orderCursor)+
           (cursor.beforeSolved?"&beforeSolved=true":"");
@@ -435,7 +436,7 @@ bool PuzzleServer::queue(const std::string& game,const CatalogFilters& filters,i
   JsonDocument req;req["game"]=game;req["targetCount"]=target;req["order"]=filters.order;
   if(game=="nonogram" || game=="hashi") req["includeCollections"]=true;
   for(size_t i=0;i<filterNames.size();++i) if(!filters.value(i,game).empty()) req[filterName(game,i)]=filters.value(i,game);
-  if(game=="galaxies" && !filters.variant.empty()) req["variant"]=filters.variant;
+  if((game=="galaxies"||game=="logicgrid") && !filters.variant.empty()) req["variant"]=filters.variant;
   auto cached=req["cachedUnstartedPuzzleIds"].to<JsonArray>();
   auto excluded=req["excludedPuzzleIds"].to<JsonArray>();
   for(const auto& item:library) {
@@ -458,7 +459,7 @@ bool PuzzleServer::queue(const std::string& game,const CatalogFilters& filters,i
       SavedBoard b;b.origin=config.origin;
       bool lowMemory=false;
       if(!decodeDefinition(v,b.definition,lowMemory) || b.definition.game!=game ||
-         (game=="galaxies"&&!filters.variant.empty()&&b.definition.galaxy.picture!=(filters.variant=="picture"))) {
+         (game=="galaxies"&&!filters.variant.empty()&&b.definition.galaxy.picture!=(filters.variant=="picture")) || (game=="logicgrid"&&!filters.variant.empty()&&b.definition.logigram.language!=filters.variant)) {
         message=lowMemory?"Not enough memory for puzzle geometry.":"Invalid queue puzzle.";return false;
       }
       b.marks=blankMarks(b.definition);
@@ -604,6 +605,10 @@ bool PuzzleServer::hasStartedProgress(const IndexEntry& entry,bool& started) {
   }
   if(!p["marks"].is<const char*>()) return false;
   auto marks=str(p["marks"]);
+  if(gameOfId(entry.id)=="logicgrid") {
+    if(marks.empty()||marks.size()>1992||marks.find_first_not_of(".+x01")!=std::string::npos)return false;
+    started=!p["completed"].as<bool>()&&marks.find_first_of("+x1")!=std::string::npos;return true;
+  }
   if(gameOfId(entry.id)=="shakashaka") {
     if(marks.empty()||marks.size()>maxGridSide*maxGridSide||marks.find_first_not_of(triangleMarks)!=std::string::npos)return false;
     started=!p["completed"].as<bool>()&&marks.find_first_not_of('.')!=std::string::npos;return true;

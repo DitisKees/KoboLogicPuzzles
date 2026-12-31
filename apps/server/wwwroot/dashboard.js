@@ -19,6 +19,7 @@ const games = [
     { id: "yajilin", name: "Yajilin" },
     { id: "heyawake", name: "Heyawake" },
     { id: "fillomino", name: "Fillomino" },
+    { id: "logicgrid", name: "Logic Grid" },
     { id: "akari", name: "Akari (Light Up)", generator: "Simon Tatham's Light Up" },
     { id: "battleships", name: "Battleships", generator: "KoboLogicPuzzles" },
 ].sort((a, b) => a.name.localeCompare(b.name));

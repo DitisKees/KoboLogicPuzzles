@@ -7,7 +7,7 @@ using KoboLogicPuzzles.Server.Placement;
 
 namespace KoboLogicPuzzles.Server;
 
-public enum PuzzleGame { Nonogram, Hashi, FillAPix, Slitherlink, Nurikabe, Galaxies, Tents, Battleships, LinkAPix, Shikaku, Shakashaka, Akari, Masyu, Tapa, Yajilin, Heyawake, Fillomino }
+public enum PuzzleGame { Nonogram, Hashi, FillAPix, Slitherlink, Nurikabe, Galaxies, Tents, Battleships, LinkAPix, Shikaku, Shakashaka, Akari, Masyu, Tapa, Yajilin, Heyawake, Fillomino, Logicgrid }
 
 public sealed record PuzzleId
 {
@@ -207,7 +207,7 @@ public sealed record PuzzleId
 
     private static bool TryParseImportedGrid(string value, [NotNullWhen(true)] out PuzzleId? id)
     {
-        foreach (var game in ImportedGrid.Games)
+        foreach (var game in ImportedGrid.StoredGames)
         {
             var prefix = ImportedGrid.Slug(game) + "-";
             if (value.Length == prefix.Length + 64 && value.StartsWith(prefix, StringComparison.Ordinal) &&
