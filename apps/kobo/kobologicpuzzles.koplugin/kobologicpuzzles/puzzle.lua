@@ -16,11 +16,11 @@ local Puzzle = {}
 Puzzle.games = { "nonogram", "hashi", "fill-a-pix", "slitherlink", "nurikabe", "galaxies", "tents", "battleships", "link-a-pix", "shikaku", "shakashaka", "akari", "masyu", "tapa", "yajilin", "heyawake", "fillomino", "logicgrid" }
 Puzzle.gameNames = { nonogram = "Nonogram", hashi = "Hashi", ["fill-a-pix"] = "Fill-a-Pix", slitherlink = "Slitherlink", nurikabe = "Nurikabe", galaxies = "Galaxies", tents = "Tents and Trees", battleships = "Battleships", ["link-a-pix"] = "Link-a-Pix", shikaku = "Shikaku", shakashaka = "Shakashaka", akari = "Akari (Light Up)", masyu = "Masyu", tapa = "Tapa", yajilin = "Yajilin", heyawake = "Heyawake", fillomino = "Fillomino", logicgrid = "Logic Grid" }
 Puzzle.families = {
-    { title = "Deduction", games = { "logicgrid" } },
     { title = "Cell shading", games = { "nonogram", "fill-a-pix", "nurikabe", "shakashaka", "tapa", "heyawake" } },
     { title = "Line drawing", games = { "hashi", "slitherlink", "link-a-pix", "masyu", "yajilin" } },
     { title = "Region partitioning", games = { "galaxies", "shikaku", "fillomino" } },
     { title = "Object placement", games = { "tents", "battleships", "akari" } },
+    { title = "Deduction", games = { "logicgrid" } },
 }
 Puzzle.fillAPixSources = { janko = "Janko", grandgames = "GrandGames", fillapixnet = "Fill-a-Pix.net", graycell = "GrayCell",
     ["puzzle-team"] = "Puzzle Team" }
