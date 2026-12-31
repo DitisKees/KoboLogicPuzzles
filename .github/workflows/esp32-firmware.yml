@@ -56,7 +56,7 @@ jobs:
           /tmp/klp-esp32-tests
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
             -I apps/esp32/tests/touch_stubs -I apps/esp32/tests/response_stubs \
-            apps/esp32/tests/touch_driver.cpp apps/esp32/overlay/{Puzzle,Hashi,Loop,Galaxies,LinkAPix,CellLoop,Region,Triangle}Activity.cpp -o /tmp/klp-touch-test
+            apps/esp32/tests/touch_driver.cpp apps/esp32/overlay/{Puzzle,Hashi,Loop,Galaxies,LinkAPix,CellLoop,Region,Triangle,Logigram}Activity.cpp -o /tmp/klp-touch-test
           /tmp/klp-touch-test
           python3 apps/esp32/check_roots.py
           python3 -m unittest discover -s apps/esp32/tests -p "test_*.py"

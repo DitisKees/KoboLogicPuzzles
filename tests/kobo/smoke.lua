@@ -5583,4 +5583,106 @@ do
     assert(b:set(5,"1") and b:history(true) and b:marks()=="....0")
 end
 
+-- Full triangular Logigram layout keeps the original pair-major storage.
+do
+    local B=require("kobologicpuzzles/logigramboard")
+    for n=2,8 do for k=2,8 do
+        local board=B:new({width=n,height=k,hints={"Fixture"}})
+        local seen,count={},0
+        local side=(k-1)*n
+        for r=1,side do for c=1,side do
+            local index=board:gridIndex(r,c)
+            if math.floor((r-1)/n)+math.floor((c-1)/n)>=k-1 then assert(not index)
+            else
+                assert(index and not seen[index]);seen[index]=true;count=count+1
+                local rr,cc=board:gridPosition(index)
+                assert(rr==r and cc==c)
+            end
+        end end
+        assert(count==board.total)
+        for i,pair in ipairs(board.pairs) do
+            for r=1,n do for c=1,n do
+                assert(board:gridIndex((pair[1]-1)*n+r,(k-pair[2])*n+c)==(i-1)*n*n+(r-1)*n+c)
+            end end
+        end
+    end end
+
+    local p={id="logicgrid-"..string.rep("b",64),game="logicgrid",schemaVersion=1,title="Full grid fixture",
+        width=4,height=5,categories={},story="",hints={"A sample clue."},solution=string.rep("+xxxx+xxxx+xxxx+",10)}
+    for a=1,p.height do
+        p.categories[a]={label="Category "..a,values={"One","Two","Three","Four"}}
+    end
+    assert(Puzzle.fromWire(p))
+    local store=assert(Store.open(home.."/logigram-full-grid"))
+    assert(store:download(p))
+    local board=B:new(p)
+    local G=require("kobologicpuzzles/logigramgame")
+    local game=G:new{board=board,record=store.records[p.id],store=store,onExit=function() end}
+    UI:show(game);UI:forceRePaint()
+    local side=(p.height-1)*p.width
+    assert(game.layout.columns==side and game.layout.rows==side)
+    local function tap(row,col)
+        local l=game.layout
+        return game:onTap(nil,{pos={x=l.gridX+(col-game.column+.5)*l.cell,y=l.gridY+(row-game.row+.5)*l.cell}})
+    end
+    local index=board:gridIndex(1,1)
+    tap(1,1);assert(board:marks():sub(index,index)=="+")
+    local previous=board:marks()
+    tap(side,side);assert(board:marks()==previous)
+    UI:forceRePaint()
+    device.screen.bb:writePNG(home.."/logigram-fit.png")
+    game:zoomBy(3);UI:forceRePaint()
+    assert(game.layout.columns<side and game.layout.rows<side)
+    game:pan(-10000,-10000);UI:forceRePaint()
+    assert(game.column>1 and game.row>1 and board:marks()==previous)
+    game:pan(10000,10000);UI:forceRePaint()
+    assert(game.row==1 and game.column==1)
+    local l=game.layout
+    local start={x=l.gridX+2*l.cell,y=l.gridY+2*l.cell}
+    game:onPan(nil,{start_pos=start,pos=start})
+    game:onPanRelease(nil,{pos={x=start.x-l.cell*2,y=start.y-l.cell*2}})
+    assert(game.row>1 and game.column>1 and board:marks()==previous)
+    UI:forceRePaint()
+    device.screen.bb:writePNG(home.."/logigram-zoom.png")
+    -- Check jumps back to an incorrect mark, even from a panned viewport.
+    local wrong=board:gridIndex(1,2)
+    board:set(wrong,"+");game.dirty=true;assert(game:save())
+    game:checkSolution();assert(game.error==wrong and game.row==1 and game.column==1)
+    game:zoomBy(0,true);UI:forceRePaint()
+    game:onTap(nil,{pos={x=10,y=10}});UI:forceRePaint()
+    assert(game.clues)
+    for _,target in ipairs(game.targets) do
+        local r=target[1]
+        if r.y>44 and r.y<game.dimen.h-88 then target[2]();break end
+    end
+    assert(board:marks():sub(-1)=="1")
+    game:onTap(nil,{pos={x=10,y=10}});UI:forceRePaint()
+    assert(not game.clues and game.layout.columns==side and game.layout.rows==side)
+    local rotation=device.screen:getRotationMode()
+    device.screen:setRotationMode(device.screen.DEVICE_ROTATED_CLOCKWISE)
+    game:onSetDimensions();UI:forceRePaint()
+    assert(game.layout.columns==side and game.layout.rows==side)
+    device.screen.bb:writePNG(home.."/logigram-landscape.png")
+    device.screen:setRotationMode(rotation)
+    game:onSetDimensions();UI:forceRePaint()
+    game:zoomBy(3);game:pan(10000,10000)
+    local Display=require("kobologicpuzzles/displayprofile")
+    local originalResolve=Display.resolve
+    Display.resolve=function() return {name="color-lcd",eink=false} end
+    l=game.layout
+    start={x=l.gridX+l.cell,y=l.gridY+l.cell}
+    local endPos={x=start.x-l.cell*2,y=start.y-l.cell*2}
+    game:onPan(nil,{start_pos=start,pos=endPos})
+    assert(game.row>1 and game.column>1,"LCD panning must move before release")
+    local liveRow,liveColumn=game.row,game.column
+    game:onPanRelease(nil,{pos=endPos})
+    assert(game.row==liveRow and game.column==liveColumn,"Release must not double-pan")
+    Display.resolve=originalResolve
+    assert(game:onClose())
+    local reopened=assert(Store.open(home.."/logigram-full-grid"))
+    local saved=reopened.records[p.id]
+    assert(saved.marks==board:marks() and saved.row==liveRow and saved.column==liveColumn and saved.zoom==game.zoom)
+end
+print("Full Logigram grid, zoom, panning, clue toggling and saved marks passed.")
+
 print("Kobo logic, sync recovery, and KOReader UI smoke checks passed. Screenshots in " .. home)
